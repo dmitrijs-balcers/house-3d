@@ -1,6 +1,8 @@
 use bevy::{
     asset::RenderAssetUsages,
-    mesh::{Extrudable, ExtrusionBuilder, Indices, PerimeterSegment, PrimitiveTopology},
+    mesh::{
+        Extrudable, ExtrusionBuilder, Indices, MeshMergeError, PerimeterSegment, PrimitiveTopology,
+    },
     prelude::*,
 };
 use serde::Deserialize;
@@ -117,6 +119,18 @@ impl Outline {
             .rotated_by(facing_up())
             .translated_by(Vec3::NEG_Z * thickness / 2.0)
     }
+}
+
+pub(crate) fn merged(
+    mut meshes: impl Iterator<Item = Mesh>,
+) -> Result<Option<Mesh>, MeshMergeError> {
+    let Some(mut all) = meshes.next() else {
+        return Ok(None);
+    };
+    for mesh in meshes {
+        all.merge(&mesh)?;
+    }
+    Ok(Some(all))
 }
 
 fn facing_up() -> Quat {

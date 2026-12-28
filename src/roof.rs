@@ -1,7 +1,7 @@
 use crate::{
     camera::View,
     house::{Finishes, House, HouseRoot},
-    outline::{Outline, OutlineProblem},
+    outline::{Outline, OutlineProblem, merged},
     paintable::{Finish, Paintable},
     selection::WithoutEdges,
     surface::{Surface, Surfaces},
@@ -125,17 +125,12 @@ impl Roof {
         let (Self::Gable(gable), Surface::StandingSeam) = (self, finishes.roof) else {
             return Ok(None);
         };
-        let mut seams = gable
-            .seams()
-            .into_iter()
-            .map(|seam| Mesh::from(Cuboid::default()).transformed_by(seam));
-        let Some(mut all) = seams.next() else {
-            return Ok(None);
-        };
-        for seam in seams {
-            all.merge(&seam)?;
-        }
-        Ok(Some(all))
+        merged(
+            gable
+                .seams()
+                .into_iter()
+                .map(|seam| Mesh::from(Cuboid::default()).transformed_by(seam)),
+        )
     }
 
     fn transform(&self) -> Transform {

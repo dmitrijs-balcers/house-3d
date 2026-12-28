@@ -2,13 +2,16 @@ use crate::{
     build_up::{self, LayerEntry, Material, MaterialLayer},
     house::{House, HouseRoot},
     opening::{Hole, Opening, Side},
-    outline::Outline,
+    outline::{Outline, merged},
     paintable::Paintable,
     roof::{Roof, RoofPart},
     selection::WithoutEdges,
     surface::{Surface, Surfaces},
 };
-use bevy::{mesh::GenerateTangentsError, prelude::*};
+use bevy::{
+    mesh::{GenerateTangentsError, MeshMergeError},
+    prelude::*,
+};
 use serde::Deserialize;
 use std::{collections::HashMap, iter};
 
@@ -239,17 +242,16 @@ impl Wall {
         ]
     }
 
-    fn seams(&self) -> Vec<Vec3> {
+    fn seam_mesh(&self, solid: &Outline) -> Result<Option<Mesh>, MeshMergeError> {
         let (Surface::StandingSeam, Some(lining)) = (self.surface, self.lining) else {
-            return Vec::new();
+            return Ok(None);
         };
         let outer_face = -lining.sign() * self.thickness / 2.0;
-        let length = self.start.distance(self.end);
-        (0..u16::MAX)
-            .map(|number| f32::from(number) * SEAM_SPACING_METERS + SEAM_SIZE_METERS / 2.0)
-            .take_while(|&x| x < length)
-            .map(|x| Vec3::new(x, self.height / 2.0, outer_face))
-            .collect()
+        merged(seams(solid).into_iter().map(|(bottom, top)| {
+            let size = Vec3::new(SEAM_SIZE_METERS, top.y - bottom.y, 2.0 * SEAM_SIZE_METERS);
+            Mesh::from(Cuboid::from_size(size))
+                .translated_by(bottom.midpoint(top).extend(outer_face))
+        }))
     }
 
     pub(crate) fn check_openings(&self, roofs: &[Roof]) -> CheckedOpenings {
@@ -279,6 +281,15 @@ impl Wall {
         }
         checked
     }
+}
+
+fn seams(solid: &Outline) -> Vec<(Vec2, Vec2)> {
+    solid
+        .transposed()
+        .level_lines(SEAM_SPACING_METERS)
+        .into_iter()
+        .map(|(bottom, top)| (bottom.yx(), top.yx()))
+        .collect()
 }
 
 fn fits_inside(hole: Rect, face: Rect) -> bool {
@@ -426,16 +437,27 @@ fn spawn_walls(
                 commands.spawn((RoofPart, look(gable)?));
             }
         }
-        let seam = Vec3::new(SEAM_SIZE_METERS, wall.height, 2.0 * SEAM_SIZE_METERS);
-        for middle in wall.seams() {
-            commands.spawn((
-                WithoutEdges,
-                Paintable::Wall(number),
-                Mesh3d(meshes.add(Cuboid::from_size(seam))),
-                surfaces.material(wall.surface),
-                wall.transform() * Transform::from_translation(middle),
-                ChildOf(root.entity),
-            ));
+        let mut look_of_seams = |solid: &Outline| -> Result<_, MeshMergeError> {
+            Ok(wall.seam_mesh(solid)?.map(|mesh| {
+                (
+                    WithoutEdges,
+                    Paintable::Wall(number),
+                    Mesh3d(meshes.add(mesh)),
+                    surfaces.material(wall.surface),
+                    wall.transform(),
+                    ChildOf(root.entity),
+                )
+            }))
+        };
+        for part in &parts {
+            if let Some(look) = look_of_seams(part)? {
+                commands.spawn(look);
+            }
+        }
+        for gable in &gables {
+            if let Some(look) = look_of_seams(gable)? {
+                commands.spawn((RoofPart, look));
+            }
         }
     }
     Ok(())
@@ -750,5 +772,25 @@ mod tests {
         ] {
             assert_rejected(vec![opening], opening, misfit);
         }
+    }
+
+    #[test]
+    fn seams_leave_out_windows_and_follow_the_gable() {
+        let house = crate::house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let mut highest: f32 = 0.0;
+        for wall in &house.walls {
+            let openings = wall.check_openings(&house.roofs).fitting;
+            let solid = wall.solid_outlines(&openings, &house.roofs);
+            for (bottom, top) in solid.parts.iter().chain(&solid.gables).flat_map(seams) {
+                highest = highest.max(top.y);
+                for hole in openings.iter().map(Opening::hole) {
+                    let is_beside = bottom.x <= hole.left || bottom.x >= hole.right;
+                    let is_below = top.y <= hole.bottom + TOLERANCE_METERS;
+                    let is_above = bottom.y >= hole.lowest_top() - TOLERANCE_METERS;
+                    assert!(is_beside || is_below || is_above, "{bottom} to {top}");
+                }
+            }
+        }
+        assert!(highest > 4.0, "{highest}");
     }
 }
