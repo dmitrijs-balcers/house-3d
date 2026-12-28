@@ -28,6 +28,7 @@ The house also reloads by itself when its file is saved. If the file has a mista
 - `src/main.rs`: window and app setup
 - `src/camera.rs`: orbit camera
 - `src/scene.rs`: floor grid and light
+- `src/code_reload.rs`: rebuilds the house after a code change, only with the `hotpatching` feature
 - `src/house.rs`: house files, shared values, loading and reload
 - `src/wall.rs`: wall block, split around its openings
 - `src/opening.rs`: windows, doors and gaps
@@ -39,5 +40,15 @@ The house also reloads by itself when its file is saved. If the file has a mista
 1 unit = 1 meter. Y is up.
 
 ## Development
+
+To see code changes without restarting the app, install the Dioxus CLI once. Its version must match `dioxus-devtools` in `Cargo.lock`:
+
+    cargo install dioxus-cli --version 0.7.10 --locked --features disable-telemetry
+
+Then start the app with it:
+
+    dx serve --hot-patch --features hotpatching
+
+The first start compiles Bevy again and takes about five minutes. Once the window is open, saved changes inside systems and observers appear in it within a few seconds. Restart after changing a struct's fields, startup code, or which systems and plugins are registered.
 
 `scripts/check.sh` runs every check: formatting, comments, lints and tests. Rules for people and coding agents are in `AGENTS.md`. Claude Code formats Rust files after each edit and runs the checks before it finishes.

@@ -17,6 +17,10 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 
+[features]
+# why: swaps edited code into the running app during development, so never enable it in release builds
+hotpatching = ["bevy/hotpatching"]
+
 [lints.rust]
 unsafe_code = "forbid"
 unused_must_use = "deny"
