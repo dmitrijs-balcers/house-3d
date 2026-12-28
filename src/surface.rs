@@ -19,6 +19,7 @@ pub(crate) enum Surface {
     Anthracite,
     BathroomTiles,
     Concrete,
+    DarkTimber,
     Deck,
     Fabric,
     Grass,
@@ -102,10 +103,11 @@ fn load_repeating(assets: &AssetServer, folder: &str, map: &str, is_srgb: bool) 
 }
 
 impl Surface {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Anthracite,
         Self::BathroomTiles,
         Self::Concrete,
+        Self::DarkTimber,
         Self::Deck,
         Self::Fabric,
         Self::Grass,
@@ -124,6 +126,7 @@ impl Surface {
             Self::Anthracite => "Anthracite",
             Self::BathroomTiles => "Bathroom tiles",
             Self::Concrete => "Concrete",
+            Self::DarkTimber => "Dark timber",
             Self::Deck => "Deck",
             Self::Fabric => "Fabric",
             Self::Grass => "Grass",
@@ -145,6 +148,11 @@ impl Surface {
             Self::Concrete => Texture {
                 size_meters: Vec2::new(1.1, 0.55),
                 ..Texture::new("concrete", 1.1, Relief::Roughness)
+            },
+            // why: a ceiling stands in shade, where a truer brown hides the boards
+            Self::DarkTimber => Texture {
+                tint: Color::srgb(0.8, 0.6, 0.48),
+                ..Texture::new("timber_cladding", 1.8, Relief::Packed)
             },
             Self::Deck => Texture::new("deck", 2.0, Relief::Packed),
             Self::Fabric => Texture::new("fabric", 0.4, Relief::Roughness),

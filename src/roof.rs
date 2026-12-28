@@ -19,6 +19,8 @@ const TILE_THICKNESS_METERS: f32 = 0.05;
 const SEAM_SPACING_METERS: f32 = 0.48;
 const SEAM_HEIGHT_METERS: f32 = 0.035;
 const SEAM_WIDTH_METERS: f32 = 0.02;
+// why: thick enough not to flicker against the roof between them
+const FLAT_FACING_METERS: f32 = 0.002;
 const ROOF_KEY: KeyCode = KeyCode::KeyH;
 // why: wall ends and roof edges rarely match exactly in f32
 const TOLERANCE_METERS: f32 = 0.001;
@@ -112,13 +114,10 @@ impl Roof {
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
-            Self::Flat(flat) => {
-                vec![(
-                    Finish::FlatRoof,
-                    finishes.flat_roof,
-                    flat.outline.solid_mesh_below(flat.thickness),
-                )]
-            }
+            Self::Flat(flat) => flat
+                .layers(finishes)
+                .map(|(surface, mesh)| (Finish::FlatRoof, surface, mesh))
+                .to_vec(),
         }
     }
 
@@ -148,6 +147,21 @@ impl Roof {
 }
 
 impl Flat {
+    fn layers(&self, finishes: Finishes) -> [(Surface, Mesh); 3] {
+        let facing = self.outline.solid_mesh_below(FLAT_FACING_METERS);
+        [
+            (
+                finishes.flat_roof,
+                facing.clone().translated_by(Vec3::Y * FLAT_FACING_METERS),
+            ),
+            (finishes.trim, self.outline.solid_mesh_below(self.thickness)),
+            (
+                Surface::DarkTimber,
+                facing.translated_by(Vec3::NEG_Y * self.thickness),
+            ),
+        ]
+    }
+
     fn check(&self) -> Result<(), RoofProblem> {
         if !(self.top.is_finite() && self.thickness.is_finite() && self.fall.is_finite()) {
             Err(RoofProblem::NotFinite)
