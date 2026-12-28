@@ -8,7 +8,7 @@ use bevy::{
 const FONT: &[u8] = include_bytes!("../assets/fonts/geist/Geist.ttf");
 
 const CARD_COLOR: Color = Color::WHITE;
-const MUTED_COLOR: Color = Color::srgb(0.957, 0.957, 0.961);
+pub(crate) const MUTED_COLOR: Color = Color::srgb(0.957, 0.957, 0.961);
 const HOVERED_COLOR: Color = Color::srgb(0.98, 0.98, 0.98);
 const PRESSED_COLOR: Color = BORDER_COLOR;
 pub(crate) const TEXT_COLOR: Color = Color::srgb(0.035, 0.035, 0.043);
@@ -139,7 +139,7 @@ pub(crate) fn color_buttons(
     }
 }
 
-fn text(content: &str, pixels: f32, weight: FontWeight, color: Color) -> impl Bundle {
+fn text(content: &str, pixels: f32, weight: FontWeight, color: Color) -> impl Bundle + use<> {
     (
         Text::new(content),
         TextFont {
@@ -160,7 +160,7 @@ pub(crate) fn muted_text(content: &str) -> impl Bundle {
     text(content, TEXT_PIXELS, FontWeight::NORMAL, MUTED_TEXT_COLOR)
 }
 
-pub(crate) fn label(content: &str) -> impl Bundle {
+pub(crate) fn label(content: &str) -> impl Bundle + use<> {
     text(content, TEXT_PIXELS, FontWeight::MEDIUM, TEXT_COLOR)
 }
 
@@ -321,7 +321,7 @@ pub(crate) fn choice_row(colors: ButtonColors) -> impl Bundle {
     )
 }
 
-fn row_reaching_past_text(row: Node) -> Node {
+pub(crate) fn row_reaching_past_text(row: Node) -> Node {
     Node {
         // why: the hover color reaches past the text, which stays in line with the rest of the card
         margin: UiRect::horizontal(px(-SMALL_RADIUS_PIXELS)),
@@ -436,6 +436,32 @@ pub(crate) fn choice_icon(colors: ButtonColors) -> impl Bundle {
             border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS + ICON_RING_PIXELS)),
             ..default()
         },
+    )
+}
+
+pub(crate) fn link_icon_space() -> Node {
+    Node {
+        width: px(KEY_PIXELS),
+        height: px(KEY_PIXELS),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+pub(crate) fn link_icon(name: &str) -> impl Bundle + use<> {
+    (
+        // why: a screen reader cannot read an arrow
+        AccessibleLabel::new(name),
+        button(
+            ButtonColors::ICON,
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
+                ..link_icon_space()
+            },
+        ),
+        children![label("↗")],
     )
 }
 

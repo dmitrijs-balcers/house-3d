@@ -1,4 +1,5 @@
 use crate::{
+    build_up::{self, LayerEntry, Material, MaterialLayer},
     house::{House, HouseRoot},
     opening::{Hole, Opening, Side},
     outline::Outline,
@@ -25,6 +26,7 @@ pub(crate) struct Wall {
     pub(crate) surface: Surface,
     pub(crate) lining: Option<Side>,
     pub(crate) lining_surface: Surface,
+    pub(crate) layers: Vec<MaterialLayer>,
     openings: Vec<Opening>,
 }
 
@@ -45,34 +47,40 @@ pub(crate) struct WallEntry {
     openings: Vec<Opening>,
 }
 
-#[derive(Deserialize, Default, Clone, Copy)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WallType {
     thickness: Option<f32>,
     height: Option<f32>,
     surface: Option<Surface>,
+    // why: from outside to inside, the order in which manufacturers list them
+    #[serde(default)]
+    layers: Vec<LayerEntry>,
 }
 
 impl WallEntry {
     pub(crate) fn resolve(
         self,
         types: &HashMap<String, WallType>,
+        materials: &HashMap<String, Material>,
         house_height: Option<f32>,
     ) -> Result<Wall, String> {
         let place = format!("the wall from {} to {}", self.start, self.end);
+        let untyped = WallType::default();
         let wall_type = match self.type_name {
-            None => WallType::default(),
-            Some(name) => *types
+            None => &untyped,
+            Some(name) => types
                 .get(&name)
                 .ok_or_else(|| format!("{place} has unknown type \"{name}\""))?,
         };
+        let thickness = self
+            .thickness
+            .or(wall_type.thickness)
+            .ok_or_else(|| format!("{place} has no thickness"))?;
         Ok(Wall {
             start: self.start,
             end: self.end,
-            thickness: self
-                .thickness
-                .or(wall_type.thickness)
-                .ok_or_else(|| format!("{place} has no thickness"))?,
+            thickness,
             height: self
                 .height
                 .or(wall_type.height)
@@ -84,6 +92,8 @@ impl WallEntry {
                 .unwrap_or(Surface::Plaster),
             lining: self.lining,
             lining_surface: self.lining_surface.unwrap_or(Surface::Plaster),
+            layers: build_up::resolve_layers(&wall_type.layers, materials, thickness)
+                .map_err(|error| format!("{place} {error}"))?,
             openings: self.openings,
         })
     }
@@ -444,6 +454,7 @@ mod tests {
             surface: Surface::Plaster,
             lining: None,
             lining_surface: Surface::Plaster,
+            layers: Vec::new(),
             openings: Vec::new(),
         }
     }
@@ -554,15 +565,14 @@ mod tests {
                 WallType {
                     thickness: Some(0.3),
                     height: Some(1.0),
-                    surface: None,
+                    ..default()
                 },
             ),
             (
                 "thin".to_owned(),
                 WallType {
                     thickness: Some(0.1),
-                    height: None,
-                    surface: None,
+                    ..default()
                 },
             ),
         ]);
@@ -570,7 +580,7 @@ mod tests {
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str::<WallEntry>(&format!("Wall(start: (0, 0), end: (5, 0), {fields})"))
             .unwrap()
-            .resolve(&types, Some(2.7))
+            .resolve(&types, &HashMap::new(), Some(2.7))
     }
 
     #[test]

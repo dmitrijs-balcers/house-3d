@@ -247,6 +247,8 @@ mod tests {
 
     const HOUSE: &str = r#"House(
     name: "Ö \"(,", // why: walls: [ (
+    materials: { "walls": Material(name: "a, (b", fill: Wood(0.13)) },
+    wall_types: { "walls": WallType(surface: Wood, layers: [Layer(material: "walls", thickness: 0.1)]) },
     walls: [
         Wall(start: (0, 0), end: (1, 0), type: "a, (b", openings: [
             Gap(at: 1, width: 1, height: 2), // why: surface: Wood

@@ -32,6 +32,8 @@ A chosen texture is saved in the house file at once, and the rest of the file st
 
 The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up.
 
+The card at the bottom left shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting trim shows the layers of the flat roofs, and selecting window frames or the front door shows the parts they are made of. The card appears only for parts that the house file describes.
+
 The card at the top left shows the house name and total room area. Its controls do the same as P, T, H and O, and it lists only the controls and mouse gestures that work in the current view.
 
 ## Code
@@ -59,12 +61,36 @@ The card at the top left shows the house name and total room area. Its controls 
 - `src/selection.rs`: the part selected by a click, and its blue edges
 - `src/picker.rs`: the card that changes the texture of the selected part
 - `src/measure.rs`: the card with the area of the selected part
+- `src/build_up.rs`: materials and wall layers, their U-value, and the card that shows them
 - `src/paintable.rs`: parts whose texture can change, the textures that suit them, and the edit of the house file
 - `src/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
 - `assets/`: textures and models, all CC0, and the Geist font under the OFL. Sources are in `assets/CREDITS.md`
 - `houses/`: one text file per house, including its finishes and the height of the ground. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.
+
+### Layers and parts
+
+A house file can describe what its walls, roofs and windows are made of. All of this is optional:
+
+    materials: {
+        "gypsum": Material(name: "Gypsum board", fill: Board(0.25)),
+        "wool": Material(name: "Mineral wool", fill: Insulation(0.035), link: "https://example.com"),
+    },
+    wall_types: {
+        "inner": WallType(thickness: 0.12, layers: [
+            Layer(material: "gypsum", thickness: 0.0125),
+            Layer(material: "wool", studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "gypsum", thickness: 0.0125),
+        ]),
+    },
+
+- `fill` is `Wood`, `Board` or `Insulation` with a conductivity in W/(m K), or `Ventilated` or `Membrane`.
+- Layers run from outside to inside. Membranes have the thickness 0.0.
+- One layer may leave out its thickness and takes what the others leave of the wall. Otherwise the layers must add up to the wall's thickness within 2 mm.
+- `link` must start with `https://`.
+- `roof_layers: RoofLayers(gable: [...], flat: [...])` lists the layers of the roofs in the same way. Each one needs a thickness, and they may add up to more than the drawn roof.
+- `window_parts: [Part(name: "...", link: "...")]` lists the parts of windows and front doors.
 
 ## Development
 

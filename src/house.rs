@@ -1,4 +1,5 @@
 use crate::{
+    build_up::{self, Material, MaterialLayer, Part, RoofLayers},
     fence::Fence,
     fixture::Fixture,
     paintable::Paintable,
@@ -42,6 +43,9 @@ pub(crate) struct House {
     pub(crate) slabs: Vec<Slab>,
     pub(crate) rooms: Vec<Room>,
     pub(crate) roofs: Vec<Roof>,
+    pub(crate) gable_layers: Vec<MaterialLayer>,
+    pub(crate) flat_layers: Vec<MaterialLayer>,
+    pub(crate) window_parts: Vec<Part>,
     pub(crate) posts: Vec<Post>,
     pub(crate) fences: Vec<Fence>,
     pub(crate) fixtures: Vec<Fixture>,
@@ -58,6 +62,8 @@ struct HouseEntry {
     finishes: Finishes,
     wall_height: Option<f32>,
     #[serde(default)]
+    materials: HashMap<String, Material>,
+    #[serde(default)]
     wall_types: HashMap<String, WallType>,
     walls: Vec<WallEntry>,
     #[serde(default)]
@@ -66,6 +72,10 @@ struct HouseEntry {
     rooms: Vec<Room>,
     #[serde(default)]
     roofs: Vec<Roof>,
+    #[serde(default)]
+    roof_layers: RoofLayers,
+    #[serde(default)]
+    window_parts: Vec<Part>,
     #[serde(default)]
     posts: Vec<Post>,
     #[serde(default)]
@@ -107,7 +117,7 @@ impl TryFrom<HouseEntry> for House {
         let walls = entry
             .walls
             .into_iter()
-            .map(|wall| wall.resolve(&entry.wall_types, entry.wall_height))
+            .map(|wall| wall.resolve(&entry.wall_types, &entry.materials, entry.wall_height))
             .collect::<Result<_, _>>()?;
         Ok(Self {
             name: entry.name,
@@ -117,6 +127,12 @@ impl TryFrom<HouseEntry> for House {
             slabs: entry.slabs,
             rooms: entry.rooms,
             roofs: entry.roofs,
+            gable_layers: build_up::resolve_roof_layers(
+                &entry.roof_layers.gable,
+                &entry.materials,
+            )?,
+            flat_layers: build_up::resolve_roof_layers(&entry.roof_layers.flat, &entry.materials)?,
+            window_parts: entry.window_parts,
             posts: entry.posts,
             fences: entry.fences,
             fixtures: entry.fixtures,
@@ -231,7 +247,7 @@ fn read(path: &Path) -> io::Result<House> {
     parse(&fs::read_to_string(path)?).map_err(io::Error::other)
 }
 
-fn parse(text: &str) -> SpannedResult<House> {
+pub(crate) fn parse(text: &str) -> SpannedResult<House> {
     ron::Options::default()
         // why: optional values can then be written plainly, without Some(...)
         .with_default_extension(Extensions::IMPLICIT_SOME)

@@ -1,3 +1,4 @@
+mod build_up;
 mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
@@ -57,6 +58,7 @@ fn main() -> AppExit {
                 selection::plugin,
                 picker::plugin,
                 measure::plugin,
+                build_up::plugin,
             ),
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
