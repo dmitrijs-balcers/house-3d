@@ -17,6 +17,7 @@ mod scene;
 mod slab;
 mod surface;
 mod wall;
+mod widget;
 
 use bevy::{prelude::*, winit::WinitSettings};
 
@@ -45,7 +46,7 @@ fn main() -> AppExit {
             roof::plugin,
             (post::plugin, fence::plugin),
             fixture::plugin,
-            hud::plugin,
+            (widget::plugin, hud::plugin),
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

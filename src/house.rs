@@ -9,7 +9,6 @@ use crate::{
     wall::{Wall, WallEntry, WallType},
 };
 use bevy::{
-    input::common_conditions::input_just_pressed,
     prelude::*,
     window::PrimaryWindow,
     winit::{EventLoopProxyWrapper, WinitUserEvent},
@@ -29,7 +28,6 @@ use std::{
 };
 
 const DEFAULT_HOUSE: &str = "houses/askersund.ron";
-const RELOAD_KEY: KeyCode = KeyCode::KeyR;
 const USUAL_GROUND_METERS: f32 = -0.3;
 const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 
@@ -162,7 +160,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                load.run_if(input_just_pressed(RELOAD_KEY).or_else(file_changed)),
+                load.run_if(file_changed),
                 show.run_if(resource_exists_and_changed::<House>),
             )
                 .chain(),
@@ -207,7 +205,7 @@ fn file_changed(change: Res<UnreadChange>) -> bool {
     change.0.swap(false, Ordering::AcqRel)
 }
 
-pub(crate) fn load(mut commands: Commands, file: Res<HouseFile>) {
+fn load(mut commands: Commands, file: Res<HouseFile>) {
     match read(&file.0) {
         Ok(house) => commands.insert_resource(house),
         Err(error) => error!("Cannot open {}: {error}", file.0.display()),

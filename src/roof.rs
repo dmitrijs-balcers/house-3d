@@ -302,7 +302,7 @@ fn clip(
     (last - first > TOLERANCE_METERS).then_some((first, last))
 }
 
-#[derive(Resource, Default, Clone, Copy)]
+#[derive(Resource, Default, Clone, Copy, PartialEq)]
 pub(crate) enum Roofs {
     #[default]
     Shown,

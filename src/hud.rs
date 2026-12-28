@@ -1,54 +1,58 @@
 use crate::{
     camera::View,
-    house::{self, House, HouseRoot},
+    house::{House, HouseRoot},
     plan::PlanStyle,
     roof::Roofs,
+    widget::{self, label, text},
 };
 use bevy::{
     picking::hover::Hovered,
     prelude::*,
     ui::{Pressed, UiSystems},
-    ui_widgets::{Activate, Button},
+    ui_widgets::Activate,
 };
 
-const EDGE_PIXELS: f32 = 16.0;
-const GAP_PIXELS: f32 = 4.0;
-const TEXT_PIXELS: f32 = 13.0;
-const TITLE_PIXELS: f32 = 20.0;
-const INK_COLOR: Color = Color::srgb(0.12, 0.12, 0.14);
-const MUTED_COLOR: Color = Color::srgb(0.4, 0.42, 0.46);
-const PANEL_COLOR: Color = Color::srgba(1.0, 1.0, 1.0, 0.85);
-const ON_COLOR: Color = Color::srgb(0.76, 0.85, 0.96);
-const HOVERED_COLOR: Color = Color::srgb(0.9, 0.91, 0.93);
-const PRESSED_COLOR: Color = Color::srgb(0.66, 0.77, 0.9);
+const EDGE_PIXELS: f32 = 12.0;
+const CARD_WIDTH_PIXELS: f32 = 208.0;
 
 #[derive(Component, Clone, Copy)]
 enum Control {
-    Plan,
-    Textures,
-    Roofs,
-    Reload,
+    Show(View),
+    Toggle(Setting),
 }
 
-impl Control {
-    fn is_on(self, view: View, roofs: Roofs, style: PlanStyle) -> bool {
+#[derive(Clone, Copy)]
+enum Setting {
+    Roofs,
+    Textures,
+}
+
+impl Setting {
+    fn is_on(self, roofs: Roofs, style: PlanStyle) -> bool {
         match self {
-            Self::Plan => view == View::Plan,
-            Self::Textures => view == View::Plan && style == PlanStyle::Textured,
-            Self::Roofs => roofs.visibility_in(view) != Visibility::Hidden,
-            Self::Reload => false,
+            Self::Roofs => roofs == Roofs::Shown,
+            Self::Textures => style == PlanStyle::Textured,
         }
     }
 }
+
+#[derive(Component)]
+pub(crate) struct Hud;
+
+#[derive(Component)]
+struct TabLabel(View);
+
+#[derive(Component)]
+struct SwitchTrack(Setting);
+
+#[derive(Component)]
+struct OnlyIn(View);
 
 #[derive(Component)]
 struct HouseName;
 
 #[derive(Component)]
 struct HouseArea;
-
-#[derive(Component)]
-struct MouseHint;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn)
@@ -57,101 +61,117 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             // why: after Update, where keys switch the same states as the buttons
             PostUpdate,
-            (color_buttons, show_hint.run_if(resource_changed::<View>)).before(UiSystems::Prepare),
+            (
+                color_buttons,
+                (show_controls_of_view, color_tab_labels).run_if(resource_changed::<View>),
+                move_switches
+                    .run_if(resource_changed::<Roofs>.or_else(resource_changed::<PlanStyle>)),
+            )
+                .before(UiSystems::Prepare),
         );
 }
 
-fn spawn(mut commands: Commands) {
+pub(crate) fn spawn(mut commands: Commands) {
     commands.spawn((
+        Hud,
         Node {
-            width: percent(100),
-            height: percent(100),
             padding: UiRect::all(px(EDGE_PIXELS)),
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::SpaceBetween,
             ..default()
         },
-        children![
-            (
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(GAP_PIXELS),
-                    ..panel()
-                },
-                BackgroundColor(PANEL_COLOR),
-                children![
-                    (HouseName, text("", TITLE_PIXELS, INK_COLOR)),
-                    (HouseArea, text("", TEXT_PIXELS, MUTED_COLOR)),
-                ],
-            ),
-            (
-                Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceBetween,
-                    row_gap: px(GAP_PIXELS),
-                    ..default()
-                },
-                children![
-                    (
-                        panel(),
-                        BackgroundColor(PANEL_COLOR),
-                        children![(MouseHint, text("", TEXT_PIXELS, MUTED_COLOR))],
-                    ),
-                    (
-                        Node {
-                            padding: UiRect::all(px(GAP_PIXELS)),
-                            column_gap: px(GAP_PIXELS),
-                            border_radius: BorderRadius::all(px(8)),
-                            ..default()
-                        },
-                        BackgroundColor(PANEL_COLOR),
-                        children![
-                            button(Control::Plan, "Plan", "P"),
-                            button(Control::Textures, "Plan textures", "T"),
-                            button(Control::Roofs, "Roofs", "H"),
-                            button(Control::Reload, "Reload", "R"),
-                        ],
-                    ),
-                ],
-            ),
-        ],
+        children![(
+            widget::card(CARD_WIDTH_PIXELS),
+            children![
+                header(),
+                widget::separator(),
+                view_tabs(),
+                switch(View::Orbit, Setting::Roofs, "Roofs", "H"),
+                switch(View::Plan, Setting::Textures, "Textures", "T"),
+                widget::separator(),
+                hint(View::Orbit, "Orbit", "Right-drag"),
+                hint(View::Orbit, "Pan", "Shift + right-drag"),
+                hint(View::Plan, "Pan", "Right-drag"),
+                gesture("Zoom", "Scroll"),
+            ],
+        )],
     ));
 }
 
-fn panel() -> Node {
-    Node {
-        align_self: AlignSelf::Start,
-        padding: UiRect::axes(px(2.0 * GAP_PIXELS), px(GAP_PIXELS)),
-        border_radius: BorderRadius::all(px(8)),
-        ..default()
-    }
-}
-
-fn text(content: &str, pixels: f32, color: Color) -> impl Bundle {
+fn header() -> impl Bundle {
     (
-        Text::new(content),
-        TextFont::from_font_size(pixels),
-        TextColor(color),
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2),
+            ..default()
+        },
+        children![
+            (
+                HouseName,
+                text(
+                    "",
+                    widget::TITLE_PIXELS,
+                    FontWeight::SEMIBOLD,
+                    widget::TEXT_COLOR
+                )
+            ),
+            (HouseArea, muted_text("")),
+        ],
     )
 }
 
-fn button(control: Control, label: &str, key: &str) -> impl Bundle {
+fn muted_text(content: &str) -> impl Bundle {
+    text(
+        content,
+        widget::TEXT_PIXELS,
+        FontWeight::NORMAL,
+        widget::MUTED_TEXT_COLOR,
+    )
+}
+
+fn view_tabs() -> impl Bundle {
     (
-        control,
-        Button,
-        Hovered::default(),
+        widget::row(),
+        children![
+            widget::key_label("View", "P"),
+            (
+                widget::tab_list(),
+                children![tab(View::Orbit, "3D"), tab(View::Plan, "Plan")],
+            ),
+        ],
+    )
+}
+
+fn tab(view: View, name: &str) -> impl Bundle {
+    (
+        Control::Show(view),
+        widget::tab(),
+        children![(TabLabel(view), label(name))],
+    )
+}
+
+fn switch(view: View, setting: Setting, name: &str, key: &str) -> impl Bundle {
+    (
+        OnlyIn(view),
+        Control::Toggle(setting),
+        widget::switch_row(),
+        children![
+            widget::key_label(name, key),
+            (SwitchTrack(setting), widget::switch_track()),
+        ],
+    )
+}
+
+fn hint(view: View, action: &str, input: &str) -> impl Bundle {
+    (OnlyIn(view), gesture(action, input))
+}
+
+fn gesture(action: &str, input: &str) -> impl Bundle {
+    (
         Node {
-            padding: UiRect::axes(px(12), px(6)),
-            column_gap: px(8),
-            border_radius: BorderRadius::all(px(5)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
             ..default()
         },
-        BackgroundColor(Color::NONE),
-        children![
-            text(label, TEXT_PIXELS, INK_COLOR),
-            text(key, TEXT_PIXELS, MUTED_COLOR),
-        ],
+        children![muted_text(action), widget::key_cap(input)],
     )
 }
 
@@ -162,7 +182,7 @@ fn describe_house(
     mut area: Single<&mut Text, (With<HouseArea>, Without<HouseName>)>,
 ) {
     name.0.clone_from(&house.name);
-    area.0 = format!("{:.1} m2", house.floor_area());
+    area.0 = format!("{:.1} m² of rooms", house.floor_area());
 }
 
 fn activate(
@@ -171,41 +191,56 @@ fn activate(
     mut view: ResMut<View>,
     mut roofs: ResMut<Roofs>,
     mut style: ResMut<PlanStyle>,
-    mut commands: Commands,
 ) -> Result {
-    match controls.get(activated.entity)? {
-        Control::Plan => *view = view.toggled(),
-        Control::Textures => *style = style.toggled(),
-        Control::Roofs => *roofs = roofs.toggled(),
-        Control::Reload => commands.run_system_cached(house::load),
+    match *controls.get(activated.entity)? {
+        Control::Show(shown) => *view = shown,
+        Control::Toggle(Setting::Roofs) => *roofs = roofs.toggled(),
+        Control::Toggle(Setting::Textures) => *style = style.toggled(),
     }
     Ok(())
 }
 
 fn color_buttons(
     view: Res<View>,
-    roofs: Res<Roofs>,
-    style: Res<PlanStyle>,
     mut buttons: Query<(&Control, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
 ) {
     for (control, hovered, pressed, mut background) in &mut buttons {
-        let color = if pressed {
-            PRESSED_COLOR
-        } else if control.is_on(*view, *roofs, *style) {
-            ON_COLOR
-        } else if hovered.get() {
-            HOVERED_COLOR
-        } else {
-            Color::NONE
+        let color = match control {
+            Control::Show(shown) if *shown == *view => widget::CARD_COLOR,
+            _ if pressed => widget::PRESSED_COLOR,
+            Control::Toggle(_) if hovered.get() => widget::HOVERED_COLOR,
+            _ => Color::NONE,
         };
         background.set_if_neq(BackgroundColor(color));
     }
 }
 
-fn show_hint(view: Res<View>, mut hint: Single<&mut Text, With<MouseHint>>) {
-    hint.0 = match *view {
-        View::Orbit => "Right-drag: orbit   Shift + right-drag: pan   Scroll: zoom",
-        View::Plan => "Right-drag: pan   Scroll: zoom",
+fn color_tab_labels(view: Res<View>, mut labels: Query<(&TabLabel, &mut TextColor)>) {
+    for (label, mut color) in &mut labels {
+        color.0 = if label.0 == *view {
+            widget::TEXT_COLOR
+        } else {
+            widget::MUTED_TEXT_COLOR
+        };
     }
-    .into();
+}
+
+fn show_controls_of_view(view: Res<View>, mut parts: Query<(&OnlyIn, &mut Node)>) {
+    for (only_in, mut node) in &mut parts {
+        node.display = if only_in.0 == *view {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+}
+
+fn move_switches(
+    roofs: Res<Roofs>,
+    style: Res<PlanStyle>,
+    mut tracks: Query<(&SwitchTrack, &mut Node, &mut BackgroundColor)>,
+) {
+    for (track, mut node, mut background) in &mut tracks {
+        (node.justify_content, *background) = widget::switch_look(track.0.is_on(*roofs, *style));
+    }
 }
