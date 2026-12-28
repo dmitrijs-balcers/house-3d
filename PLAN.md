@@ -45,6 +45,7 @@ House(
 - A gable roof's `ridge` gives its two ends on the plan, `width` is measured between the outer wall faces, `eaves` is the height of its underside there, `pitch` is in degrees, and `overhang` extends all four sides.
 - An outline lists its corners in order, in either direction, without repeating the first one. Its edges must not touch each other.
 - A slab's `top` is its height above the house floor, 0 if left out. The ground is at -0.3.
+- A fixture's `at` is the middle of its footprint, and `size` is its width and depth. `rotation` is in degrees clockwise on the plan. At 0 its back points to the top of the drawing. Heights come from its `kind`. A sink or hob is drawn at worktop height, so place it on a counter.
 - Files hold only the description, never meshes.
 - A variation is a copy of the file. Copies are independent: a fix in one does not reach the others.
 - Git keeps the history.
@@ -60,7 +61,7 @@ House(
 | Room | name, outline | 3 |
 | Roof | gable: ridge, width, eaves height, pitch, overhang, thickness; flat: outline, top height, thickness | 5 |
 | Post | position, bottom height, top height, size | 5 |
-| Fixture | kind, position, rotation | 6 |
+| Fixture | kind, position, rotation; size if it differs from the usual one | 6 |
 
 ## Phase 1: House files and walls
 
@@ -133,9 +134,11 @@ Before the roof, describe one more catalogue house with a different shape, as a 
 
 ## Phase 6: Fixtures
 
-- [ ] Add furniture, kitchen and bathroom fixtures as plain boxes with real sizes.
-- [ ] Use detailed models only if the boxes are not good enough.
+- [x] Add furniture, kitchen and bathroom fixtures as plain boxes with real sizes.
+- [x] Add the fixtures to `askersund.ron`, measured from the drawing.
+- [x] Use detailed models only if the boxes are not good enough. They are good enough, so none were added.
 
+**Tests:** the boxes of each kind stay inside its footprint; rotation; impossible sizes.
 **Done when:** each room can be recognised without its label.
 
 ## Phase 7: Visual editing
@@ -228,6 +231,8 @@ These are starting guesses. Adjust them against the catalogue pictures.
 | Gap height | 2.1 m |
 | Glass beside doors and the terrace sliding door | floor to 2.1 m |
 | Roof pitch | 28°, measured from the catalogue pictures |
+| Fixture heights | common sizes, set per kind in `fixture.rs` |
+| Fridge | left end of the kitchen counter |
 | Ground, below the house floor | 0.3 m |
 | Terrace top | level with the house floor |
 | Entrance step top | 0.15 m below the house floor |

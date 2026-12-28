@@ -42,6 +42,7 @@ The buttons at the bottom right do the same as P, H and R. The name and total ro
 - `src/plan.rs`: room labels and outer dimensions in plan view
 - `src/roof.rs`: gable and flat roofs, and the walls raised under them
 - `src/post.rs`: posts
+- `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes
 - `src/hud.rs`: house name, mouse hints and buttons over the view
 - `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 

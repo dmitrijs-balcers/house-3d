@@ -1,4 +1,5 @@
 use crate::{
+    fixture::Fixture,
     post::Post,
     roof::Roof,
     room::Room,
@@ -38,6 +39,7 @@ pub(crate) struct House {
     pub(crate) rooms: Vec<Room>,
     pub(crate) roofs: Vec<Roof>,
     pub(crate) posts: Vec<Post>,
+    pub(crate) fixtures: Vec<Fixture>,
 }
 
 #[derive(Deserialize)]
@@ -56,6 +58,8 @@ struct HouseEntry {
     roofs: Vec<Roof>,
     #[serde(default)]
     posts: Vec<Post>,
+    #[serde(default)]
+    fixtures: Vec<Fixture>,
 }
 
 impl TryFrom<HouseEntry> for House {
@@ -74,6 +78,7 @@ impl TryFrom<HouseEntry> for House {
             rooms: entry.rooms,
             roofs: entry.roofs,
             posts: entry.posts,
+            fixtures: entry.fixtures,
         })
     }
 }
@@ -224,6 +229,9 @@ mod tests {
             }
             for roof in &house.roofs {
                 assert_eq!(roof.check(), Ok(()), "{}: {roof:?}", path.display());
+            }
+            for fixture in &house.fixtures {
+                assert_eq!(fixture.check(), Ok(()), "{}: {fixture:?}", path.display());
             }
             files += 1;
         }
