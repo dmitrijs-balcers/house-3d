@@ -1,5 +1,6 @@
 use crate::{
     house::{House, HouseRoot},
+    outline::Outline,
     surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
@@ -13,6 +14,18 @@ pub(crate) struct Fence {
     start: Vec2,
     end: Vec2,
     height: f32,
+}
+
+impl Fence {
+    pub(crate) fn footprint(&self) -> Outline {
+        let to_face = (self.end - self.start).normalize_or_zero().perp() * THICKNESS_METERS / 2.0;
+        Outline::new(vec![
+            self.start + to_face,
+            self.end + to_face,
+            self.end - to_face,
+            self.start - to_face,
+        ])
+    }
 }
 
 pub fn plugin(app: &mut App) {

@@ -54,21 +54,50 @@ impl Outline {
         }
     }
 
+    pub(crate) fn sides(&self) -> impl Iterator<Item = (Vec2, Vec2)> {
+        edges(&self.0)
+    }
+
+    pub(crate) fn transposed(&self) -> Self {
+        Self(self.0.iter().map(|point| point.yx()).collect())
+    }
+
+    // why: lines at whole multiples of the spacing continue across neighboring outlines
+    pub(crate) fn level_lines(&self, spacing: f32) -> Vec<(Vec2, Vec2)> {
+        let heights = || self.0.iter().map(|point| point.y);
+        let (Some(low), Some(high)) = (heights().reduce(f32::min), heights().reduce(f32::max))
+        else {
+            return Vec::new();
+        };
+        let first = (low / spacing).ceil() * spacing;
+        (0..u16::MAX)
+            .map(|number| first + f32::from(number) * spacing)
+            .take_while(|&y| y < high)
+            .flat_map(|y| {
+                spans_inside(&self.0, y)
+                    .into_iter()
+                    .map(move |(left, right)| (Vec2::new(left, y), Vec2::new(right, y)))
+            })
+            .collect()
+    }
+
     pub(crate) fn label_point(&self) -> Option<Vec2> {
+        self.widest_strip().map(|strip| strip.center())
+    }
+
+    pub(crate) fn widest_strip(&self) -> Option<Rect> {
         let mut heights: Vec<f32> = self.0.iter().map(|point| point.y).collect();
         heights.sort_by(f32::total_cmp);
         heights.dedup();
         heights
             .iter()
             .zip(heights.iter().skip(1))
-            .map(|(low, high)| low.midpoint(*high))
-            .flat_map(|y| {
-                spans_inside(&self.0, y)
+            .flat_map(|(&low, &high)| {
+                spans_inside(&self.0, low.midpoint(high))
                     .into_iter()
-                    .map(move |(left, right)| (right - left, Vec2::new(left.midpoint(right), y)))
+                    .map(move |(left, right)| Rect::new(left, low, right, high))
             })
-            .max_by(|(width, _), (other, _)| width.total_cmp(other))
-            .map(|(_, middle)| middle)
+            .max_by(|strip, other| strip.width().total_cmp(&other.width()))
     }
 
     pub(crate) fn surface_mesh(&self) -> Mesh {
@@ -253,6 +282,30 @@ mod tests {
 
     fn outline(points: &[(f32, f32)]) -> Outline {
         Outline(points.iter().copied().map(Vec2::from).collect())
+    }
+
+    #[test]
+    fn level_lines_stay_inside_the_outline() {
+        let lines = outline(L_SHAPE).level_lines(0.8);
+        let expected = [
+            (0.0, 4.0, 0.0),
+            (0.0, 4.0, 0.8),
+            (0.0, 1.0, 1.6),
+            (0.0, 1.0, 2.4),
+        ];
+        assert_eq!(lines.len(), expected.len());
+        for ((from, to), (left, right, y)) in lines.into_iter().zip(expected) {
+            assert!(from.abs_diff_eq(Vec2::new(left, y), TOLERANCE));
+            assert!(to.abs_diff_eq(Vec2::new(right, y), TOLERANCE));
+        }
+    }
+
+    #[test]
+    fn widest_strip_measures_the_longest_side_each_way() {
+        let l_shape = outline(L_SHAPE);
+        assert_eq!(l_shape.widest_strip(), Some(Rect::new(0.0, 0.0, 4.0, 1.0)));
+        let depth = l_shape.transposed().widest_strip();
+        assert_eq!(depth, Some(Rect::new(0.0, 0.0, 3.0, 1.0)));
     }
 
     fn valid_outlines_in_both_directions() -> Vec<Outline> {

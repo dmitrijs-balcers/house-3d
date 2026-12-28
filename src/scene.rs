@@ -1,10 +1,9 @@
 use crate::{
-    camera::View,
     house::House,
+    plan::LAWN_LAYER,
     surface::{Surface, Surfaces},
 };
 use bevy::{
-    camera::visibility::VisibilitySystems,
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, PointLightShadowMap},
     prelude::*,
 };
@@ -31,17 +30,12 @@ pub fn plugin(app: &mut App) {
             size: SHADOW_MAP_PIXELS,
         })
         .add_systems(Startup, spawn)
-        // why: after Update, where the view is switched and the house is loaded
+        // why: after Update, where the house is loaded
         .add_systems(
             PostUpdate,
-            (
-                show_lawn
-                    .run_if(resource_changed::<View>)
-                    .before(VisibilitySystems::VisibilityPropagate),
-                level_lawn
-                    .run_if(resource_exists_and_changed::<House>)
-                    .before(TransformSystems::Propagate),
-            ),
+            level_lawn
+                .run_if(resource_exists_and_changed::<House>)
+                .before(TransformSystems::Propagate),
         )
         .add_observer(surround_with_sky);
 }
@@ -57,6 +51,7 @@ fn spawn(
         .build();
     commands.spawn((
         Lawn,
+        LAWN_LAYER,
         Mesh3d(meshes.add(Surface::Grass.wrap(ground)?)),
         surfaces.material(Surface::Grass),
     ));
@@ -93,12 +88,4 @@ fn surround_with_sky(
 
 fn level_lawn(house: Res<House>, mut lawn: Single<&mut Transform, With<Lawn>>) {
     lawn.translation.y = house.ground;
-}
-
-// why: dark dimension lines around the plan cannot be read on grass
-fn show_lawn(view: Res<View>, mut lawn: Single<&mut Visibility, With<Lawn>>) {
-    **lawn = match *view {
-        View::Orbit => Visibility::Inherited,
-        View::Plan => Visibility::Hidden,
-    };
 }

@@ -11,9 +11,9 @@ use serde::Deserialize;
 pub(crate) struct Slab {
     pub(crate) outline: Outline,
     #[serde(default)]
-    top: f32,
+    pub(crate) top: f32,
     thickness: f32,
-    surface: Surface,
+    pub(crate) surface: Surface,
 }
 
 pub fn plugin(app: &mut App) {

@@ -1,5 +1,6 @@
 use crate::{
     house::{House, HouseRoot},
+    outline::Outline,
     surface::Surfaces,
 };
 use bevy::prelude::*;
@@ -12,6 +13,18 @@ pub(crate) struct Post {
     bottom: f32,
     top: f32,
     size: f32,
+}
+
+impl Post {
+    pub(crate) fn footprint(&self) -> Outline {
+        let half = self.size / 2.0;
+        Outline::new(vec![
+            self.at + Vec2::new(-half, -half),
+            self.at + Vec2::new(half, -half),
+            self.at + Vec2::new(half, half),
+            self.at + Vec2::new(-half, half),
+        ])
+    }
 }
 
 pub fn plugin(app: &mut App) {

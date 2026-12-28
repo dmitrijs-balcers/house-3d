@@ -7,7 +7,7 @@ use crate::{
 };
 use bevy::{mesh::GenerateTangentsError, prelude::*};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::{collections::HashMap, iter};
 
 const LINING_METERS: f32 = 0.015;
 const SEAM_SPACING_METERS: f32 = 0.45;
@@ -120,6 +120,33 @@ impl Wall {
         ]
     }
 
+    pub(crate) fn plan_point(&self, along: f32, to_right: f32) -> Vec2 {
+        let direction = (self.end - self.start).normalize_or_zero();
+        self.start + direction * along + direction.perp() * to_right
+    }
+
+    pub(crate) fn footprint_between(&self, left: f32, right: f32) -> Outline {
+        let half = self.thickness / 2.0;
+        Outline::new(vec![
+            self.plan_point(left, -half),
+            self.plan_point(right, -half),
+            self.plan_point(right, half),
+            self.plan_point(left, half),
+        ])
+    }
+
+    pub(crate) fn solid_footprints(&self, openings: &[Opening]) -> Vec<Outline> {
+        let mut holes: Vec<Hole> = openings.iter().map(Opening::hole).collect();
+        holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let starts = iter::once(0.0).chain(holes.iter().map(|hole| hole.right));
+        let ends = holes.iter().map(|hole| hole.left);
+        starts
+            .zip(ends.chain([self.face().max.x]))
+            .filter(|(from, to)| to - from > FIT_TOLERANCE_METERS)
+            .map(|(from, to)| self.footprint_between(from, to))
+            .collect()
+    }
+
     pub(crate) fn transform(&self) -> Transform {
         // why: plan y becomes world z, which reverses the direction of a turn around Y
         let turn = -(self.end - self.start).to_angle();
@@ -151,7 +178,7 @@ impl Wall {
         let Some(lining) = self.lining else {
             return vec![body];
         };
-        let towards_lining = side_sign(lining);
+        let towards_lining = lining.sign();
         vec![
             Layer {
                 thickness: self.thickness - LINING_METERS,
@@ -170,7 +197,7 @@ impl Wall {
         let (Surface::StandingSeam, Some(lining)) = (self.surface, self.lining) else {
             return Vec::new();
         };
-        let outer_face = -side_sign(lining) * self.thickness / 2.0;
+        let outer_face = -lining.sign() * self.thickness / 2.0;
         let length = self.start.distance(self.end);
         (0..u16::MAX)
             .map(|number| f32::from(number) * SEAM_SPACING_METERS + SEAM_SIZE_METERS / 2.0)
@@ -238,13 +265,6 @@ fn fits_under_gable(hole: Hole, face: Rect, gables: &[Outline]) -> bool {
             .all(|(x, top)| gable.top_at(x).is_some_and(|roof| top < roof))
     };
     fits_inside(below, face) && gables.iter().any(covers)
-}
-
-fn side_sign(side: Side) -> f32 {
-    match side {
-        Side::Left => -1.0,
-        Side::Right => 1.0,
-    }
 }
 
 fn solid_parts(face: Rect, mut holes: Vec<Hole>) -> Vec<Outline> {
@@ -411,6 +431,29 @@ mod tests {
         Wall {
             openings,
             ..wall(Vec2::ZERO, Vec2::new(5.0, 0.0))
+        }
+    }
+
+    #[test]
+    fn plan_shows_solid_wall_only_beside_openings() {
+        let openings = [window(3.0, 1.0), gap(0.0, 1.0, 2.1)];
+        let wall = Wall {
+            end: Vec2::new(0.0, 5.0),
+            ..five_meter_wall(Vec::new())
+        };
+        let solid: Vec<Rect> = wall
+            .solid_footprints(&openings)
+            .iter()
+            .map(bounds)
+            .collect();
+        let expected = [
+            Rect::new(-0.1, 1.0, 0.1, 3.0),
+            Rect::new(-0.1, 4.0, 0.1, 5.0),
+        ];
+        assert_eq!(solid.len(), expected.len());
+        for (part, expected) in solid.iter().zip(expected) {
+            assert!(part.min.abs_diff_eq(expected.min, TOLERANCE_METERS));
+            assert!(part.max.abs_diff_eq(expected.max, TOLERANCE_METERS));
         }
     }
 

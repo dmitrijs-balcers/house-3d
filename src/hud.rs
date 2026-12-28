@@ -1,6 +1,7 @@
 use crate::{
     camera::View,
     house::{self, House, HouseRoot},
+    plan::PlanStyle,
     roof::Roofs,
 };
 use bevy::{
@@ -24,14 +25,16 @@ const PRESSED_COLOR: Color = Color::srgb(0.66, 0.77, 0.9);
 #[derive(Component, Clone, Copy)]
 enum Control {
     Plan,
+    Textures,
     Roofs,
     Reload,
 }
 
 impl Control {
-    fn is_on(self, view: View, roofs: Roofs) -> bool {
+    fn is_on(self, view: View, roofs: Roofs, style: PlanStyle) -> bool {
         match self {
             Self::Plan => view == View::Plan,
+            Self::Textures => view == View::Plan && style == PlanStyle::Textured,
             Self::Roofs => roofs.visibility_in(view) != Visibility::Hidden,
             Self::Reload => false,
         }
@@ -105,6 +108,7 @@ fn spawn(mut commands: Commands) {
                         BackgroundColor(PANEL_COLOR),
                         children![
                             button(Control::Plan, "Plan", "P"),
+                            button(Control::Textures, "Plan textures", "T"),
                             button(Control::Roofs, "Roofs", "H"),
                             button(Control::Reload, "Reload", "R"),
                         ],
@@ -166,10 +170,12 @@ fn activate(
     controls: Query<&Control>,
     mut view: ResMut<View>,
     mut roofs: ResMut<Roofs>,
+    mut style: ResMut<PlanStyle>,
     mut commands: Commands,
 ) -> Result {
     match controls.get(activated.entity)? {
         Control::Plan => *view = view.toggled(),
+        Control::Textures => *style = style.toggled(),
         Control::Roofs => *roofs = roofs.toggled(),
         Control::Reload => commands.run_system_cached(house::load),
     }
@@ -179,12 +185,13 @@ fn activate(
 fn color_buttons(
     view: Res<View>,
     roofs: Res<Roofs>,
+    style: Res<PlanStyle>,
     mut buttons: Query<(&Control, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
 ) {
     for (control, hovered, pressed, mut background) in &mut buttons {
         let color = if pressed {
             PRESSED_COLOR
-        } else if control.is_on(*view, *roofs) {
+        } else if control.is_on(*view, *roofs, *style) {
             ON_COLOR
         } else if hovered.get() {
             HOVERED_COLOR

@@ -1,5 +1,6 @@
 use crate::{
     house::{House, HouseRoot},
+    outline::Outline,
     surface::{Surface, Surfaces},
 };
 use bevy::{
@@ -9,6 +10,10 @@ use bevy::{
     prelude::*,
 };
 use serde::Deserialize;
+use std::{
+    f32::consts::{FRAC_PI_2, FRAC_PI_4},
+    iter,
+};
 
 const MAX_SIZE_METERS: f32 = 20.0;
 const COUNTER_HEIGHT_METERS: f32 = 0.9;
@@ -18,6 +23,8 @@ const LEG_METERS: f32 = 0.035;
 const PLINTH_HEIGHT_METERS: f32 = 0.08;
 const PENDANT_BOTTOM_METERS: f32 = 1.75;
 const CORD_METERS: f32 = 0.01;
+// why: door panels seen from above would only double the edge of their cabinet
+const THINNEST_DRAWN_METERS: f32 = PANEL_METERS + 0.001;
 
 #[derive(Deserialize, Debug, Clone, Copy)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +120,11 @@ impl Paint {
     }
 }
 
+pub(crate) struct TopView {
+    pub(crate) faces: Vec<(f32, Outline)>,
+    pub(crate) strokes: Vec<(Vec2, Vec2)>,
+}
+
 enum Shape {
     Parts(Vec<Part>),
     Model(Model),
@@ -162,6 +174,33 @@ impl Part {
 
     fn transform(&self) -> Transform {
         Transform::from_translation(self.min.midpoint(self.max))
+    }
+
+    fn corners_from_above(&self) -> Vec<Vec2> {
+        const STEPS: u8 = 8;
+        let half_size = self.size().xz() / 2.0;
+        let middle = self.min.midpoint(self.max).xz();
+        let corners = [
+            Vec2::NEG_ONE,
+            Vec2::new(1.0, -1.0),
+            Vec2::ONE,
+            Vec2::new(-1.0, 1.0),
+        ];
+        if self.rounding <= 0.0 {
+            return corners.map(|corner| middle + corner * half_size).to_vec();
+        }
+        let radius = self.rounding.min(half_size.min_element() * 0.99);
+        let core = half_size - radius;
+        corners
+            .into_iter()
+            .flat_map(|corner| {
+                let first = Vec2::from_angle(corner.to_angle() - FRAC_PI_4);
+                (0..=STEPS).map(move |step| {
+                    let turn = FRAC_PI_2 * f32::from(step) / f32::from(STEPS);
+                    middle + corner * core + Vec2::from_angle(turn).rotate(first) * radius
+                })
+            })
+            .collect()
     }
 
     fn mesh_key(&self) -> MeshKey {
@@ -268,12 +307,46 @@ impl Fixture {
         Transform::from_xyz(self.at.x, 0.0, self.at.y).with_rotation(Quat::from_rotation_y(turn))
     }
 
-    fn shape(&self) -> Shape {
-        let half_size = self.size() / 2.0;
-        let footprint = Rect {
-            min: -half_size,
-            max: half_size,
+    fn footprint(&self) -> Rect {
+        centered(Vec2::ZERO, self.size())
+    }
+
+    pub(crate) fn top_view(&self) -> TopView {
+        let footprint = self.footprint();
+        let parts = match self.kind {
+            FixtureKind::Armchair => lounge_chair(footprint),
+            FixtureKind::CoffeeTable => table(footprint),
+            FixtureKind::Plant => potted_plant_from_above(footprint),
+            _ => match self.shape() {
+                Shape::Parts(parts) => parts,
+                Shape::Model(_) => Vec::new(),
+            },
         };
+        let strokes = match self.kind {
+            FixtureKind::Wardrobe => rail_with_hangers(footprint),
+            _ => Vec::new(),
+        };
+        let transform = self.transform();
+        let on_plan =
+            |point: Vec2| (transform.transform_point(Vec3::new(point.x, 0.0, point.y))).xz();
+        TopView {
+            faces: parts
+                .iter()
+                .filter(|part| part.size().xz().min_element() > THINNEST_DRAWN_METERS)
+                .map(|part| {
+                    let corners = part.corners_from_above().into_iter().map(on_plan);
+                    (part.max.y, Outline::new(corners.collect()))
+                })
+                .collect(),
+            strokes: strokes
+                .into_iter()
+                .map(|(from, to)| (on_plan(from), on_plan(to)))
+                .collect(),
+        }
+    }
+
+    fn shape(&self) -> Shape {
+        let footprint = self.footprint();
         Shape::Parts(match self.kind {
             FixtureKind::Bathtub => bathtub(footprint),
             FixtureKind::Bed => bed(footprint),
@@ -805,6 +878,36 @@ fn wardrobe(footprint: Rect) -> Vec<Part> {
     let doors = [(PLINTH_HEIGHT_METERS, HEIGHT_METERS - PANEL_GAP_METERS)];
     parts.extend(front_panels(front, 0.6, &doors, WHITE));
     parts
+}
+
+fn potted_plant_from_above(footprint: Rect) -> Vec<Part> {
+    let circle = |diameter: f32, top| {
+        let square = centered(footprint.center(), Vec2::splat(diameter));
+        Part::new(square, 0.0, top, WHITE).rounded(diameter / 2.0)
+    };
+    let width = footprint.size().min_element();
+    vec![
+        circle(width, 1.0),
+        circle(width * 0.6, 1.1),
+        circle(width * 0.2, 1.2),
+    ]
+}
+
+fn rail_with_hangers(footprint: Rect) -> Vec<(Vec2, Vec2)> {
+    const HANGER_SPACING_METERS: f32 = 0.12;
+    const HANGER_LENGTH: f32 = 0.6;
+    const LEAN_METERS: f32 = 0.02;
+    let Rect { min, max } = inset(footprint, Vec2::splat(0.06));
+    let middle = footprint.center().y;
+    let half_hanger = Vec2::new(LEAN_METERS, footprint.height() * HANGER_LENGTH / 2.0);
+    let rail = (Vec2::new(min.x, middle), Vec2::new(max.x, middle));
+    let hangers = columns(Rect { min, max }, HANGER_SPACING_METERS)
+        .into_iter()
+        .map(|column| {
+            let hook = Vec2::new(column.center().x, middle);
+            (hook - half_hanger, hook + half_hanger)
+        });
+    iter::once(rail).chain(hangers).collect()
 }
 
 pub fn plugin(app: &mut App) {

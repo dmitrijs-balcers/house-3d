@@ -5,6 +5,7 @@ use crate::{
 };
 use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
+use std::f32::consts::FRAC_PI_2;
 
 const GLASS_COLOR: Color = Color::srgba(0.02, 0.03, 0.035, 0.35);
 const GLASS_THICKNESS_METERS: f32 = 0.02;
@@ -68,6 +69,34 @@ pub(crate) enum Hinge {
 pub(crate) enum Side {
     Left,
     Right,
+}
+
+impl Side {
+    pub(crate) fn sign(self) -> f32 {
+        match self {
+            Self::Left => -1.0,
+            Self::Right => 1.0,
+        }
+    }
+}
+
+// why: in wall coordinates, where x runs along the wall and y towards its right side
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DoorSwing {
+    pub(crate) hinge: Vec2,
+    pub(crate) closed: Vec2,
+    pub(crate) open: Vec2,
+}
+
+impl DoorSwing {
+    pub(crate) fn arc(&self) -> impl Iterator<Item = Vec2> {
+        const STEPS: u8 = 24;
+        let (closed, open) = (self.closed - self.hinge, self.open - self.hinge);
+        (0..=STEPS).map(move |step| {
+            let (sin, cos) = (FRAC_PI_2 * f32::from(step) / f32::from(STEPS)).sin_cos();
+            self.hinge + closed * cos + open * sin
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -182,6 +211,23 @@ impl Opening {
             right_top: bottom + end_height,
         }
     }
+
+    pub(crate) fn swing(&self, wall_thickness: f32) -> Option<DoorSwing> {
+        let Self::Door { hinge, opens, .. } = *self else {
+            return None;
+        };
+        let Hole { left, right, .. } = self.hole();
+        let (hinge, latch) = match hinge {
+            Hinge::Start => (left, right),
+            Hinge::End => (right, left),
+        };
+        let face = opens.sign() * wall_thickness / 2.0;
+        Some(DoorSwing {
+            hinge: Vec2::new(hinge, face),
+            closed: Vec2::new(latch, face),
+            open: Vec2::new(hinge, face + opens.sign() * (right - left)),
+        })
+    }
 }
 
 fn frame(hole: Hole, wall_thickness: f32, bars: Vec<Outline>) -> Result<Mesh, MeshMergeError> {
@@ -221,11 +267,7 @@ fn open_leaf_center(hole: Rect, hinge: Hinge, opens: Side, wall_thickness: f32) 
         Hinge::Start => hole.min.x + DOOR_THICKNESS_METERS / 2.0,
         Hinge::End => hole.max.x - DOOR_THICKNESS_METERS / 2.0,
     };
-    let from_wall_middle = wall_thickness.midpoint(hole.width());
-    let z = match opens {
-        Side::Left => -from_wall_middle,
-        Side::Right => from_wall_middle,
-    };
+    let z = opens.sign() * wall_thickness.midpoint(hole.width());
     Vec3::new(x, hole.center().y, z)
 }
 
@@ -350,6 +392,29 @@ mod tests {
         ] {
             let center = open_leaf_center(hole, hinge, opens, 0.2);
             assert!(center.abs_diff_eq(expected, 1e-5), "{center}");
+        }
+    }
+
+    #[test]
+    fn door_swings_from_closed_to_open_around_its_hinge() {
+        let door = Opening::Door {
+            at: 1.0,
+            width: 0.8,
+            height: 2.0,
+            hinge: Hinge::End,
+            opens: Side::Left,
+            kind: DoorKind::Interior,
+        };
+        let swing = door.swing(0.2).unwrap();
+        assert!(swing.hinge.abs_diff_eq(Vec2::new(1.8, -0.1), 1e-5));
+        assert!(swing.closed.abs_diff_eq(Vec2::new(1.0, -0.1), 1e-5));
+        assert!(swing.open.abs_diff_eq(Vec2::new(1.8, -0.9), 1e-5));
+
+        let arc: Vec<Vec2> = swing.arc().collect();
+        assert!(arc.first().unwrap().abs_diff_eq(swing.closed, 1e-5));
+        assert!(arc.last().unwrap().abs_diff_eq(swing.open, 1e-5));
+        for point in arc {
+            assert!((point.distance(swing.hinge) - 0.8).abs() < 1e-5);
         }
     }
 

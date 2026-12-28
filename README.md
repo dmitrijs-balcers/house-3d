@@ -19,13 +19,14 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
-| P | Switch between the orbit view and the plan view with room names and dimensions |
+| P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
+| T | Switch the plan view between the drawing and the textured model from above |
 | H | Show or hide the roofs. The plan view always hides them |
 | R | Reload the house file |
 
 The house also reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
-The buttons at the bottom right do the same as P, H and R. The name and total room area are at the top left.
+The buttons at the bottom right do the same as P, T, H and R. The name and total room area are at the top left.
 
 ## Code
 
@@ -42,7 +43,7 @@ The buttons at the bottom right do the same as P, H and R. The name and total ro
 - `src/outline.rs`: simple polygons, their area and meshes
 - `src/slab.rs`: floor slabs, terraces and steps
 - `src/room.rs`: rooms, their floors and areas
-- `src/plan.rs`: room labels and outer dimensions in plan view
+- `src/plan.rs`: the plan view, a flat black and white drawing made from the same house
 - `src/roof.rs`: gable and flat roofs, and the walls raised under them
 - `src/post.rs`: posts
 - `src/fence.rs`: terrace fences
