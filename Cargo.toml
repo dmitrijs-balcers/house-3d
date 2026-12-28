@@ -1,0 +1,32 @@
+[package]
+name = "house-3d"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+
+[dependencies]
+# Only the parts we use. Add a feature when a step needs it.
+# No "multi_threaded": one thread is plenty here, and it saves memory.
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std",
+    "async_executor",
+    "bevy_log",
+    "bevy_winit",
+    "bevy_pbr",
+    "bevy_gizmos_render",
+] }
+
+# Our code builds fast, libraries run fast.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
