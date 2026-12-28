@@ -42,6 +42,7 @@ House(
 - An opening's `at` is the distance from the start of its wall to its nearest edge.
 - A door also has a `hinge` (`Start` or `End` of its opening) and `opens` to the `Left` or `Right`, as seen on the plan when looking from the start of the wall to its end. Doors are shown open, as in the drawing.
 - Openings live inside their wall, so they move and disappear with it.
+- A gable roof's `ridge` gives its two ends on the plan, `width` is measured between the outer wall faces, `eaves` is the height of its underside there, `pitch` is in degrees, and `overhang` extends all four sides.
 - An outline lists its corners in order, in either direction, without repeating the first one. Its edges must not touch each other.
 - A slab's `top` is its height above the house floor, 0 if left out. The ground is at -0.3.
 - Files hold only the description, never meshes.
@@ -57,8 +58,8 @@ House(
 | Opening | kind, distance along its wall, width, height; sill height for windows; hinge and side for doors | 2 |
 | Slab | outline, top height, thickness, material | 3 |
 | Room | name, outline | 3 |
-| Roof | outline, ridge, pitch, overhang | 5 |
-| Post | position, size, height | 5 |
+| Roof | gable: ridge, width, eaves height, pitch, overhang, thickness; flat: outline, top height, thickness | 5 |
+| Post | position, bottom height, top height, size | 5 |
 | Fixture | kind, position, rotation | 6 |
 
 ## Phase 1: House files and walls
@@ -109,9 +110,9 @@ RON has no constants, so the same numbers are repeated on every wall.
 
 ## Phase 4: Plan view
 
-- [ ] Add a key that switches between the orbit camera and a straight-down view without perspective.
-- [ ] Show room names and areas.
-- [ ] Show outer dimensions.
+- [x] Add a key that switches between the orbit camera and a straight-down view without perspective.
+- [x] Show room names and areas.
+- [x] Show outer dimensions.
 
 **Done when:** the top view can be compared side by side with the original drawing.
 
@@ -121,11 +122,11 @@ Before the roof, describe one more catalogue house with a different shape, as a 
 
 ## Phase 5: Roof
 
-- [ ] Add a gable roof and a flat roof.
-- [ ] Raise walls under a gable up to the roof slope.
-- [ ] Join the main roof and the bedroom wing roof. Overlapping roofs are fine if the result looks right.
-- [ ] Add the flat carport roof and its posts.
-- [ ] Add a key to show or hide roofs.
+- [x] Add a gable roof and a flat roof.
+- [x] Raise walls under a gable up to the roof slope.
+- [x] Join the main roof and the bedroom wing roof. Overlapping roofs are fine if the result looks right.
+- [x] Add the flat carport roof and its posts.
+- [x] Add a key to show or hide roofs.
 
 **Tests:** ridge height from width and pitch; wall height under the slope.
 **Done when:** the outside resembles the catalogue pictures.
@@ -226,7 +227,7 @@ These are starting guesses. Adjust them against the catalogue pictures.
 | Window top height | 2.1 m |
 | Gap height | 2.1 m |
 | Glass beside doors and the terrace sliding door | floor to 2.1 m |
-| Roof pitch | 25° |
+| Roof pitch | 28°, measured from the catalogue pictures |
 | Ground, below the house floor | 0.3 m |
 | Terrace top | level with the house floor |
 | Entrance step top | 0.15 m below the house floor |

@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
     opening::Opening,
+    roof::RoofPart,
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -182,6 +183,22 @@ fn spawn_walls(
                 Mesh3d(meshes.add(Cuboid::from_size(part.size().extend(wall.thickness)))),
                 MeshMaterial3d(material.clone()),
                 wall.transform() * Transform::from_translation(part.center().extend(0.0)),
+                ChildOf(root.entity),
+            ));
+        }
+        let profiles = house
+            .roofs
+            .iter()
+            .filter(|roof| roof.check().is_ok())
+            .filter_map(|roof| {
+                roof.infill_above(wall.start, wall.end, wall.height, wall.thickness)
+            });
+        for profile in profiles {
+            commands.spawn((
+                RoofPart,
+                Mesh3d(meshes.add(profile.upright_solid_mesh(wall.thickness))),
+                MeshMaterial3d(material.clone()),
+                wall.transform(),
                 ChildOf(root.entity),
             ));
         }

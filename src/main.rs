@@ -4,6 +4,9 @@ mod code_reload;
 mod house;
 mod opening;
 mod outline;
+mod plan;
+mod post;
+mod roof;
 mod room;
 mod scene;
 mod slab;
@@ -30,6 +33,9 @@ fn main() -> AppExit {
             opening::plugin,
             slab::plugin,
             room::plugin,
+            plan::plugin,
+            roof::plugin,
+            post::plugin,
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

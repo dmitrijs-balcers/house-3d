@@ -1,10 +1,15 @@
 use bevy::{
+    camera::ScalingMode,
     core_pipeline::tonemapping::Tonemapping,
-    input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+    input::{
+        common_conditions::input_just_pressed,
+        mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
+    },
     prelude::*,
 };
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
+const VIEW_KEY: KeyCode = KeyCode::KeyP;
 const ORBIT_RADIANS_PER_PIXEL: f32 = 0.005;
 const PAN_METERS_PER_PIXEL_AT_ONE_METER: f32 = 0.001;
 const ZOOM_PER_LINE: f32 = 0.1;
@@ -16,8 +21,29 @@ const MIN_PITCH_ABOVE_FLOOR: f32 = 0.05;
 // why: looking straight down leaves the camera's "up" direction undefined
 const MAX_PITCH: f32 = FRAC_PI_2 - 0.01;
 
+#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+pub(crate) enum View {
+    #[default]
+    Orbit,
+    Plan,
+}
+
+impl View {
+    fn toggled(self) -> Self {
+        match self {
+            Self::Orbit => Self::Plan,
+            Self::Plan => Self::Orbit,
+        }
+    }
+}
+
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, spawn).add_systems(Update, control);
+    app.init_resource::<View>()
+        .add_systems(Startup, spawn)
+        .add_systems(
+            Update,
+            (toggle_view.run_if(input_just_pressed(VIEW_KEY)), control).chain(),
+        );
 }
 
 #[derive(Component, Clone, Copy)]
@@ -35,11 +61,15 @@ impl Orbit {
             .clamp(MIN_PITCH_ABOVE_FLOOR, MAX_PITCH);
     }
 
-    fn pan_along_floor(&mut self, pixels: Vec2) {
+    fn pan_along_floor(&mut self, pixels: Vec2, view: View) {
+        let screen_yaw = match view {
+            View::Orbit => self.yaw,
+            View::Plan => 0.0,
+        };
         let floor_move = Vec3::new(-pixels.x, 0.0, -pixels.y)
             * PAN_METERS_PER_PIXEL_AT_ONE_METER
             * self.distance;
-        self.target += Quat::from_rotation_y(self.yaw) * floor_move;
+        self.target += Quat::from_rotation_y(screen_yaw) * floor_move;
     }
 
     fn zoom(&mut self, lines: f32) {
@@ -47,10 +77,34 @@ impl Orbit {
             (self.distance * (-lines * ZOOM_PER_LINE).exp()).clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
-    fn transform(&self) -> Transform {
-        let rotation = Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0);
-        Transform::from_translation(self.target + rotation * Vec3::Z * self.distance)
+    fn transform(&self, view: View) -> Transform {
+        let (rotation, distance) = match view {
+            View::Orbit => (
+                Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0),
+                self.distance,
+            ),
+            // why: without perspective the height changes nothing, but a low camera would cut off walls
+            View::Plan => (Quat::from_rotation_x(-FRAC_PI_2), MAX_DISTANCE),
+        };
+        Transform::from_translation(self.target + rotation * Vec3::Z * distance)
             .with_rotation(rotation)
+    }
+
+    fn projection(&self, view: View) -> Projection {
+        match view {
+            View::Orbit => PerspectiveProjection::default().into(),
+            View::Plan => OrthographicProjection {
+                scaling_mode: ScalingMode::FixedVertical {
+                    viewport_height: self.visible_height_at_target(),
+                },
+                ..OrthographicProjection::default_3d()
+            }
+            .into(),
+        }
+    }
+
+    fn visible_height_at_target(&self) -> f32 {
+        2.0 * self.distance * (PerspectiveProjection::default().fov / 2.0).tan()
     }
 }
 
@@ -59,15 +113,19 @@ fn spawn(mut commands: Commands) {
         target: Vec3::ZERO,
         yaw: FRAC_PI_4,
         pitch: 0.6,
-        distance: 24.0,
+        distance: 27.0,
     };
     commands.spawn((
         Camera3d::default(),
         // why: keeps colors true, while Bevy's default needs an extra lookup texture
         Tonemapping::KhronosPbrNeutral,
-        orbit.transform(),
+        orbit.transform(View::default()),
         orbit,
     ));
+}
+
+fn toggle_view(mut view: ResMut<View>) {
+    *view = view.toggled();
 }
 
 fn control(
@@ -75,19 +133,20 @@ fn control(
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
-    camera: Single<(&mut Orbit, &mut Transform)>,
+    view: Res<View>,
+    camera: Single<(&mut Orbit, &mut Transform, &mut Projection)>,
 ) {
     let right = buttons.pressed(MouseButton::Right);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let pan = buttons.pressed(MouseButton::Middle) || (right && shift);
+    let pan = buttons.pressed(MouseButton::Middle) || (right && (shift || *view == View::Plan));
     let dragging = (right || pan) && motion.delta != Vec2::ZERO;
-    if !dragging && scroll.delta.y == 0.0 {
+    if !dragging && scroll.delta.y == 0.0 && !view.is_changed() {
         return;
     }
 
-    let (mut orbit, mut transform) = camera.into_inner();
+    let (mut orbit, mut transform, mut projection) = camera.into_inner();
     if dragging && pan {
-        orbit.pan_along_floor(motion.delta);
+        orbit.pan_along_floor(motion.delta, *view);
     } else if dragging {
         orbit.rotate(motion.delta);
     }
@@ -95,7 +154,8 @@ fn control(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
     });
-    *transform = orbit.transform();
+    *transform = orbit.transform(*view);
+    *projection = orbit.projection(*view);
 }
 
 #[cfg(test)]
@@ -111,7 +171,7 @@ mod tests {
 
     #[test]
     fn camera_looks_at_target_from_its_distance() {
-        let transform = ORBIT.transform();
+        let transform = ORBIT.transform(View::Orbit);
         let to_target = ORBIT.target - transform.translation;
 
         assert!((to_target.length() - ORBIT.distance).abs() < 1e-4);
@@ -123,7 +183,7 @@ mod tests {
         for vertical_drag in [-1e6, 1e6] {
             let mut orbit = ORBIT;
             orbit.rotate(Vec2::new(0.0, vertical_drag));
-            assert!(orbit.transform().translation.y > 0.0);
+            assert!(orbit.transform(View::Orbit).translation.y > 0.0);
         }
     }
 
@@ -131,7 +191,7 @@ mod tests {
     fn panning_never_leaves_the_floor() {
         let mut orbit = ORBIT;
         orbit.rotate(Vec2::new(300.0, 100.0));
-        orbit.pan_along_floor(Vec2::new(50.0, -80.0));
+        orbit.pan_along_floor(Vec2::new(50.0, -80.0), View::Orbit);
 
         assert!(orbit.target.length() > 0.0);
         assert!(orbit.target.y.abs() < f32::EPSILON);
@@ -145,5 +205,37 @@ mod tests {
 
         orbit.zoom(1000.0);
         assert!((orbit.distance - MIN_DISTANCE).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn plan_view_shows_x_to_the_right_and_plan_y_downwards() {
+        let mut orbit = ORBIT;
+        orbit.rotate(Vec2::new(300.0, 100.0));
+        let transform = orbit.transform(View::Plan);
+
+        assert!(transform.right().abs_diff_eq(Vec3::X, 1e-5));
+        assert!(transform.up().abs_diff_eq(Vec3::NEG_Z, 1e-5));
+        assert!(transform.forward().abs_diff_eq(Vec3::NEG_Y, 1e-5));
+    }
+
+    #[test]
+    fn panning_in_plan_view_ignores_yaw() {
+        let mut orbit = ORBIT;
+        orbit.rotate(Vec2::new(300.0, 0.0));
+        orbit.pan_along_floor(Vec2::new(-50.0, 0.0), View::Plan);
+
+        assert!(orbit.target.x > 0.0);
+        assert!(orbit.target.z.abs() < 1e-6);
+    }
+
+    #[test]
+    fn leaving_plan_view_restores_the_orbit_camera() {
+        let mut orbit = ORBIT;
+        orbit.rotate(Vec2::new(300.0, 100.0));
+        let before = orbit.transform(View::Orbit);
+        orbit.pan_along_floor(Vec2::ZERO, View::Plan);
+        orbit.zoom(0.0);
+
+        assert_eq!(orbit.transform(View::Orbit.toggled().toggled()), before);
     }
 }

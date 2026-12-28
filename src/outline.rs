@@ -21,6 +21,15 @@ pub(crate) enum OutlineProblem {
 }
 
 impl Outline {
+    pub(crate) fn new(points: Vec<Vec2>) -> Self {
+        Self(points)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn points(&self) -> &[Vec2] {
+        &self.0
+    }
+
     pub(crate) fn area(&self) -> f32 {
         signed_area(&self.0).abs()
     }
@@ -39,6 +48,23 @@ impl Outline {
         }
     }
 
+    pub(crate) fn label_point(&self) -> Option<Vec2> {
+        let mut heights: Vec<f32> = self.0.iter().map(|point| point.y).collect();
+        heights.sort_by(f32::total_cmp);
+        heights.dedup();
+        heights
+            .iter()
+            .zip(heights.iter().skip(1))
+            .map(|(low, high)| low.midpoint(*high))
+            .flat_map(|y| {
+                spans_inside(&self.0, y)
+                    .into_iter()
+                    .map(move |(left, right)| (right - left, Vec2::new(left.midpoint(right), y)))
+            })
+            .max_by(|(width, _), (other, _)| width.total_cmp(other))
+            .map(|(_, middle)| middle)
+    }
+
     pub(crate) fn surface_mesh(&self) -> Mesh {
         self.mesh().build().rotated_by(facing_up())
     }
@@ -49,6 +75,13 @@ impl Outline {
             .rotated_by(facing_up())
             .translated_by(Vec3::NEG_Y * thickness / 2.0)
     }
+
+    // why: the points are then x sideways and y up, with the thickness centered on z
+    pub(crate) fn upright_solid_mesh(&self, thickness: f32) -> Mesh {
+        self.solid_mesh_below(thickness)
+            .rotated_by(facing_up())
+            .translated_by(Vec3::NEG_Z * thickness / 2.0)
+    }
 }
 
 fn facing_up() -> Quat {
@@ -58,6 +91,16 @@ fn facing_up() -> Quat {
 fn edges(points: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> {
     let ends = points.iter().cycle().skip(1);
     points.iter().copied().zip(ends.copied())
+}
+
+fn spans_inside(points: &[Vec2], y: f32) -> Vec<(f32, f32)> {
+    let mut crossings: Vec<f32> = edges(points)
+        .filter(|(a, b)| (a.y > y) != (b.y > y))
+        .map(|(a, b)| a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x))
+        .collect();
+    crossings.sort_by(f32::total_cmp);
+    let pairs = crossings.as_chunks::<2>().0;
+    pairs.iter().map(|&[left, right]| (left, right)).collect()
 }
 
 fn signed_area(points: &[Vec2]) -> f32 {
@@ -294,30 +337,59 @@ mod tests {
         }
     }
 
+    fn assert_closed_and_faces_outwards(mesh: &Mesh, volume: f32, is_solid: impl Fn(Vec3) -> bool) {
+        const STEP: f32 = 0.01;
+        let mut enclosed = 0.0;
+        for (corners, normals) in triangles_with_normals(mesh) {
+            let facing = winding_normal(corners);
+            for normal in normals {
+                assert!(normal.abs_diff_eq(facing, TOLERANCE), "{corners:?}");
+            }
+            let [a, b, c] = corners;
+            let middle = (a + b + c) / 3.0;
+            assert!(is_solid(middle - facing * STEP), "{corners:?}");
+            assert!(!is_solid(middle + facing * STEP), "{corners:?}");
+            enclosed += a.dot(b.cross(c)) / 6.0;
+        }
+        assert!((enclosed - volume).abs() < TOLERANCE, "{enclosed}");
+    }
+
     #[test]
     fn solid_is_closed_and_faces_outwards() {
-        const STEP: f32 = 0.01;
         for outline in valid_outlines_in_both_directions() {
-            let mut volume = 0.0;
-            for (corners, normals) in triangles_with_normals(&outline.solid_mesh_below(THICKNESS)) {
-                let facing = winding_normal(corners);
-                for normal in normals {
-                    assert!(normal.abs_diff_eq(facing, TOLERANCE), "{outline:?}");
-                }
-                for corner in corners {
-                    assert!((-THICKNESS - TOLERANCE..=TOLERANCE).contains(&corner.y));
-                }
+            assert_closed_and_faces_outwards(
+                &outline.solid_mesh_below(THICKNESS),
+                outline.area() * THICKNESS,
+                |point| (-THICKNESS..0.0).contains(&point.y) && is_inside(&outline, point.xz()),
+            );
+        }
+    }
 
-                let [a, b, c] = corners;
-                let middle = (a + b + c) / 3.0;
-                let is_solid = |point: Vec3| {
-                    (-THICKNESS..0.0).contains(&point.y) && is_inside(&outline, point.xz())
-                };
-                assert!(is_solid(middle - facing * STEP), "{outline:?}");
-                assert!(!is_solid(middle + facing * STEP), "{outline:?}");
-                volume += a.dot(b.cross(c)) / 6.0;
+    #[test]
+    fn upright_solid_stands_on_its_points_and_faces_outwards() {
+        for outline in valid_outlines_in_both_directions() {
+            assert_closed_and_faces_outwards(
+                &outline.upright_solid_mesh(THICKNESS),
+                outline.area() * THICKNESS,
+                |point| point.z.abs() < THICKNESS / 2.0 && is_inside(&outline, point.xy()),
+            );
+        }
+    }
+
+    #[test]
+    fn label_sits_in_the_middle_of_the_widest_part() {
+        for (points, expected) in [
+            (RECTANGLE, Vec2::new(3.0, 3.5)),
+            (L_SHAPE, Vec2::new(2.0, 0.5)),
+            (U_SHAPE_WITH_POINT_ON_STRAIGHT_EDGE, Vec2::new(1.5, 0.5)),
+        ] {
+            let mut outline = outline(points);
+            for _ in 0..2 {
+                let label = outline.label_point().unwrap();
+                assert!(label.abs_diff_eq(expected, TOLERANCE), "{label}");
+                assert!(is_inside(&outline, label));
+                outline.0.reverse();
             }
-            assert!((volume - outline.area() * THICKNESS).abs() < TOLERANCE);
         }
     }
 

@@ -1,4 +1,6 @@
 use crate::{
+    post::Post,
+    roof::Roof,
     room::Room,
     slab::Slab,
     wall::{Wall, WallEntry, WallType},
@@ -34,6 +36,8 @@ pub(crate) struct House {
     pub(crate) walls: Vec<Wall>,
     pub(crate) slabs: Vec<Slab>,
     pub(crate) rooms: Vec<Room>,
+    pub(crate) roofs: Vec<Roof>,
+    pub(crate) posts: Vec<Post>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,10 @@ struct HouseEntry {
     slabs: Vec<Slab>,
     #[serde(default)]
     rooms: Vec<Room>,
+    #[serde(default)]
+    roofs: Vec<Roof>,
+    #[serde(default)]
+    posts: Vec<Post>,
 }
 
 impl TryFrom<HouseEntry> for House {
@@ -64,17 +72,23 @@ impl TryFrom<HouseEntry> for House {
             walls,
             slabs: entry.slabs,
             rooms: entry.rooms,
+            roofs: entry.roofs,
+            posts: entry.posts,
         })
     }
 }
 
 impl House {
-    fn center(&self) -> Vec2 {
+    pub(crate) fn bounds(&self) -> Option<Rect> {
         let corners = || self.walls.iter().flat_map(Wall::footprint);
         corners()
             .reduce(Vec2::min)
             .zip(corners().reduce(Vec2::max))
-            .map_or(Vec2::ZERO, |(min, max)| min.midpoint(max))
+            .map(|(min, max)| Rect { min, max })
+    }
+
+    fn center(&self) -> Vec2 {
+        self.bounds().map_or(Vec2::ZERO, |bounds| bounds.center())
     }
 }
 
@@ -157,6 +171,8 @@ fn parse(text: &str) -> SpannedResult<House> {
     ron::Options::default()
         // why: optional values can then be written plainly, without Some(...)
         .with_default_extension(Extensions::IMPLICIT_SOME)
+        // why: a roof's fields can then be written directly inside Gable(...) and Flat(...)
+        .with_default_extension(Extensions::UNWRAP_VARIANT_NEWTYPES)
         .from_str(text)
 }
 
@@ -201,6 +217,9 @@ mod tests {
             let rooms = house.rooms.iter().map(|room| &room.outline);
             for outline in slabs.chain(rooms) {
                 assert_eq!(outline.check(), Ok(()), "{}: {outline:?}", path.display());
+            }
+            for roof in &house.roofs {
+                assert_eq!(roof.check(), Ok(()), "{}: {roof:?}", path.display());
             }
             files += 1;
         }

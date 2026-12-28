@@ -16,9 +16,11 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 
 | Input | Action |
 | --- | --- |
-| Right-drag | Orbit |
+| Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
+| P | Switch between the orbit view and the plan view with room names and dimensions |
+| H | Show or hide the roofs. The plan view always hides them |
 | R | Reload the house file |
 
 The house also reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
@@ -26,7 +28,7 @@ The house also reloads by itself when its file is saved. If the file has a mista
 ## Code
 
 - `src/main.rs`: window and app setup
-- `src/camera.rs`: orbit camera
+- `src/camera.rs`: orbit and plan cameras
 - `src/scene.rs`: floor grid and light
 - `src/code_reload.rs`: rebuilds the house after a code change, only with the `hotpatching` feature
 - `src/house.rs`: house files, shared values, loading and reload
@@ -35,6 +37,9 @@ The house also reloads by itself when its file is saved. If the file has a mista
 - `src/outline.rs`: simple polygons, their area and meshes
 - `src/slab.rs`: floor slabs, terraces and steps
 - `src/room.rs`: rooms, their floors and areas
+- `src/plan.rs`: room labels and outer dimensions in plan view
+- `src/roof.rs`: gable and flat roofs, and the walls raised under them
+- `src/post.rs`: posts
 - `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.
