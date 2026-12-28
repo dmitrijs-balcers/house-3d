@@ -27,7 +27,9 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
-A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that suit the part, as a list or as icons. Roofs, trim, window frames and doors share one texture each across the house.
+A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that suit the part, as a list or as icons. The − and + buttons change the size of the icons, and a drag of the card's bottom left corner resizes the card. Textures that do not fit scroll inside it. Roofs, trim, window frames and doors share one texture each across the house.
+
+The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up.
 
 The card at the top left shows the house name and total room area. Its controls do the same as P, T and H, and it lists only the controls and mouse gestures that work in the current view.
 
@@ -54,6 +56,7 @@ The card at the top left shows the house name and total room area. Its controls 
 - `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
 - `src/selection.rs`: the part selected by a click, and its blue edges
 - `src/picker.rs`: the card that changes the texture of the selected part
+- `src/measure.rs`: the card with the area of the selected part
 - `src/paintable.rs`: parts whose texture can change, the textures that suit them, and the edit of the house file
 - `src/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
 - `assets/`: textures and models, all CC0, and the Geist font under the OFL. Sources are in `assets/CREDITS.md`

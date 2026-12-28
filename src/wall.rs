@@ -103,6 +103,11 @@ struct Layer {
     offset: f32,
 }
 
+struct SolidOutlines {
+    parts: Vec<Outline>,
+    gables: Vec<Outline>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Misfit {
     OutsideWall,
@@ -178,6 +183,23 @@ impl Wall {
             .iter()
             .filter(|roof| roof.check().is_ok())
             .filter_map(move |roof| roof.infill_above(start, end, height, thickness))
+    }
+
+    fn solid_outlines(&self, openings: &[Opening], roofs: &[Roof]) -> SolidOutlines {
+        let holes: Vec<Hole> = openings.iter().map(Opening::hole).collect();
+        SolidOutlines {
+            gables: self
+                .gables(roofs)
+                .map(|gable| cut_from_below(&gable, holes.clone()))
+                .collect(),
+            parts: solid_parts(self.face(), holes),
+        }
+    }
+
+    pub(crate) fn side_area(&self, roofs: &[Roof]) -> f32 {
+        let openings = self.check_openings(roofs).fitting;
+        let SolidOutlines { parts, gables } = self.solid_outlines(&openings, roofs);
+        parts.iter().chain(&gables).map(Outline::area).sum()
     }
 
     fn layers(&self) -> Vec<Layer> {
@@ -368,12 +390,7 @@ fn spawn_walls(
                 wall.start, wall.end
             );
         }
-        let holes: Vec<Hole> = checked.fitting.iter().map(Opening::hole).collect();
-        let gables: Vec<Outline> = wall
-            .gables(&house.roofs)
-            .map(|gable| cut_from_below(&gable, holes.clone()))
-            .collect();
-        let parts = solid_parts(wall.face(), holes);
+        let SolidOutlines { parts, gables } = wall.solid_outlines(&checked.fitting, &house.roofs);
         for layer in wall.layers() {
             let paintable = match layer.side {
                 LayerSide::Body => Paintable::Wall(number),
@@ -620,6 +637,16 @@ mod tests {
         let too_long = window(1.0, 9.0);
         let valid = window(2.0, 1.0);
         assert_rejected(vec![too_long, valid], too_long, Misfit::OutsideWall);
+    }
+
+    #[test]
+    fn side_area_leaves_out_openings() {
+        let wall = Wall {
+            openings: vec![window(1.0, 1.0)],
+            ..wall(Vec2::ZERO, Vec2::new(4.0, 0.0))
+        };
+        let expected = 4.0 * 2.7 - 1.0 * 1.2;
+        assert!((wall.side_area(&[]) - expected).abs() < TOLERANCE_METERS);
     }
 
     #[test]

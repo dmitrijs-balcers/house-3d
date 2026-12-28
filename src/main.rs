@@ -6,6 +6,7 @@ mod fixture;
 mod house;
 mod hud;
 mod loading;
+mod measure;
 mod mipmap;
 mod opening;
 mod outline;
@@ -49,8 +50,13 @@ fn main() -> AppExit {
             roof::plugin,
             (post::plugin, fence::plugin),
             fixture::plugin,
-            (widget::plugin, hud::plugin),
-            (selection::plugin, picker::plugin),
+            (
+                widget::plugin,
+                hud::plugin,
+                selection::plugin,
+                picker::plugin,
+                measure::plugin,
+            ),
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

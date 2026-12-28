@@ -7,7 +7,6 @@ use crate::{
 };
 use bevy::{prelude::*, ui::UiSystems, ui_widgets::Activate};
 
-const EDGE_PIXELS: f32 = 12.0;
 const CARD_WIDTH_PIXELS: f32 = 208.0;
 
 #[derive(Component, Clone, Copy)]
@@ -71,7 +70,7 @@ pub(crate) fn spawn(mut commands: Commands) {
     commands.spawn((
         Hud,
         Node {
-            padding: UiRect::all(px(EDGE_PIXELS)),
+            padding: UiRect::all(px(widget::SCREEN_EDGE_PIXELS)),
             ..default()
         },
         children![(

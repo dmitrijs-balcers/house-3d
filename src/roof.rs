@@ -88,6 +88,20 @@ impl Roof {
         }
     }
 
+    pub(crate) fn tiled_area(&self) -> f32 {
+        match self {
+            Self::Gable(gable) if gable.check().is_ok() => gable.tiled_area(),
+            _ => 0.0,
+        }
+    }
+
+    pub(crate) fn flat_area(&self) -> f32 {
+        match self {
+            Self::Flat(flat) if flat.check().is_ok() => flat.outline.area(),
+            _ => 0.0,
+        }
+    }
+
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
@@ -234,6 +248,18 @@ impl Gable {
         );
         let profile = Outline::new(points);
         profile.check().is_ok().then_some(profile)
+    }
+
+    fn tiled_area(&self) -> f32 {
+        let half_width = self.width / 2.0 + self.overhang;
+        let length = self.length() + 2.0 * self.overhang;
+        let whole = 2.0 * half_width * length;
+        let seen_from_above = match self.end {
+            RidgeEnd::Gable => whole,
+            // why: the valley cuts off two corners, and covers an equal part of the other wing's roof
+            RidgeEnd::Valley => whole - 2.0 * half_width.powi(2),
+        };
+        seen_from_above / self.pitch.to_radians().cos()
     }
 
     fn cross_section(&self, above_underside: f32, up: f32) -> Outline {
@@ -403,6 +429,18 @@ mod tests {
         thickness: 0.2,
         end: RidgeEnd::Gable,
     };
+
+    #[test]
+    fn tiled_area_follows_the_slope_and_ends_at_the_valley() {
+        let slope = 2.0_f32.sqrt();
+        for (end, seen_from_above) in [
+            (RidgeEnd::Gable, 9.0 * 11.0),
+            (RidgeEnd::Valley, 9.0 * 11.0 - 2.0 * 4.5 * 4.5),
+        ] {
+            let area = Gable { end, ..GABLE }.tiled_area();
+            assert!((area - seen_from_above * slope).abs() < 1e-3, "{area}");
+        }
+    }
 
     fn assert_infill(from: (f32, f32), to: (f32, f32), base: f32, expected: &[(f32, f32)]) {
         let profile = GABLE.infill_above(from.into(), to.into(), base).unwrap();

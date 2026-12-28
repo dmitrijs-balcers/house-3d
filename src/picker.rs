@@ -6,12 +6,19 @@ use crate::{
     widget::{self, ButtonColors, Pictogram},
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, prelude::*, ui::UiSystems, ui_widgets::Activate,
-    window::RequestRedraw,
+    camera::visibility::VisibilitySystems,
+    picking::hover::Hovered,
+    prelude::*,
+    ui::{Pressed, UiSystems},
+    ui_widgets::{Activate, ScrollArea},
+    window::{CursorIcon, PrimaryWindow, RequestRedraw, SystemCursorIcon},
 };
 
-const EDGE_PIXELS: f32 = 12.0;
-const CARD_WIDTH_PIXELS: f32 = 270.0;
+const SMALLEST_CARD_PIXELS: Vec2 = Vec2::new(270.0, 130.0);
+const SMALLEST_THUMBNAIL_PIXELS: f32 = 40.0;
+const LARGEST_THUMBNAIL_PIXELS: f32 = 100.0;
+const THUMBNAIL_STEP_PIXELS: f32 = 10.0;
+const TEXTURE_ZOOM: f32 = 3.0;
 
 #[derive(Component)]
 struct Picker;
@@ -29,15 +36,59 @@ enum Layout {
 #[derive(Component)]
 struct LayoutTab(Layout);
 
-struct Look {
-    color: Color,
-    texture: Option<Handle<Image>>,
+#[derive(Resource)]
+struct ThumbnailSize {
+    pixels: f32,
+}
+
+impl Default for ThumbnailSize {
+    fn default() -> Self {
+        Self {
+            pixels: f32::midpoint(SMALLEST_THUMBNAIL_PIXELS, LARGEST_THUMBNAIL_PIXELS),
+        }
+    }
+}
+
+impl ThumbnailSize {
+    fn grow(&mut self, pixels: f32) {
+        self.pixels =
+            (self.pixels + pixels).clamp(SMALLEST_THUMBNAIL_PIXELS, LARGEST_THUMBNAIL_PIXELS);
+    }
+}
+
+#[derive(Component)]
+struct Thumbnail;
+
+#[derive(Resource, Default)]
+enum CardSize {
+    #[default]
+    FitsContent,
+    Chosen(Vec2),
+}
+
+#[derive(Component)]
+struct ResizableCard;
+
+#[derive(Component, Default)]
+struct Grip {
+    card_at_drag_start: Vec2,
+}
+
+#[derive(Component, Clone, Copy)]
+enum SizeButton {
+    Smaller,
+    Larger,
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Layout>()
+        .init_resource::<ThumbnailSize>()
+        .init_resource::<CardSize>()
         .add_observer(repaint)
         .add_observer(switch_layout)
+        .add_observer(step_size)
+        .add_observer(start_resizing)
+        .add_observer(resize)
         .add_systems(
             PostUpdate,
             show_picker
@@ -50,16 +101,29 @@ pub fn plugin(app: &mut App) {
                 .before(widget::color_buttons)
                 .before(VisibilitySystems::VisibilityPropagate)
                 .before(UiSystems::Prepare),
-        );
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                resize_thumbnails.run_if(resource_changed::<ThumbnailSize>),
+                fit_card,
+            )
+                .after(show_picker)
+                .before(UiSystems::Prepare),
+        )
+        .add_systems(Update, show_resize_cursor);
 }
 
 fn show_picker(
     selection: Res<Selection>,
     layout: Res<Layout>,
+    size: Res<ThumbnailSize>,
     house: Option<Res<House>>,
     surfaces: Res<Surfaces>,
     materials: Res<Assets<StandardMaterial>>,
+    images: Res<Assets<Image>>,
     previous: Query<Entity, With<Picker>>,
+    scrolled: Query<&ScrollPosition, With<ScrollArea>>,
     mut commands: Commands,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
@@ -74,49 +138,81 @@ fn show_picker(
     let Some((description, current)) = part.describe(&house).zip(part.surface(&house)) else {
         return;
     };
+    // why: picking a texture rebuilds the card, which must not lose its place in the list
+    let position = scrolled
+        .iter()
+        .next()
+        .filter(|_| !selection.is_changed() && !layout.is_changed())
+        .cloned()
+        .unwrap_or_default();
     commands
         .spawn((
             Picker,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(EDGE_PIXELS),
-                right: px(EDGE_PIXELS),
+                top: px(widget::SCREEN_EDGE_PIXELS),
+                right: px(widget::SCREEN_EDGE_PIXELS),
                 ..default()
             },
         ))
         .with_children(|picker| {
             picker
-                .spawn(widget::card(CARD_WIDTH_PIXELS))
+                .spawn((ResizableCard, widget::card(SMALLEST_CARD_PIXELS.x)))
                 .with_children(|card| {
                     card.spawn(header(&description, *layout));
                     card.spawn(widget::separator());
                     let choices = part.choices(&house).into_iter().map(|surface| {
                         let material = materials.get(&surfaces.material(surface).0);
-                        let look = Look {
-                            color: material.map_or(Color::NONE, |material| material.base_color),
-                            texture: material
-                                .and_then(|material| material.base_color_texture.clone()),
-                        };
+                        let look = material
+                            .map_or_else(ImageNode::default, |material| look_of(material, &images));
                         (surface, look)
                     });
-                    match *layout {
-                        Layout::List => {
-                            for (surface, look) in choices {
-                                card.spawn(named_choice(surface, current, look));
-                            }
-                        }
-                        Layout::Icons => {
-                            card.spawn(widget::icon_grid()).with_children(|grid| {
-                                for (surface, look) in choices {
-                                    grid.spawn(icon_choice(surface, current, look));
-                                }
-                            });
-                            // why: some textures look alike when small
-                            card.spawn(widget::muted_text(current.name()));
-                        }
+                    if *layout == Layout::Icons {
+                        // why: above the icons, the buttons stay under the cursor while the icons grow
+                        card.spawn(size_row(current.name()));
                     }
+                    card.spawn(widget::scroll_frame()).with_children(|frame| {
+                        let area = frame
+                            .spawn(widget::scroll_area(position))
+                            .with_children(|area| match *layout {
+                                Layout::List => {
+                                    for (surface, look) in choices {
+                                        area.spawn(named_choice(surface, current, look));
+                                    }
+                                }
+                                Layout::Icons => {
+                                    area.spawn(widget::icon_grid()).with_children(|grid| {
+                                        for (surface, look) in choices {
+                                            grid.spawn(icon_choice(surface, current, look, &size));
+                                        }
+                                    });
+                                }
+                            })
+                            .id();
+                        frame.spawn(widget::scrollbar(area));
+                    });
+                    card.spawn((Grip::default(), widget::corner_grip()));
                 });
         });
+}
+
+fn look_of(material: &StandardMaterial, images: &Assets<Image>) -> ImageNode {
+    let Some(texture) = &material.base_color_texture else {
+        return ImageNode::solid_color(material.base_color);
+    };
+    let look = ImageNode::new(texture.clone()).with_color(material.base_color);
+    match images.get(texture) {
+        Some(image) => look.with_rect(middle_square(image.size_f32())),
+        None => look,
+    }
+}
+
+// why: a whole texture in a small square is too fine to show boards, tiles or grain
+fn middle_square(texture: Vec2) -> Rect {
+    Rect::from_center_size(
+        texture / 2.0,
+        Vec2::splat(texture.min_element() / TEXTURE_ZOOM),
+    )
 }
 
 fn header(description: &Description, layout: Layout) -> impl Bundle {
@@ -169,7 +265,7 @@ fn layout_tab(layout: Layout, current: Layout) -> impl Bundle {
     )
 }
 
-fn named_choice(surface: Surface, current: Surface, look: Look) -> impl Bundle {
+fn named_choice(surface: Surface, current: Surface, look: ImageNode) -> impl Bundle {
     let colors = if surface == current {
         ButtonColors::CHOSEN_ROW
     } else {
@@ -179,13 +275,18 @@ fn named_choice(surface: Surface, current: Surface, look: Look) -> impl Bundle {
         Choice(surface),
         widget::choice_row(colors),
         children![
-            widget::swatch(widget::SMALL_SWATCH_PIXELS, look.color, look.texture),
+            widget::swatch(widget::SMALL_SWATCH_PIXELS, look),
             widget::label(surface.name())
         ],
     )
 }
 
-fn icon_choice(surface: Surface, current: Surface, look: Look) -> impl Bundle {
+fn icon_choice(
+    surface: Surface,
+    current: Surface,
+    look: ImageNode,
+    size: &ThumbnailSize,
+) -> impl Bundle {
     let colors = if surface == current {
         ButtonColors::CHOSEN_ICON
     } else {
@@ -195,12 +296,120 @@ fn icon_choice(surface: Surface, current: Surface, look: Look) -> impl Bundle {
         Choice(surface),
         AccessibleLabel::new(surface.name()),
         widget::choice_icon(colors),
-        children![widget::swatch(
-            widget::LARGE_SWATCH_PIXELS,
-            look.color,
-            look.texture
-        )],
+        children![(Thumbnail, widget::swatch(size.pixels.round(), look))],
     )
+}
+
+fn size_row(surface_name: &str) -> impl Bundle {
+    (
+        widget::row(),
+        children![
+            widget::muted_text(surface_name),
+            (
+                widget::tab_list(),
+                children![
+                    size_button(SizeButton::Smaller),
+                    size_button(SizeButton::Larger),
+                ],
+            ),
+        ],
+    )
+}
+
+fn size_button(button: SizeButton) -> impl Bundle {
+    let (name, sign) = match button {
+        SizeButton::Smaller => ("Smaller icons", "−"),
+        SizeButton::Larger => ("Larger icons", "+"),
+    };
+    (
+        button,
+        AccessibleLabel::new(name),
+        widget::tab(ButtonColors::ICON),
+        children![widget::label(sign)],
+    )
+}
+
+fn step_size(
+    activated: On<Activate>,
+    buttons: Query<&SizeButton>,
+    mut size: ResMut<ThumbnailSize>,
+) {
+    match buttons.get(activated.entity) {
+        Ok(SizeButton::Smaller) => size.grow(-THUMBNAIL_STEP_PIXELS),
+        Ok(SizeButton::Larger) => size.grow(THUMBNAIL_STEP_PIXELS),
+        Err(_) => {}
+    }
+}
+
+fn start_resizing(
+    start: On<PointerDragStart>,
+    mut grips: Query<&mut Grip>,
+    card: Single<&ComputedNode, With<ResizableCard>>,
+) {
+    if let Ok(mut grip) = grips.get_mut(start.entity) {
+        grip.card_at_drag_start = card.size * card.inverse_scale_factor;
+    }
+}
+
+fn resize(
+    drag: On<PointerDrag>,
+    grips: Query<&Grip>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut size: ResMut<CardSize>,
+) {
+    if let Ok(grip) = grips.get(drag.entity)
+        && drag.button == PointerButton::Primary
+    {
+        let largest = window.size() - 2.0 * widget::SCREEN_EDGE_PIXELS;
+        *size = CardSize::Chosen(resized(grip.card_at_drag_start, drag.distance, largest));
+    }
+}
+
+// why: the card is held at its top right corner, so it grows when the grip moves left or down
+fn resized(card: Vec2, dragged: Vec2, largest: Vec2) -> Vec2 {
+    (card + Vec2::new(-dragged.x, dragged.y))
+        .min(largest)
+        .max(SMALLEST_CARD_PIXELS)
+        .round()
+}
+
+fn show_resize_cursor(
+    grips: Query<(&Hovered, Has<Pressed>), With<Grip>>,
+    window: Single<(Entity, Option<&CursorIcon>), With<PrimaryWindow>>,
+    mut commands: Commands,
+) {
+    let is_resizing = grips
+        .iter()
+        .any(|(hovered, pressed)| hovered.get() || pressed);
+    let cursor = CursorIcon::System(if is_resizing {
+        SystemCursorIcon::NeswResize
+    } else {
+        SystemCursorIcon::Default
+    });
+    let (window, current) = *window;
+    if current != Some(&cursor) {
+        commands.entity(window).insert(cursor);
+    }
+}
+
+// why: a rebuilt card would lose the grip that is being dragged
+fn fit_card(size: Res<CardSize>, mut cards: Query<&mut Node, With<ResizableCard>>) {
+    let (width, height) = match *size {
+        CardSize::FitsContent => (px(SMALLEST_CARD_PIXELS.x), auto()),
+        CardSize::Chosen(size) => (px(size.x), px(size.y)),
+    };
+    for mut node in &mut cards {
+        if (node.width, node.height) != (width, height) {
+            (node.width, node.height) = (width, height);
+        }
+    }
+}
+
+fn resize_thumbnails(size: Res<ThumbnailSize>, mut thumbnails: Query<&mut Node, With<Thumbnail>>) {
+    for mut node in &mut thumbnails {
+        node.width = px(size.pixels.round());
+        node.height = px(size.pixels.round());
+    }
 }
 
 fn switch_layout(activated: On<Activate>, tabs: Query<&LayoutTab>, mut layout: ResMut<Layout>) {
@@ -221,5 +430,22 @@ fn repaint(
     // why: the saved file reloads by itself, so the house always shows what the file says
     if let Err(error) = file.repaint(part, choice.0) {
         error!("Cannot save the new surface: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_grows_towards_the_grip_within_its_limits() {
+        let (card, largest) = (Vec2::new(300.0, 200.0), Vec2::new(900.0, 600.0));
+        for (dragged, expected) in [
+            (Vec2::new(-50.0, 40.0), Vec2::new(350.0, 240.0)),
+            (Vec2::new(500.0, -500.0), SMALLEST_CARD_PIXELS),
+            (Vec2::new(-5000.0, 5000.0), largest),
+        ] {
+            assert_eq!(resized(card, dragged, largest), expected);
+        }
     }
 }

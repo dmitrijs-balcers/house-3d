@@ -5,6 +5,7 @@ use bevy::{
         common_conditions::input_just_pressed,
         mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     },
+    picking::hover::HoverMap,
     prelude::*,
 };
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
@@ -133,6 +134,8 @@ fn control(
     keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
+    hovered: Res<HoverMap>,
+    interface: Query<(), With<Node>>,
     view: Res<View>,
     camera: Single<(&mut Orbit, &mut Transform, &mut Projection)>,
 ) {
@@ -140,7 +143,12 @@ fn control(
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let pan = buttons.pressed(MouseButton::Middle) || (right && (shift || *view == View::Plan));
     let dragging = (right || pan) && motion.delta != Vec2::ZERO;
-    if !dragging && scroll.delta.y == 0.0 && !view.is_changed() {
+    let is_over_card = hovered
+        .values()
+        .flat_map(|entities| entities.keys())
+        .any(|&entity| interface.contains(entity));
+    let scrolled = if is_over_card { 0.0 } else { scroll.delta.y };
+    if !dragging && scrolled == 0.0 && !view.is_changed() {
         return;
     }
 
@@ -151,8 +159,8 @@ fn control(
         orbit.rotate(motion.delta);
     }
     orbit.zoom(match scroll.unit {
-        MouseScrollUnit::Line => scroll.delta.y,
-        MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
+        MouseScrollUnit::Line => scrolled,
+        MouseScrollUnit::Pixel => scrolled / PIXELS_PER_LINE,
     });
     *transform = orbit.transform(*view);
     *projection = orbit.projection(*view);

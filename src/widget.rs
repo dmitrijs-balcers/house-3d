@@ -2,7 +2,7 @@ use bevy::{
     picking::hover::Hovered,
     prelude::*,
     ui::{Pressed, UiSystems},
-    ui_widgets::Button,
+    ui_widgets::{Button, ControlOrientation, ScrollArea, Scrollbar, ScrollbarThumb},
 };
 
 const FONT: &[u8] = include_bytes!("../assets/fonts/geist/Geist.ttf");
@@ -18,11 +18,13 @@ const SWITCH_ON_COLOR: Color = Color::srgb(0.094, 0.094, 0.106);
 const SWITCH_OFF_COLOR: Color = Color::srgb(0.831, 0.831, 0.847);
 const SHADOW_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.12);
 
+pub(crate) const SCREEN_EDGE_PIXELS: f32 = 12.0;
 const TITLE_PIXELS: f32 = 14.0;
 const TEXT_PIXELS: f32 = 12.0;
 const SMALL_TEXT_PIXELS: f32 = 10.0;
 const CONTROL_HEIGHT_PIXELS: f32 = 26.0;
 const CARD_PADDING_PIXELS: f32 = 12.0;
+const CARD_BORDER_PIXELS: f32 = 1.0;
 const CARD_RADIUS_PIXELS: f32 = 10.0;
 const CONTROL_RADIUS_PIXELS: f32 = 6.0;
 const SMALL_RADIUS_PIXELS: f32 = 4.0;
@@ -32,8 +34,13 @@ const SWITCH_WIDTH_PIXELS: f32 = 26.0;
 const THUMB_PIXELS: f32 = 12.0;
 const THUMB_INSET_PIXELS: f32 = 1.0;
 pub(crate) const SMALL_SWATCH_PIXELS: f32 = 18.0;
-pub(crate) const LARGE_SWATCH_PIXELS: f32 = 40.0;
 const ICON_RING_PIXELS: f32 = 2.0;
+const SCROLLBAR_PIXELS: f32 = 4.0;
+const SHORTEST_THUMB_PIXELS: f32 = 16.0;
+const GRIP_PIXELS: f32 = 20.0;
+const GRIP_INSET_PIXELS: f32 = 4.0;
+const GRIP_DOT_PIXELS: f32 = 2.0;
+const GRIP_DOT_GAP_PIXELS: f32 = 1.0;
 const PICTOGRAM_PIXELS: f32 = 14.0;
 const PICTOGRAM_GAP_PIXELS: f32 = 2.0;
 
@@ -62,6 +69,8 @@ impl ButtonColors {
     };
     pub(crate) const CHOSEN_ICON: Self = Self::fixed(SWITCH_ON_COLOR);
 
+    const INVISIBLE: Self = Self::fixed(Color::NONE);
+
     const fn fixed(color: Color) -> Self {
         Self {
             idle: color,
@@ -78,13 +87,41 @@ pub(crate) enum Pictogram {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, set_default_font)
-        .add_systems(PostUpdate, color_buttons.before(UiSystems::Prepare));
+    app.add_systems(Startup, set_default_font).add_systems(
+        PostUpdate,
+        (
+            color_buttons.before(UiSystems::Prepare),
+            color_scrollbars.after(UiSystems::Layout),
+        ),
+    );
 }
 
 fn set_default_font(mut fonts: ResMut<Assets<Font>>) -> Result {
     fonts.insert(AssetId::default(), Font::from_bytes(FONT.to_vec()))?;
     Ok(())
+}
+
+// why: a scrollbar beside content that fits would suggest there is more to see
+fn color_scrollbars(
+    scrollbars: Query<(&Scrollbar, &Children)>,
+    areas: Query<&ComputedNode>,
+    mut thumbs: Query<&mut BackgroundColor, With<ScrollbarThumb>>,
+) {
+    for (scrollbar, children) in &scrollbars {
+        let is_needed = areas
+            .get(scrollbar.target)
+            .is_ok_and(|area| area.content_size.y > area.size.y + 1.0);
+        let color = if is_needed {
+            SWITCH_OFF_COLOR
+        } else {
+            Color::NONE
+        };
+        for &child in children {
+            if let Ok(mut thumb) = thumbs.get_mut(child) {
+                thumb.set_if_neq(BackgroundColor(color));
+            }
+        }
+    }
 }
 
 pub(crate) fn color_buttons(
@@ -134,7 +171,7 @@ pub(crate) fn card(width_pixels: f32) -> impl Bundle {
             flex_direction: FlexDirection::Column,
             row_gap: px(2),
             padding: UiRect::all(px(CARD_PADDING_PIXELS)),
-            border: UiRect::all(px(1)),
+            border: UiRect::all(px(CARD_BORDER_PIXELS)),
             border_radius: BorderRadius::all(px(CARD_RADIUS_PIXELS)),
             ..default()
         },
@@ -148,6 +185,7 @@ pub(crate) fn separator() -> impl Bundle {
     (
         Node {
             height: px(1),
+            flex_shrink: 0.0,
             margin: UiRect::vertical(px(6)),
             ..default()
         },
@@ -293,9 +331,98 @@ fn row_reaching_past_text(row: Node) -> Node {
     }
 }
 
+pub(crate) fn scroll_frame() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        flex_grow: 1.0,
+        min_height: px(0),
+        // why: the hover color of a row reaches past the text and would be cut off
+        margin: UiRect::horizontal(px(-SMALL_RADIUS_PIXELS)),
+        ..default()
+    }
+}
+
+pub(crate) fn scroll_area(position: ScrollPosition) -> impl Bundle {
+    (
+        ScrollArea,
+        position,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2),
+            min_height: px(0),
+            padding: UiRect::horizontal(px(SMALL_RADIUS_PIXELS)),
+            overflow: Overflow::scroll_y(),
+            ..default()
+        },
+    )
+}
+
+pub(crate) fn scrollbar(area: Entity) -> impl Bundle {
+    (
+        Scrollbar::new(area, ControlOrientation::Vertical, SHORTEST_THUMB_PIXELS),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(0),
+            bottom: px(0),
+            right: px(-SCROLLBAR_PIXELS - 1.0),
+            width: px(SCROLLBAR_PIXELS),
+            ..default()
+        },
+        children![(
+            ScrollbarThumb {
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+        )],
+    )
+}
+
+pub(crate) fn corner_grip() -> impl Bundle {
+    (
+        button(
+            ButtonColors::INVISIBLE,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                bottom: px(0),
+                width: px(GRIP_PIXELS),
+                height: px(GRIP_PIXELS),
+                padding: UiRect::all(px(GRIP_INSET_PIXELS)),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::End,
+                row_gap: px(GRIP_DOT_GAP_PIXELS),
+                ..default()
+            },
+        ),
+        children![grip_dots(1), grip_dots(2), grip_dots(3)],
+    )
+}
+
+fn grip_dots(count: u8) -> impl Bundle {
+    (
+        Node {
+            column_gap: px(GRIP_DOT_GAP_PIXELS),
+            ..default()
+        },
+        Children::spawn(SpawnIter((0..count).map(|_| {
+            (
+                Node {
+                    width: px(GRIP_DOT_PIXELS),
+                    height: px(GRIP_DOT_PIXELS),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BackgroundColor(MUTED_TEXT_COLOR),
+            )
+        }))),
+    )
+}
+
 pub(crate) fn icon_grid() -> Node {
     Node {
         flex_wrap: FlexWrap::Wrap,
+        flex_shrink: 0.0,
         margin: UiRect::vertical(px(4)),
         ..default()
     }
@@ -312,7 +439,7 @@ pub(crate) fn choice_icon(colors: ButtonColors) -> impl Bundle {
     )
 }
 
-pub(crate) fn swatch(pixels: f32, color: Color, texture: Option<Handle<Image>>) -> impl Bundle {
+pub(crate) fn swatch(pixels: f32, image: ImageNode) -> impl Bundle {
     (
         Node {
             width: px(pixels),
@@ -322,14 +449,7 @@ pub(crate) fn swatch(pixels: f32, color: Color, texture: Option<Handle<Image>>) 
             ..default()
         },
         BorderColor::all(BORDER_COLOR),
-        texture.map_or_else(
-            || ImageNode::solid_color(color),
-            |texture| {
-                ImageNode::new(texture)
-                    .with_color(color)
-                    .with_mode(NodeImageMode::Stretch)
-            },
-        ),
+        image.with_mode(NodeImageMode::Stretch),
     )
 }
 

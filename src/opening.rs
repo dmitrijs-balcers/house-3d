@@ -117,6 +117,10 @@ impl Hole {
         }
     }
 
+    pub(crate) fn area(&self) -> f32 {
+        (self.right - self.left) * (self.left_top.midpoint(self.right_top) - self.bottom)
+    }
+
     pub(crate) fn lowest_top(&self) -> f32 {
         self.left_top.min(self.right_top)
     }
