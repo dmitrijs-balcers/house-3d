@@ -5,8 +5,7 @@ edition = "2024"
 rust-version = "1.97"
 
 [dependencies]
-# Only the parts we use. Add a feature when a step needs it.
-# No "multi_threaded": one thread is plenty here, and it saves memory.
+# why: default features are off to keep the app small, and "multi_threaded" is left out to save memory
 bevy = { version = "0.20.1", default-features = false, features = [
     "std",
     "async_executor",
@@ -16,7 +15,35 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_gizmos_render",
 ] }
 
-# Our code builds fast, libraries run fast.
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+
+# why: Bevy injects system parameters by value, so long argument lists and complex query types are normal
+needless_pass_by_value = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# why: a panic closes the app and loses the user's plan
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+let_underscore_must_use = "deny"
+
+# why: our code should build fast, while libraries should run fast
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"

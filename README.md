@@ -23,3 +23,7 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 - `src/scene.rs`: floor grid, light, sample wall
 
 1 unit = 1 meter. Y is up.
+
+## Development
+
+`scripts/check.sh` runs every check: formatting, comments, lints and tests. Rules for people and coding agents are in `AGENTS.md`. Claude Code formats Rust files after each edit and runs the checks before it finishes.

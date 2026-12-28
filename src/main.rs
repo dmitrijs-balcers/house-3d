@@ -1,5 +1,3 @@
-//! House planner. World units are meters, Y is up, the floor lies on the XZ plane.
-
 mod camera;
 mod scene;
 
@@ -14,7 +12,7 @@ fn main() -> AppExit {
             }),
             ..default()
         }))
-        // Redraw on input only, so an idle window uses almost no CPU or GPU.
+        // why: redrawing only on input keeps an idle window near zero CPU and GPU use
         .insert_resource(WinitSettings::desktop_app())
         .add_plugins((camera::plugin, scene::plugin))
         .run()
