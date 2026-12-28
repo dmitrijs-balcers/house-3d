@@ -1,6 +1,7 @@
 mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
+mod door;
 mod fence;
 mod fixture;
 mod house;
@@ -43,7 +44,7 @@ fn main() -> AppExit {
             scene::plugin,
             house::plugin,
             wall::plugin,
-            opening::plugin,
+            (opening::plugin, door::plugin),
             slab::plugin,
             room::plugin,
             plan::plugin,

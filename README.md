@@ -24,6 +24,7 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
 | H | Show or hide the roofs. The plan view always hides them |
+| O | Open or close all doors, the front door included |
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
@@ -31,7 +32,7 @@ A chosen texture is saved in the house file at once, and the rest of the file st
 
 The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up.
 
-The card at the top left shows the house name and total room area. Its controls do the same as P, T and H, and it lists only the controls and mouse gestures that work in the current view.
+The card at the top left shows the house name and total room area. Its controls do the same as P, T, H and O, and it lists only the controls and mouse gestures that work in the current view.
 
 ## Code
 
@@ -45,6 +46,7 @@ The card at the top left shows the house name and total room area. Its controls 
 - `src/house.rs`: house files, shared values, loading and reload
 - `src/wall.rs`: wall block, split around its openings
 - `src/opening.rs`: windows with frames, doors and gaps
+- `src/door.rs`: opens and closes all doors, with the animation
 - `src/outline.rs`: simple polygons, their area and meshes
 - `src/slab.rs`: floor slabs, terraces and steps
 - `src/room.rs`: rooms, their floors and areas

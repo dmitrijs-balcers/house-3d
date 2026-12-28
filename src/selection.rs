@@ -1,6 +1,6 @@
 use crate::{
     camera::View,
-    house::{House, HouseRoot},
+    house::House,
     paintable::Paintable,
     plan::PlanStyle,
     roof::{self, Roofs},
@@ -76,8 +76,7 @@ fn deselect(mut selection: ResMut<Selection>) {
 fn draw_edges(
     selection: Res<Selection>,
     previous: Query<Entity, With<SelectionEdges>>,
-    parts: Query<(&Paintable, &Mesh3d, &Transform, &Visibility)>,
-    root: Single<Entity, With<HouseRoot>>,
+    parts: Query<(Entity, &Paintable, &Mesh3d, &Visibility)>,
     meshes: Res<Assets<Mesh>>,
     mut commands: Commands,
     mut gizmos: ResMut<Assets<GizmoAsset>>,
@@ -88,27 +87,28 @@ fn draw_edges(
     let Some(selected) = selection.0 else {
         return;
     };
-    let mut lines = GizmoAsset::new();
-    for (part, mesh, transform, visibility) in &parts {
+    for (entity, part, mesh, visibility) in &parts {
         if *part != selected || *visibility == Visibility::Hidden {
             continue;
         }
+        let mut lines = GizmoAsset::new();
         for (from, to) in meshes.get(&mesh.0).map(sharp_edges).unwrap_or_default() {
-            lines.line(*transform * from, *transform * to, EDGE_COLOR);
+            lines.line(from, to, EDGE_COLOR);
         }
-    }
-    commands.spawn((
-        SelectionEdges,
-        Gizmo {
-            handle: gizmos.add(lines),
-            line_config: GizmoLineConfig {
-                width: EDGE_WIDTH_PIXELS,
-                ..default()
+        commands.spawn((
+            SelectionEdges,
+            Gizmo {
+                handle: gizmos.add(lines),
+                line_config: GizmoLineConfig {
+                    width: EDGE_WIDTH_PIXELS,
+                    ..default()
+                },
+                depth_bias: TOWARDS_CAMERA,
             },
-            depth_bias: TOWARDS_CAMERA,
-        },
-        ChildOf(*root),
-    ));
+            // why: the edges then follow a door while it swings
+            ChildOf(entity),
+        ));
+    }
 }
 
 struct Edge {

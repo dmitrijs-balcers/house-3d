@@ -1,4 +1,5 @@
 use crate::{
+    door::{DoorHinge, Openness},
     house::{Finishes, House, HouseRoot},
     outline::Outline,
     paintable::{Finish, Paintable},
@@ -63,6 +64,15 @@ pub(crate) enum DoorKind {
 pub(crate) enum Hinge {
     Start,
     End,
+}
+
+impl Hinge {
+    pub(crate) fn towards_latch(self) -> f32 {
+        match self {
+            Self::Start => 1.0,
+            Self::End => -1.0,
+        }
+    }
 }
 
 // why: sides are as seen on the plan when looking from the start of the wall to its end
@@ -235,19 +245,22 @@ impl Opening {
     }
 }
 
-fn frame(hole: Hole, wall_thickness: f32, bars: Vec<Outline>) -> Result<Mesh, MeshMergeError> {
-    let casing_depth = wall_thickness + 2.0 * CASING_OVERHANG_METERS;
-    let casing = hole
-        .border(CASING_WIDTH_METERS)
+fn casing(hole: Hole, wall_thickness: f32) -> impl Iterator<Item = Mesh> {
+    let depth = wall_thickness + 2.0 * CASING_OVERHANG_METERS;
+    hole.border(CASING_WIDTH_METERS)
         .into_iter()
-        .map(|part| part.upright_solid_mesh(casing_depth));
-    let sash = hole
-        .inset(CASING_WIDTH_METERS)
+        .map(move |part| part.upright_solid_mesh(depth))
+}
+
+fn sash(hole: Hole, filling: Vec<Outline>) -> impl Iterator<Item = Mesh> {
+    hole.inset(CASING_WIDTH_METERS)
         .border(FRAME_WIDTH_METERS)
         .into_iter()
-        .chain(bars)
-        .map(|part| part.upright_solid_mesh(FRAME_DEPTH_METERS));
-    let mut parts = casing.chain(sash);
+        .chain(filling)
+        .map(|part| part.upright_solid_mesh(FRAME_DEPTH_METERS))
+}
+
+fn merged(mut parts: impl Iterator<Item = Mesh>) -> Result<Mesh, MeshMergeError> {
     let mut whole = parts
         .next()
         .unwrap_or_else(|| Cuboid::default().mesh().build());
@@ -263,17 +276,50 @@ fn window_bars(hole: Hole, columns: u8, transom: Option<f32>) -> Vec<Outline> {
         .collect()
 }
 
-fn open_leaf_size(hole: Rect) -> Vec3 {
-    Vec3::new(DOOR_THICKNESS_METERS, hole.height(), hole.width())
+fn closed_leaf(hole: Rect, opens: Side, wall_thickness: f32) -> Mesh {
+    let z = opens.sign() * (wall_thickness - DOOR_THICKNESS_METERS) / 2.0;
+    Mesh::from(Cuboid::from_size(hole.size().extend(DOOR_THICKNESS_METERS)))
+        .translated_by(hole.center().extend(z))
 }
 
-fn open_leaf_center(hole: Rect, hinge: Hinge, opens: Side, wall_thickness: f32) -> Vec3 {
+fn pivot(leaf: Rect, hinge: Hinge, opens: Side, depth: f32) -> Vec3 {
     let x = match hinge {
-        Hinge::Start => hole.min.x + DOOR_THICKNESS_METERS / 2.0,
-        Hinge::End => hole.max.x - DOOR_THICKNESS_METERS / 2.0,
+        Hinge::Start => leaf.min.x,
+        Hinge::End => leaf.max.x,
     };
-    let z = opens.sign() * wall_thickness.midpoint(hole.width());
-    Vec3::new(x, hole.center().y, z)
+    Vec3::new(x, 0.0, opens.sign() * depth / 2.0)
+}
+
+fn handle(hole: Hole, hinge: Hinge) -> Mesh {
+    let from_edge = CASING_WIDTH_METERS + FRAME_WIDTH_METERS + HANDLE_SIZE.x / 2.0;
+    let x = match hinge {
+        Hinge::Start => hole.right - from_edge,
+        Hinge::End => hole.left + from_edge,
+    };
+    Mesh::from(Cuboid::from_size(HANDLE_SIZE)).translated_by(Vec3::new(
+        x,
+        HANDLE_HEIGHT_METERS,
+        0.0,
+    ))
+}
+
+fn glass() -> StandardMaterial {
+    StandardMaterial {
+        base_color: GLASS_COLOR,
+        // why: ordinary blending would fade the reflections together with the glass
+        alpha_mode: AlphaMode::Premultiplied,
+        perceptual_roughness: 0.05,
+        reflectance: 0.8,
+        ..default()
+    }
+}
+
+fn steel() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::srgb(0.75, 0.76, 0.78),
+        perceptual_roughness: 0.35,
+        ..default()
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -284,6 +330,7 @@ fn spawn_glass_and_doors(
     root: On<Add<HouseRoot>>,
     house: Res<House>,
     surfaces: Res<Surfaces>,
+    openness: Res<Openness>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -294,19 +341,8 @@ fn spawn_glass_and_doors(
         doors,
         ..
     } = house.finishes;
-    let glass = materials.add(StandardMaterial {
-        base_color: GLASS_COLOR,
-        // why: ordinary blending would fade the reflections together with the glass
-        alpha_mode: AlphaMode::Premultiplied,
-        perceptual_roughness: 0.05,
-        reflectance: 0.8,
-        ..default()
-    });
-    let steel = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.75, 0.76, 0.78),
-        perceptual_roughness: 0.35,
-        ..default()
-    });
+    let glass = materials.add(glass());
+    let steel = materials.add(steel());
     for wall in &house.walls {
         for opening in wall.check_openings(&house.roofs).fitting {
             let hole = opening.hole();
@@ -315,10 +351,11 @@ fn spawn_glass_and_doors(
                 Opening::Window {
                     columns, transom, ..
                 } => {
-                    let bars = window_bars(hole, columns, transom);
+                    let sash = sash(hole, window_bars(hole, columns, transom));
+                    let frame = merged(casing(hole, wall.thickness()).chain(sash))?;
                     commands.spawn((
                         Paintable::Finish(Finish::Frames),
-                        Mesh3d(meshes.add(frames.wrap(frame(hole, wall.thickness(), bars)?)?)),
+                        Mesh3d(meshes.add(frames.wrap(frame)?)),
                         surfaces.material(frames),
                         wall.transform(),
                         ChildOf(root.entity),
@@ -340,43 +377,51 @@ fn spawn_glass_and_doors(
                     opens,
                     ..
                 } => {
-                    let leaf = Cuboid::from_size(open_leaf_size(bounds));
-                    let center = open_leaf_center(bounds, hinge, opens, wall.thickness());
+                    let leaf = closed_leaf(bounds, opens, wall.thickness());
+                    let pivot = pivot(bounds, hinge, opens, wall.thickness());
+                    let door = DoorHinge::new(wall.transform(), pivot, hinge, opens);
                     commands.spawn((
                         Paintable::Finish(Finish::Doors),
-                        Mesh3d(meshes.add(doors.wrap(leaf.into())?)),
+                        Mesh3d(meshes.add(doors.wrap(leaf)?.translated_by(-pivot))),
                         surfaces.material(doors),
-                        wall.transform() * Transform::from_translation(center),
+                        door,
+                        door.transform(*openness),
                         ChildOf(root.entity),
                     ));
                 }
                 Opening::Door {
                     kind: DoorKind::Entrance,
                     hinge,
+                    opens,
                     ..
                 } => {
-                    let leaf = Outline::new(hole.inset(CASING_WIDTH_METERS).corners().to_vec());
+                    let casing = merged(casing(hole, wall.thickness()))?;
                     commands.spawn((
                         Paintable::Finish(Finish::Entrance),
-                        Mesh3d(meshes.add(entrance.wrap(frame(
-                            hole,
-                            wall.thickness(),
-                            vec![leaf],
-                        )?)?)),
+                        Mesh3d(meshes.add(entrance.wrap(casing)?)),
                         surfaces.material(entrance),
                         wall.transform(),
                         ChildOf(root.entity),
                     ));
-                    let from_edge = CASING_WIDTH_METERS + FRAME_WIDTH_METERS + HANDLE_SIZE.x / 2.0;
-                    let x = match hinge {
-                        Hinge::Start => hole.right - from_edge,
-                        Hinge::End => hole.left + from_edge,
-                    };
+                    let leaf_hole = hole.inset(CASING_WIDTH_METERS);
+                    let panel = Outline::new(leaf_hole.corners().to_vec());
+                    let leaf = merged(sash(hole, vec![panel]))?;
+                    let pivot = pivot(leaf_hole.bounds(), hinge, opens, FRAME_DEPTH_METERS);
+                    let door = DoorHinge::new(wall.transform(), pivot, hinge, opens);
                     commands.spawn((
                         Paintable::Finish(Finish::Entrance),
-                        Mesh3d(meshes.add(Cuboid::from_size(HANDLE_SIZE))),
+                        Mesh3d(meshes.add(entrance.wrap(leaf)?.translated_by(-pivot))),
+                        surfaces.material(entrance),
+                        door,
+                        door.transform(*openness),
+                        ChildOf(root.entity),
+                    ));
+                    commands.spawn((
+                        Paintable::Finish(Finish::Entrance),
+                        Mesh3d(meshes.add(handle(hole, hinge).translated_by(-pivot))),
                         MeshMaterial3d(steel.clone()),
-                        wall.transform() * Transform::from_xyz(x, HANDLE_HEIGHT_METERS, 0.0),
+                        door,
+                        door.transform(*openness),
                         ChildOf(root.entity),
                     ));
                 }
@@ -390,18 +435,16 @@ fn spawn_glass_and_doors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::camera::primitives::MeshAabb;
 
     #[test]
-    fn open_leaf_stands_at_its_hinge_on_the_side_it_opens_to() {
+    fn closed_leaf_fills_the_hole_flush_with_the_side_it_opens_to() {
         let hole = Rect::new(1.0, 0.0, 1.8, 2.0);
-        for (hinge, opens, expected) in [
-            (Hinge::Start, Side::Left, Vec3::new(1.02, 1.0, -0.5)),
-            (Hinge::Start, Side::Right, Vec3::new(1.02, 1.0, 0.5)),
-            (Hinge::End, Side::Left, Vec3::new(1.78, 1.0, -0.5)),
-            (Hinge::End, Side::Right, Vec3::new(1.78, 1.0, 0.5)),
-        ] {
-            let center = open_leaf_center(hole, hinge, opens, 0.2);
-            assert!(center.abs_diff_eq(expected, 1e-5), "{center}");
+        for (opens, near, far) in [(Side::Left, -0.1, -0.06), (Side::Right, 0.06, 0.1)] {
+            let leaf = closed_leaf(hole, opens, 0.2).get_aabb().unwrap();
+            let (min, max) = (Vec3::from(leaf.min()), Vec3::from(leaf.max()));
+            assert!(min.abs_diff_eq(Vec3::new(1.0, 0.0, near), 1e-5), "{min}");
+            assert!(max.abs_diff_eq(Vec3::new(1.8, 2.0, far), 1e-5), "{max}");
         }
     }
 
