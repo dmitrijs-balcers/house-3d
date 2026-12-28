@@ -27,8 +27,9 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 - `src/camera.rs`: orbit camera
 - `src/scene.rs`: floor grid and light
 - `src/house.rs`: house files, loading and reload
-- `src/wall.rs`: wall block
-- `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing.
+- `src/wall.rs`: wall block, split around its openings
+- `src/opening.rs`: windows, doors and gaps
+- `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.
 

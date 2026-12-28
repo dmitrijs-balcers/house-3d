@@ -92,6 +92,10 @@ mod tests {
             }
             let house = read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             assert!(!house.walls.is_empty(), "{} has no walls", path.display());
+            for wall in &house.walls {
+                let rejected = wall.check_openings().rejected;
+                assert!(rejected.is_empty(), "{}: {rejected:?}", path.display());
+            }
             files += 1;
         }
         assert!(files > 0);

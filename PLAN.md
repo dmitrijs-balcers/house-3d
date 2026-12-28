@@ -35,6 +35,8 @@ House(
 ```
 
 - `start` and `end` lie on the middle line of the wall.
+- An opening's `at` is the distance from the start of its wall to its nearest edge.
+- A door also has a `hinge` (`Start` or `End` of its opening) and `opens` to the `Left` or `Right`, as seen on the plan when looking from the start of the wall to its end. Doors are shown open, as in the drawing.
 - Openings live inside their wall, so they move and disappear with it.
 - Files hold only the description, never meshes.
 - A variation is a copy of the file. Copies are independent: a fix in one does not reach the others.
@@ -46,7 +48,7 @@ House(
 | Block | Data | Phase |
 |---|---|---|
 | Wall | start, end, thickness, height | 1 |
-| Opening | distance along its wall, width, height, sill height, kind | 2 |
+| Opening | kind, distance along its wall, width, height; sill height for windows; hinge and side for doors | 2 |
 | Slab | outline, thickness, material | 3 |
 | Room | name, outline | 3 |
 | Roof | outline, ridge, pitch, overhang | 5 |
@@ -69,14 +71,25 @@ House(
 
 ## Phase 2: Openings
 
-- [ ] Add window, door and empty gap openings.
-- [ ] Split a wall into boxes around its openings: beside, above and below. No general 3D cutting.
-- [ ] Reject openings that overlap or do not fit in their wall, and log a warning.
-- [ ] Add a glass pane for windows and a simple leaf for doors.
-- [ ] Add the openings to `askersund.ron`, measured from the drawing.
+- [x] Add window, door and empty gap openings.
+- [x] Split a wall into boxes around its openings: beside, above and below. No general 3D cutting.
+- [x] Reject openings that overlap or do not fit in their wall, and log a warning.
+- [x] Add a glass pane for windows and a simple leaf for doors.
+- [x] Add the openings to `askersund.ron`, measured from the drawing.
 
 **Tests:** the boxes and openings together fill the wall exactly; openings at the edge; several openings in one wall; invalid openings.
 **Done when:** you can look through every window and doorway shown in the drawing.
+
+## Phase 2.5: Shared values in house files
+
+RON has no constants, so the same numbers are repeated on every wall.
+
+- [ ] Add house-wide defaults, such as `wall_height`, that a wall can override.
+- [ ] Add named wall types, such as `"outer"` and `"inner"`, that hold thickness and height.
+- [ ] Use them in `askersund.ron`.
+
+**Tests:** a wall's own value wins over the default; an unknown wall type is an error; files without shared values still load.
+**Done when:** changing the wall height of Askersund is an edit in one place, and the house looks the same as before.
 
 ## Phase 3: Slabs and rooms
 
@@ -199,4 +212,6 @@ These are starting guesses. Adjust them against the catalogue pictures.
 | Door height | 2.1 m |
 | Window sill height | 0.9 m |
 | Window top height | 2.1 m |
+| Gap height | 2.1 m |
+| Glass beside doors and the terrace sliding door | floor to 2.1 m |
 | Roof pitch | 25° |

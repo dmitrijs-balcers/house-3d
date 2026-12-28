@@ -1,5 +1,6 @@
 mod camera;
 mod house;
+mod opening;
 mod scene;
 mod wall;
 
@@ -16,6 +17,12 @@ fn main() -> AppExit {
         }))
         // why: redrawing only on input keeps an idle window near zero CPU and GPU use
         .insert_resource(WinitSettings::desktop_app())
-        .add_plugins((camera::plugin, scene::plugin, house::plugin, wall::plugin))
+        .add_plugins((
+            camera::plugin,
+            scene::plugin,
+            house::plugin,
+            wall::plugin,
+            opening::plugin,
+        ))
         .run()
 }
