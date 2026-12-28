@@ -14,6 +14,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_pbr",
     "bevy_gizmos_render",
 ] }
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }
 
 [lints.rust]
 unsafe_code = "forbid"

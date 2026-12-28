@@ -6,6 +6,10 @@ A small, light house planner for macOS, made with Rust and Bevy.
 
     cargo run --release
 
+This opens `houses/askersund.ron`. To open another house, give its file:
+
+    cargo run --release -- houses/my-house.ron
+
 The first build compiles all of Bevy and takes a few minutes. Later builds are much faster.
 
 ## Controls
@@ -15,12 +19,16 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Right-drag | Orbit |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
+| R | Reload the house file |
 
 ## Code
 
 - `src/main.rs`: window and app setup
 - `src/camera.rs`: orbit camera
-- `src/scene.rs`: floor grid, light, sample wall
+- `src/scene.rs`: floor grid and light
+- `src/house.rs`: house files, loading and reload
+- `src/wall.rs`: wall block
+- `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing.
 
 1 unit = 1 meter. Y is up.
 

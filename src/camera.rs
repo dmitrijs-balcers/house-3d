@@ -59,7 +59,7 @@ fn spawn(mut commands: Commands) {
         target: Vec3::ZERO,
         yaw: FRAC_PI_4,
         pitch: 0.6,
-        distance: 14.0,
+        distance: 24.0,
     };
     commands.spawn((
         Camera3d::default(),
