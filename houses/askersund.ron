@@ -137,7 +137,7 @@ House(
         Room(name: "Bathroom 1", outline: [(8.006, 4.224), (10.375, 4.224), (10.375, 6.237), (8.006, 6.237)], floor: BathroomTiles),
         Room(name: "Bathroom 2", outline: [(8.006, 6.47), (10.375, 6.47), (10.375, 8.29), (8.006, 8.29)], floor: BathroomTiles),
         Room(name: "Entrance hall", outline: [(6.765, 9.093), (8.006, 9.093), (8.006, 8.46), (10.375, 8.46), (10.375, 11.54), (8.006, 11.54), (8.006, 10.923), (7.865, 10.923), (7.865, 11.54), (6.765, 11.54)]),
-        Room(name: "Technical room", outline: [(2.865, 10.053), (6.625, 10.053), (6.625, 11.54), (2.865, 11.54)]),
+        Room(name: "Technical room", outline: [(2.865, 10.053), (6.625, 10.053), (6.625, 11.54), (2.865, 11.54)], floor: BathroomTiles),
         Room(name: "Living room and kitchen", outline: [(2.865, 11.771), (10.375, 11.771), (10.375, 16.569), (2.865, 16.569)]),
     ],
     roofs: [

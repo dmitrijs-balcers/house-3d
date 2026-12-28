@@ -32,29 +32,13 @@ impl Finish {
     }
 }
 
-const OUTER_WALLS: &[Surface] = &[
-    Surface::Plaster,
-    Surface::Timber,
-    Surface::StandingSeam,
-    Surface::Concrete,
-    Surface::Anthracite,
-];
-const INNER_WALLS: &[Surface] = &[
-    Surface::Plaster,
-    Surface::BathroomTiles,
-    Surface::Concrete,
-    Surface::Timber,
-    Surface::Wood,
-];
-const FLOORS: &[Surface] = &[Surface::OakFloor, Surface::BathroomTiles, Surface::Concrete];
-const SLABS: &[Surface] = &[Surface::Concrete, Surface::Deck, Surface::Paving];
-const ROOFS: &[Surface] = &[
-    Surface::RoofTiles,
-    Surface::StandingSeam,
-    Surface::Anthracite,
-];
-const TRIM: &[Surface] = &[Surface::Anthracite, Surface::Timber, Surface::Wood];
-const JOINERY: &[Surface] = &[Surface::Anthracite, Surface::Wood];
+// why: these lists hold only what https://modern-house.lv/en/privatmajas/askersund specifies or pictures
+const OUTER_WALLS: &[Surface] = &[Surface::Timber, Surface::StandingSeam];
+const INNER_WALLS: &[Surface] = &[Surface::Plaster, Surface::BathroomTiles];
+const ROOFS: &[Surface] = &[Surface::RoofTiles, Surface::StandingSeam];
+const DARK_PARTS: &[Surface] = &[Surface::Anthracite];
+const INNER_DOORS: &[Surface] = &[Surface::Wood, Surface::Anthracite];
+const NO_ALTERNATIVES: &[Surface] = &[];
 
 pub(crate) struct Description<'a> {
     pub(crate) name: &'a str,
@@ -79,16 +63,18 @@ impl Paintable {
 
     pub(crate) fn choices(self, house: &House) -> Vec<Surface> {
         let suitable = match self {
-            Self::Wall(number) => match house.walls.get(number).and_then(|wall| wall.lining) {
-                Some(_) => OUTER_WALLS,
-                None => INNER_WALLS,
+            Self::Wall(number) => match house.walls.get(number) {
+                // why: porch walls stand outdoors but have no lining
+                Some(wall) if wall.lining.is_none() && INNER_WALLS.contains(&wall.surface) => {
+                    INNER_WALLS
+                }
+                _ => OUTER_WALLS,
             },
             Self::Lining(_) => INNER_WALLS,
-            Self::Floor(_) => FLOORS,
-            Self::Slab(_) => SLABS,
+            Self::Floor(_) | Self::Slab(_) => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
-            Self::Finish(Finish::Trim) => TRIM,
-            Self::Finish(Finish::Frames | Finish::Entrance | Finish::Doors) => JOINERY,
+            Self::Finish(Finish::Trim | Finish::Frames | Finish::Entrance) => DARK_PARTS,
+            Self::Finish(Finish::Doors) => INNER_DOORS,
         };
         // why: a house file may use any surface, and the list must show the one in use
         let unusual = self
@@ -244,6 +230,7 @@ fn string_length(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::house;
 
     const HOUSE: &str = r#"House(
     name: "Ö \"(,", // why: walls: [ (
@@ -301,5 +288,24 @@ mod tests {
     #[test]
     fn missing_part_cannot_be_repainted() {
         assert_eq!(Paintable::Wall(2).repainted(HOUSE, Surface::Deck), None);
+    }
+
+    #[test]
+    fn walls_offer_the_finishes_of_their_side_of_the_house() {
+        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        for (number, wall) in house.walls.iter().enumerate() {
+            let is_indoors = wall.lining.is_none() && wall.surface == Surface::Plaster;
+            let choices = Paintable::Wall(number).choices(&house);
+            assert_eq!(
+                choices.contains(&Surface::BathroomTiles),
+                is_indoors,
+                "wall {number}"
+            );
+            assert_eq!(
+                choices.contains(&Surface::Timber),
+                !is_indoors,
+                "wall {number}"
+            );
+        }
     }
 }

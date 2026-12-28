@@ -154,11 +154,10 @@ impl Surface {
                 tint: Color::srgb(0.62, 0.62, 0.64),
                 ..Texture::new("paving", 1.7, Relief::Roughness)
             },
-            // why: drawn larger than the real slates, to match the rows on the reference photos
+            // why: the image holds 8 by 8 tiles, each showing 299 by 326 mm like the real Monier EVO
             Self::RoofTiles => Texture {
-                tint: Color::srgb(0.6, 0.6, 0.64),
-                size_meters: Vec2::new(8.0, 7.2),
-                ..Texture::new("roof_tiles", 8.0, Relief::Packed)
+                size_meters: Vec2::new(2.392, 2.608),
+                ..Texture::new("roof_tiles", 2.392, Relief::Packed)
             },
             Self::Timber => Texture {
                 tint: Color::srgb(0.78, 0.82, 0.85),

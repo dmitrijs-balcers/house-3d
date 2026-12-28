@@ -28,7 +28,7 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
-A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that suit the part, as a list or as icons. The − and + buttons change the size of the icons, and a drag of the card's bottom left corner resizes the card. Textures that do not fit scroll inside it. Roofs, trim, window frames and doors share one texture each across the house.
+A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that the maker of Askersund offers for the part, plus the one in use, as a list or as icons. The − and + buttons change the size of the icons, and a drag of the card's bottom left corner resizes the card. Textures that do not fit scroll inside it. Roofs, trim, window frames and doors share one texture each across the house.
 
 The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up.
 
