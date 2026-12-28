@@ -25,9 +25,15 @@ impl Outline {
         Self(points)
     }
 
-    #[cfg(test)]
     pub(crate) fn points(&self) -> &[Vec2] {
         &self.0
+    }
+
+    pub(crate) fn top_at(&self, x: f32) -> Option<f32> {
+        edges(&self.0)
+            .filter(|(a, b)| a.x.min(b.x) <= x && x <= a.x.max(b.x) && a.x.total_cmp(&b.x).is_ne())
+            .map(|(a, b)| a.y + (x - a.x) / (b.x - a.x) * (b.y - a.y))
+            .reduce(f32::max)
     }
 
     pub(crate) fn area(&self) -> f32 {

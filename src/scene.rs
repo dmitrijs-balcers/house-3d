@@ -1,46 +1,104 @@
-use bevy::{light::PointLightShadowMap, prelude::*};
+use crate::{
+    camera::View,
+    house::House,
+    surface::{Surface, Surfaces},
+};
+use bevy::{
+    camera::visibility::VisibilitySystems,
+    light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, PointLightShadowMap},
+    prelude::*,
+};
 
-const GRID_CELLS: u32 = 20;
-const GRID_CELL_METERS: f32 = 1.0;
-const GROUND_HEIGHT_METERS: f32 = -0.3;
-// why: Bevy's default of 80 leaves walls facing away from the light almost black
-const AMBIENT_BRIGHTNESS: f32 = 400.0;
+const GROUND_SIZE_METERS: f32 = 80.0;
+const SHADOW_MAP_PIXELS: usize = 4096;
+const SHADOW_DISTANCE_METERS: f32 = 60.0;
+const SKY_COLOR: Color = Color::srgb(0.72, 0.83, 0.94);
+const TOWARDS_SUN: Vec3 = Vec3::new(-4.0, 7.0, 8.0);
+const HORIZON_COLOR: Color = Color::srgb(0.95, 0.95, 0.93);
+const LAWN_GLOW_COLOR: Color = Color::srgb(0.42, 0.45, 0.36);
+const SKY_BRIGHTNESS: f32 = 1100.0;
+
+#[derive(Component)]
+struct Lawn;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.95)))
-        .insert_resource(GlobalAmbientLight {
-            brightness: AMBIENT_BRIGHTNESS,
-            ..default()
-        })
+    app.insert_resource(ClearColor(SKY_COLOR))
+        // why: the sky below lights the shade, and it also gives the glass something to reflect
+        .insert_resource(GlobalAmbientLight::NONE)
         // why: Bevy reserves 24 MB for this texture even with no point lights
         .insert_resource(PointLightShadowMap { size: 1 })
-        .add_systems(Startup, spawn);
+        .insert_resource(DirectionalLightShadowMap {
+            size: SHADOW_MAP_PIXELS,
+        })
+        .add_systems(Startup, spawn)
+        // why: after Update, where the view is switched and the house is loaded
+        .add_systems(
+            PostUpdate,
+            (
+                show_lawn
+                    .run_if(resource_changed::<View>)
+                    .before(VisibilitySystems::VisibilityPropagate),
+                level_lawn
+                    .run_if(resource_exists_and_changed::<House>)
+                    .before(TransformSystems::Propagate),
+            ),
+        )
+        .add_observer(surround_with_sky);
 }
 
-fn spawn(mut commands: Commands, mut gizmos: ResMut<Assets<GizmoAsset>>) {
-    // why: a stored gizmo is built once, not every frame
-    let mut grid = GizmoAsset::new();
-    grid.grid(
-        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
-        UVec2::splat(GRID_CELLS),
-        Vec2::splat(GRID_CELL_METERS),
-        Color::srgb(0.7, 0.72, 0.75),
-    )
-    .outer_edges();
+fn spawn(
+    mut commands: Commands,
+    surfaces: Res<Surfaces>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) -> Result {
+    let ground = Plane3d::default()
+        .mesh()
+        .size(GROUND_SIZE_METERS, GROUND_SIZE_METERS)
+        .build();
     commands.spawn((
-        Gizmo {
-            handle: gizmos.add(grid),
-            line_config: GizmoLineConfig {
-                width: 1.0,
-                ..default()
-            },
+        Lawn,
+        Mesh3d(meshes.add(Surface::Grass.wrap(ground)?)),
+        surfaces.material(Surface::Grass),
+    ));
+    commands.spawn((
+        DirectionalLight {
+            shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(0.0, GROUND_HEIGHT_METERS, 0.0),
+        CascadeShadowConfigBuilder {
+            maximum_distance: SHADOW_DISTANCE_METERS,
+            ..default()
+        }
+        .build(),
+        Transform::from_translation(TOWARDS_SUN).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    Ok(())
+}
 
-    commands.spawn((
-        DirectionalLight::default(),
-        Transform::from_xyz(3.0, 8.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
+fn surround_with_sky(
+    camera: On<Add<Camera3d>>,
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let sky = EnvironmentMapLight::hemispherical_gradient(
+        &mut images,
+        SKY_COLOR,
+        HORIZON_COLOR,
+        LAWN_GLOW_COLOR,
+    );
+    commands
+        .entity(camera.entity)
+        .insert(sky.with_intensity(SKY_BRIGHTNESS));
+}
+
+fn level_lawn(house: Res<House>, mut lawn: Single<&mut Transform, With<Lawn>>) {
+    lawn.translation.y = house.ground;
+}
+
+// why: dark dimension lines around the plan cannot be read on grass
+fn show_lawn(view: Res<View>, mut lawn: Single<&mut Visibility, With<Lawn>>) {
+    **lawn = match *view {
+        View::Orbit => Visibility::Inherited,
+        View::Plan => Visibility::Hidden,
+    };
 }

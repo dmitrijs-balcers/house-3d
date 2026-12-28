@@ -1,12 +1,23 @@
-use crate::house::{House, HouseRoot};
-use bevy::{platform::collections::HashMap, prelude::*};
+use crate::{
+    house::{House, HouseRoot},
+    surface::{Surface, Surfaces},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::{GenerateTangentsError, Indices, PrimitiveTopology},
+    platform::collections::HashMap,
+    prelude::*,
+};
 use serde::Deserialize;
 
 const MAX_SIZE_METERS: f32 = 20.0;
 const COUNTER_HEIGHT_METERS: f32 = 0.9;
 const PANEL_METERS: f32 = 0.02;
 const PANEL_GAP_METERS: f32 = 0.01;
-const LEG_METERS: f32 = 0.05;
+const LEG_METERS: f32 = 0.035;
+const PLINTH_HEIGHT_METERS: f32 = 0.08;
+const PENDANT_BOTTOM_METERS: f32 = 1.75;
+const CORD_METERS: f32 = 0.01;
 
 #[derive(Deserialize, Debug, Clone, Copy)]
 #[serde(deny_unknown_fields)]
@@ -17,19 +28,27 @@ pub(crate) struct Fixture {
     // why: in degrees clockwise on the plan, where 0 puts the back towards the top of the drawing
     #[serde(default)]
     rotation: f32,
+    // why: only a hanging fixture needs this
+    ceiling: Option<f32>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 enum FixtureKind {
+    Armchair,
     Bathtub,
     Bed,
     Chair,
+    CoffeeTable,
     Counter,
     Dresser,
     Fridge,
     HeatPump,
     Hob,
     LaundryTower,
+    LoungeChair,
+    MediaUnit,
+    PendantLamp,
+    Plant,
     Shower,
     Sink,
     Sofa,
@@ -44,48 +63,83 @@ enum FixtureKind {
 pub(crate) enum FixtureProblem {
     TooSmall,
     TooLarge,
+    FixedSize,
+    CeilingMissing,
+    CeilingNotUsed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Finish {
-    Wood,
-    White,
-    Worktop,
-    Metal,
-    Black,
-    Water,
-    Linen,
-    Blanket,
-    Upholstery,
-    RedCloth,
-    GreenCloth,
-    BlueCloth,
+    Textured(Surface),
+    Plain(Paint),
 }
 
-impl Finish {
-    fn color(self) -> Color {
-        match self {
-            Self::Wood => Color::srgb(0.6, 0.44, 0.29),
-            Self::White => Color::srgb(0.95, 0.95, 0.94),
-            Self::Worktop => Color::srgb(0.45, 0.44, 0.43),
-            Self::Metal => Color::srgb(0.66, 0.68, 0.7),
-            Self::Black => Color::srgb(0.08, 0.08, 0.09),
-            Self::Water => Color::srgb(0.55, 0.78, 0.88),
-            Self::Linen => Color::srgb(0.93, 0.92, 0.88),
-            Self::Blanket => Color::srgb(0.45, 0.58, 0.72),
-            Self::Upholstery => Color::srgb(0.5, 0.56, 0.54),
-            Self::RedCloth => Color::srgb(0.75, 0.42, 0.38),
-            Self::GreenCloth => Color::srgb(0.5, 0.64, 0.47),
-            Self::BlueCloth => Color::srgb(0.42, 0.53, 0.7),
+const OAK: Finish = Finish::Textured(Surface::Wood);
+const FABRIC: Finish = Finish::Textured(Surface::Fabric);
+const STONE: Finish = Finish::Textured(Surface::Concrete);
+const DARK_METAL: Finish = Finish::Textured(Surface::Anthracite);
+const WHITE: Finish = Finish::Plain(Paint::White);
+const PALE_METAL: Finish = Finish::Plain(Paint::PaleMetal);
+const BLACK_GLASS: Finish = Finish::Plain(Paint::BlackGlass);
+const WATER: Finish = Finish::Plain(Paint::Water);
+const LINEN: Finish = Finish::Plain(Paint::Linen);
+const SAGE: Finish = Finish::Plain(Paint::Sage);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Paint {
+    White,
+    PaleMetal,
+    BlackGlass,
+    Water,
+    Linen,
+    Sage,
+}
+
+impl Paint {
+    fn material(self) -> StandardMaterial {
+        let (base_color, perceptual_roughness) = match self {
+            Self::White => (Color::srgb(0.93, 0.93, 0.92), 0.7),
+            Self::PaleMetal => (Color::srgb(0.72, 0.73, 0.74), 0.35),
+            Self::BlackGlass => (Color::srgb(0.03, 0.03, 0.035), 0.15),
+            Self::Water => (Color::srgb(0.72, 0.84, 0.88), 0.1),
+            Self::Linen => (Color::srgb(0.88, 0.86, 0.81), 0.95),
+            Self::Sage => (Color::srgb(0.5, 0.54, 0.5), 0.95),
+        };
+        StandardMaterial {
+            base_color,
+            perceptual_roughness,
+            ..default()
         }
     }
 }
+
+enum Shape {
+    Parts(Vec<Part>),
+    Model(Model),
+}
+
+struct Model {
+    file: &'static str,
+    footprint_center: Vec2,
+    bottom: f32,
+    cord: Option<Part>,
+}
+
+impl Model {
+    fn transform(&self) -> Transform {
+        let center = self.footprint_center;
+        Transform::from_xyz(-center.x, self.bottom, -center.y)
+    }
+}
+
+type MeshKey = ([u32; 3], u32, Finish);
 
 #[derive(Debug, Clone, Copy)]
 struct Part {
     min: Vec3,
     max: Vec3,
     finish: Finish,
+    rounding: f32,
 }
 
 impl Part {
@@ -94,16 +148,91 @@ impl Part {
             min: Vec3::new(footprint.min.x, bottom, footprint.min.y),
             max: Vec3::new(footprint.max.x, top, footprint.max.y),
             finish,
+            rounding: 0.0,
         }
+    }
+
+    fn rounded(self, rounding: f32) -> Self {
+        Self { rounding, ..self }
     }
 
     fn size(&self) -> Vec3 {
         self.max - self.min
     }
 
-    fn unit_cube_transform(&self) -> Transform {
-        Transform::from_translation(self.min.midpoint(self.max)).with_scale(self.size())
+    fn transform(&self) -> Transform {
+        Transform::from_translation(self.min.midpoint(self.max))
     }
+
+    fn mesh_key(&self) -> MeshKey {
+        let size = self.size().to_array().map(f32::to_bits);
+        (size, self.rounding.to_bits(), self.finish)
+    }
+
+    fn mesh(&self) -> Result<Mesh, GenerateTangentsError> {
+        let wrap = |mesh| match self.finish {
+            Finish::Textured(surface) => surface.wrap(mesh),
+            Finish::Plain(_) => Ok(mesh),
+        };
+        if self.rounding > 0.0 {
+            let (mesh, rounded_normals) = rounded_block(self.size() / 2.0, self.rounding);
+            // why: wrapping with the flat side normals keeps the texture continuous around the edges
+            Ok(wrap(mesh)?.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, rounded_normals))
+        } else {
+            wrap(Cuboid::from_size(self.size()).into())
+        }
+    }
+}
+
+fn rounded_block(half_size: Vec3, rounding: f32) -> (Mesh, Vec<Vec3>) {
+    const SIDES: [(Vec3, Vec3); 6] = [
+        (Vec3::X, Vec3::Y),
+        (Vec3::NEG_X, Vec3::Y),
+        (Vec3::Y, Vec3::Z),
+        (Vec3::NEG_Y, Vec3::Z),
+        (Vec3::Z, Vec3::X),
+        (Vec3::NEG_Z, Vec3::X),
+    ];
+    const LINES: u32 = 6;
+    let radius = rounding.min(half_size.min_element());
+    let core = half_size - radius;
+    let lines = |axis: Vec3| {
+        let half = half_size.dot(axis.abs());
+        let flat = half - radius;
+        let bend = half - radius / 2.0;
+        [-half, -bend, -flat, flat, bend, half].map(|distance| axis * distance)
+    };
+    let mut positions = Vec::new();
+    let mut flat_normals = Vec::new();
+    let mut rounded_normals = Vec::new();
+    let mut indices = Vec::new();
+    for (side, (normal, across)) in (0_u32..).zip(SIDES) {
+        for up in lines(normal.cross(across)) {
+            for along in lines(across) {
+                let on_box = normal * half_size + up + along;
+                let inner = on_box.clamp(-core, core);
+                let outward = (on_box - inner).normalize_or(normal);
+                positions.push(inner + outward * radius);
+                flat_normals.push(normal);
+                rounded_normals.push(outward);
+            }
+        }
+        for row in 0..LINES - 1 {
+            for column in 0..LINES - 1 {
+                let corner = (side * LINES + row) * LINES + column;
+                let above = corner + LINES;
+                indices.extend([corner, corner + 1, above + 1, corner, above + 1, above]);
+            }
+        }
+    }
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, flat_normals)
+    .with_inserted_indices(Indices::U32(indices));
+    (mesh, rounded_normals)
 }
 
 impl Fixture {
@@ -112,11 +241,20 @@ impl Fixture {
         if !size.cmple(Vec2::splat(MAX_SIZE_METERS)).all() {
             return Err(FixtureProblem::TooLarge);
         }
+        if size.min_element() <= 0.0 {
+            return Err(FixtureProblem::TooSmall);
+        }
+        let hangs = self.kind == FixtureKind::PendantLamp;
+        match self.ceiling {
+            None if hangs => return Err(FixtureProblem::CeilingMissing),
+            Some(_) if !hangs => return Err(FixtureProblem::CeilingNotUsed),
+            _ => {}
+        }
         let is_solid = |part: &Part| part.size().min_element() > 0.0;
-        if size.min_element() > 0.0 && self.parts().iter().all(is_solid) {
-            Ok(())
-        } else {
-            Err(FixtureProblem::TooSmall)
+        match self.shape() {
+            Shape::Model(_) if self.size.is_some() => Err(FixtureProblem::FixedSize),
+            Shape::Parts(parts) if !parts.iter().all(is_solid) => Err(FixtureProblem::TooSmall),
+            _ => Ok(()),
         }
     }
 
@@ -130,13 +268,13 @@ impl Fixture {
         Transform::from_xyz(self.at.x, 0.0, self.at.y).with_rotation(Quat::from_rotation_y(turn))
     }
 
-    fn parts(&self) -> Vec<Part> {
+    fn shape(&self) -> Shape {
         let half_size = self.size() / 2.0;
         let footprint = Rect {
             min: -half_size,
             max: half_size,
         };
-        match self.kind {
+        Shape::Parts(match self.kind {
             FixtureKind::Bathtub => bathtub(footprint),
             FixtureKind::Bed => bed(footprint),
             FixtureKind::Chair => chair(footprint),
@@ -146,31 +284,66 @@ impl Fixture {
             FixtureKind::HeatPump => heat_pump(footprint),
             FixtureKind::Hob => hob(footprint),
             FixtureKind::LaundryTower => laundry_tower(footprint),
+            FixtureKind::LoungeChair => lounge_chair(footprint),
+            FixtureKind::MediaUnit => media_unit(footprint),
             FixtureKind::Shower => shower(footprint),
             FixtureKind::Sink => sink(footprint),
             FixtureKind::Sofa => sofa(footprint),
             FixtureKind::Table => table(footprint),
-            FixtureKind::Television => vec![Part::new(footprint, 1.0, 1.66, Finish::Black)],
+            FixtureKind::Television => vec![Part::new(footprint, 1.0, 1.66, BLACK_GLASS)],
             FixtureKind::Toilet => toilet(footprint),
-            FixtureKind::VentilationUnit => vec![Part::new(footprint, 1.9, 2.5, Finish::Metal)],
+            FixtureKind::VentilationUnit => vec![Part::new(footprint, 1.9, 2.5, PALE_METAL)],
             FixtureKind::Wardrobe => wardrobe(footprint),
-        }
+            FixtureKind::Armchair => {
+                return Shape::Model(Model {
+                    file: "models/armchair/armchair.gltf",
+                    footprint_center: Vec2::new(0.0035, -0.082),
+                    bottom: 0.0,
+                    cord: None,
+                });
+            }
+            FixtureKind::CoffeeTable => {
+                return Shape::Model(Model {
+                    file: "models/coffee_table/coffee_table.gltf",
+                    footprint_center: Vec2::ZERO,
+                    bottom: 0.0,
+                    cord: None,
+                });
+            }
+            FixtureKind::PendantLamp => {
+                return Shape::Model(pendant_lamp(self.ceiling.unwrap_or_default()));
+            }
+            FixtureKind::Plant => {
+                return Shape::Model(Model {
+                    file: "models/plant_large/plant_large.gltf",
+                    footprint_center: Vec2::new(-0.0465, -0.0915),
+                    bottom: 0.0,
+                    cord: None,
+                });
+            }
+        })
     }
 }
 
 impl FixtureKind {
     fn usual_size(self) -> Vec2 {
         let (width, depth) = match self {
+            Self::Armchair => (0.821, 0.986),
             Self::Bathtub => (1.7, 0.7),
             Self::Bed => (1.0, 2.15),
             Self::Chair => (0.48, 0.52),
+            Self::CoffeeTable => (0.6, 1.202),
             Self::Counter | Self::Fridge | Self::LaundryTower => (0.6, 0.6),
             Self::Dresser => (1.5, 0.5),
             Self::HeatPump => (0.7, 0.8),
             Self::Hob => (0.58, 0.5),
+            Self::LoungeChair => (0.75, 0.8),
+            Self::MediaUnit => (1.7, 0.4),
+            Self::PendantLamp => (0.432, 0.431),
+            Self::Plant => (0.701, 0.657),
             Self::Shower => (0.9, 0.9),
             Self::Sink => (0.5, 0.36),
-            Self::Sofa => (2.0, 0.93),
+            Self::Sofa => (3.0, 1.88),
             Self::Table => (1.4, 0.6),
             Self::Television => (1.17, 0.05),
             Self::Toilet => (0.38, 0.6),
@@ -228,19 +401,29 @@ fn columns(footprint: Rect, max_width: f32) -> Vec<Rect> {
         .collect()
 }
 
-fn legs(footprint: Rect, height: f32) -> impl Iterator<Item = Part> {
-    let corners = inset(footprint, Vec2::splat(LEG_METERS / 2.0));
+fn legs(
+    footprint: Rect,
+    [back_height, front_height]: [f32; 2],
+    finish: Finish,
+) -> impl Iterator<Item = Part> {
+    let Rect { min, max } = inset(footprint, Vec2::splat(LEG_METERS / 2.0));
     [
-        corners.min,
-        corners.max,
-        Vec2::new(corners.min.x, corners.max.y),
-        Vec2::new(corners.max.x, corners.min.y),
+        (min, back_height),
+        (Vec2::new(max.x, min.y), back_height),
+        (Vec2::new(min.x, max.y), front_height),
+        (max, front_height),
     ]
     .into_iter()
-    .map(move |corner| {
+    .map(move |(corner, height)| {
         let leg = centered(corner, Vec2::splat(LEG_METERS));
-        Part::new(leg, 0.0, height, Finish::Wood)
+        Part::new(leg, 0.0, height, finish)
     })
+}
+
+fn plinth(footprint: Rect) -> Part {
+    const RECESS_METERS: f32 = 0.05;
+    let (base, _) = split_front(footprint, RECESS_METERS);
+    Part::new(base, 0.0, PLINTH_HEIGHT_METERS, DARK_METAL)
 }
 
 fn basin(
@@ -283,80 +466,85 @@ fn front_panels(front: Rect, max_width: f32, rows: &[(f32, f32)], finish: Finish
 }
 
 fn bathtub(footprint: Rect) -> Vec<Part> {
-    basin(
-        footprint,
-        [0.0, 0.42, 0.56],
-        0.07,
-        [Finish::White, Finish::Water],
-    )
+    basin(footprint, [0.0, 0.42, 0.56], 0.07, [WHITE, WATER])
 }
 
 fn bed(footprint: Rect) -> Vec<Part> {
-    const HEADBOARD_METERS: f32 = 0.05;
-    const PILLOW_ZONE_METERS: f32 = 0.55;
+    const HEADBOARD_METERS: f32 = 0.09;
+    const PILLOW_ZONE_METERS: f32 = 0.5;
+    const THROW_METERS: f32 = 0.5;
     const MAX_PILLOW_ZONE_WIDTH_METERS: f32 = 1.2;
-    let (headboard, rest) = split_depth(footprint, HEADBOARD_METERS);
-    let (pillow_zone, blanket) = split_depth(rest, PILLOW_ZONE_METERS);
+    let (headboard, platform) = split_depth(footprint, HEADBOARD_METERS);
+    let mattress = inset(platform, Vec2::splat(0.03));
+    let (pillow_zone, duvet) = split_depth(mattress, PILLOW_ZONE_METERS);
+    let (_, foot) = split_front(duvet, THROW_METERS + 0.1);
+    let (throw, _) = split_depth(foot, THROW_METERS);
     let mut parts = vec![
-        Part::new(headboard, 0.0, 0.9, Finish::Wood),
-        Part::new(rest, 0.0, 0.28, Finish::Wood),
-        Part::new(pillow_zone, 0.28, 0.48, Finish::Linen),
-        Part::new(blanket, 0.28, 0.52, Finish::Blanket),
+        Part::new(headboard, 0.0, 0.95, FABRIC).rounded(0.03),
+        Part::new(inset(platform, Vec2::splat(0.12)), 0.0, 0.12, DARK_METAL),
+        Part::new(platform, 0.12, 0.24, OAK),
+        Part::new(mattress, 0.24, 0.44, WHITE).rounded(0.05),
+        Part::new(inset(duvet, Vec2::new(-0.02, 0.0)), 0.3, 0.5, LINEN).rounded(0.06),
+        Part::new(inset(throw, Vec2::new(-0.025, 0.0)), 0.29, 0.51, SAGE).rounded(0.06),
     ];
     parts.extend(
         columns(pillow_zone, MAX_PILLOW_ZONE_WIDTH_METERS)
             .into_iter()
-            .map(|side| Part::new(inset(side, Vec2::splat(0.08)), 0.48, 0.6, Finish::White)),
+            .map(|side| Part::new(inset(side, Vec2::splat(0.06)), 0.42, 0.58, WHITE).rounded(0.07)),
     );
     parts
 }
 
 fn chair(footprint: Rect) -> Vec<Part> {
-    const SEAT_HEIGHT_METERS: f32 = 0.42;
-    let (backrest, _) = split_depth(footprint, LEG_METERS);
+    const SEAT_BOTTOM_METERS: f32 = 0.42;
+    let (back, _) = split_depth(footprint, LEG_METERS);
+    let seat = inset(footprint, Vec2::splat(0.005));
     let mut parts = vec![
-        Part::new(footprint, SEAT_HEIGHT_METERS, 0.46, Finish::Upholstery),
-        Part::new(backrest, 0.46, 0.9, Finish::Upholstery),
+        Part::new(seat, SEAT_BOTTOM_METERS, 0.47, FABRIC).rounded(0.02),
+        Part::new(back, 0.56, 0.84, FABRIC).rounded(0.015),
     ];
-    parts.extend(legs(footprint, SEAT_HEIGHT_METERS));
+    parts.extend(legs(footprint, [0.6, SEAT_BOTTOM_METERS], DARK_METAL));
     parts
 }
 
 fn counter(footprint: Rect) -> Vec<Part> {
-    const WORKTOP_BOTTOM_METERS: f32 = COUNTER_HEIGHT_METERS - 0.04;
+    const WORKTOP_BOTTOM_METERS: f32 = COUNTER_HEIGHT_METERS - 0.03;
+    const GRIP_METERS: f32 = 0.03;
     let (body, front) = split_front(footprint, PANEL_METERS);
     let mut parts = vec![
-        Part::new(body, 0.0, WORKTOP_BOTTOM_METERS, Finish::Worktop),
+        plinth(footprint),
+        Part::new(body, PLINTH_HEIGHT_METERS, WORKTOP_BOTTOM_METERS, WHITE),
         Part::new(
             footprint,
             WORKTOP_BOTTOM_METERS,
             COUNTER_HEIGHT_METERS,
-            Finish::Worktop,
+            STONE,
         ),
     ];
-    let doors = [(0.1, WORKTOP_BOTTOM_METERS - PANEL_GAP_METERS)];
-    parts.extend(front_panels(front, 0.6, &doors, Finish::White));
+    let doors = [(PLINTH_HEIGHT_METERS, WORKTOP_BOTTOM_METERS - GRIP_METERS)];
+    parts.extend(front_panels(front, 0.6, &doors, WHITE));
     parts
 }
 
 fn dresser(footprint: Rect) -> Vec<Part> {
+    const BODY_BOTTOM_METERS: f32 = 0.14;
     let (body, front) = split_front(footprint, PANEL_METERS);
-    let mut parts = vec![Part::new(body, 0.0, 0.8, Finish::Wood)];
-    let drawers = [(0.05, 0.28), (0.3, 0.53), (0.55, 0.78)];
-    parts.extend(front_panels(front, 0.8, &drawers, Finish::White));
+    let mut parts = vec![Part::new(body, BODY_BOTTOM_METERS, 0.8, WHITE)];
+    parts.extend(legs(footprint, [BODY_BOTTOM_METERS; 2], DARK_METAL));
+    let drawers = [(BODY_BOTTOM_METERS, 0.35), (0.36, 0.57), (0.58, 0.79)];
+    parts.extend(front_panels(front, 0.8, &drawers, OAK));
     parts
 }
 
 fn fridge(footprint: Rect) -> Vec<Part> {
+    const HEIGHT_METERS: f32 = 2.0;
     let (body, front) = split_front(footprint, PANEL_METERS);
-    let mut parts = vec![Part::new(body, 0.0, 2.0, Finish::Metal)];
-    let doors = [(0.05, 0.7), (0.72, 1.98)];
-    parts.extend(front_panels(
-        front,
-        footprint.width(),
-        &doors,
-        Finish::White,
-    ));
+    let mut parts = vec![
+        plinth(footprint),
+        Part::new(body, PLINTH_HEIGHT_METERS, HEIGHT_METERS, WHITE),
+    ];
+    let doors = [(PLINTH_HEIGHT_METERS, 0.7), (0.71, HEIGHT_METERS)];
+    parts.extend(front_panels(front, footprint.width(), &doors, WHITE));
     parts
 }
 
@@ -364,8 +552,8 @@ fn heat_pump(footprint: Rect) -> Vec<Part> {
     let (body, front) = split_front(footprint, PANEL_METERS);
     let display = centered(front.center(), Vec2::new(0.25, front.height()));
     vec![
-        Part::new(body, 0.0, 1.8, Finish::White),
-        Part::new(display, 1.35, 1.5, Finish::Black),
+        Part::new(body, 0.0, 1.8, WHITE),
+        Part::new(display, 1.35, 1.5, BLACK_GLASS),
     ]
 }
 
@@ -377,7 +565,7 @@ fn hob(footprint: Rect) -> Vec<Part> {
         footprint,
         COUNTER_HEIGHT_METERS,
         GLASS_TOP_METERS,
-        Finish::Black,
+        BLACK_GLASS,
     )];
     parts.extend(
         [
@@ -391,7 +579,7 @@ fn hob(footprint: Rect) -> Vec<Part> {
                 centered(middle, burner_size),
                 GLASS_TOP_METERS,
                 GLASS_TOP_METERS + 0.005,
-                Finish::Metal,
+                PALE_METAL,
             )
         }),
     );
@@ -406,8 +594,8 @@ fn laundry_tower(footprint: Rect) -> Vec<Part> {
         .into_iter()
         .flat_map(|bottom| {
             [
-                Part::new(body, bottom, bottom + MACHINE_HEIGHT_METERS, Finish::White),
-                Part::new(door, bottom + 0.25, bottom + 0.59, Finish::Black),
+                Part::new(body, bottom, bottom + MACHINE_HEIGHT_METERS, WHITE),
+                Part::new(door, bottom + 0.25, bottom + 0.59, BLACK_GLASS),
             ]
         })
         .collect()
@@ -415,12 +603,7 @@ fn laundry_tower(footprint: Rect) -> Vec<Part> {
 
 fn shower(footprint: Rect) -> Vec<Part> {
     const HEAD_HEIGHT_METERS: f32 = 2.05;
-    let mut parts = basin(
-        footprint,
-        [0.0, 0.03, 0.06],
-        0.04,
-        [Finish::White, Finish::Water],
-    );
+    let mut parts = basin(footprint, [0.0, 0.03, 0.06], 0.04, [WHITE, WATER]);
     let (back, _) = split_depth(footprint, 0.4);
     let pipe = Rect {
         min: Vec2::new(-0.015, back.min.y),
@@ -432,18 +615,18 @@ fn shower(footprint: Rect) -> Vec<Part> {
     };
     let head = centered(Vec2::new(0.0, back.max.y), Vec2::splat(0.25));
     parts.extend([
-        Part::new(pipe, 0.06, HEAD_HEIGHT_METERS, Finish::Metal),
+        Part::new(pipe, 0.06, HEAD_HEIGHT_METERS, PALE_METAL),
         Part::new(
             arm,
             HEAD_HEIGHT_METERS,
             HEAD_HEIGHT_METERS + 0.03,
-            Finish::Metal,
+            PALE_METAL,
         ),
         Part::new(
             head,
             HEAD_HEIGHT_METERS - 0.02,
             HEAD_HEIGHT_METERS,
-            Finish::Metal,
+            PALE_METAL,
         ),
     ]);
     parts
@@ -460,7 +643,7 @@ fn sink(footprint: Rect) -> Vec<Part> {
             COUNTER_HEIGHT_METERS + 0.05,
         ],
         RIM_METERS,
-        [Finish::White, Finish::Metal],
+        [WHITE, PALE_METAL],
     );
     let half_width = RIM_METERS / 2.0;
     let tap = Rect {
@@ -476,90 +659,151 @@ fn sink(footprint: Rect) -> Vec<Part> {
             tap,
             COUNTER_HEIGHT_METERS + 0.05,
             SPOUT_TOP_METERS - RIM_METERS,
-            Finish::Metal,
+            PALE_METAL,
         ),
         Part::new(
             spout,
             SPOUT_TOP_METERS - RIM_METERS,
             SPOUT_TOP_METERS,
-            Finish::Metal,
+            PALE_METAL,
         ),
     ]);
     parts
 }
 
+fn lounge_chair(footprint: Rect) -> Vec<Part> {
+    const ARM_HEIGHT_METERS: f32 = 0.56;
+    const SEAT_BOTTOM_METERS: f32 = 0.26;
+    const SEAT_TOP_METERS: f32 = 0.42;
+    const RAIL_METERS: f32 = 0.03;
+    let Rect { min, max } = footprint;
+    let inside = inset(footprint, Vec2::new(LEG_METERS, 0.0));
+    let (back, seat) = split_depth(inside, 0.2);
+    let left_arm = Rect::new(min.x, min.y, inside.min.x, max.y);
+    let right_arm = Rect::new(inside.max.x, min.y, max.x, max.y);
+    let mut parts = vec![
+        Part::new(
+            inside,
+            SEAT_BOTTOM_METERS - RAIL_METERS,
+            SEAT_BOTTOM_METERS,
+            PALE_METAL,
+        ),
+        Part::new(seat, SEAT_BOTTOM_METERS, SEAT_TOP_METERS, FABRIC).rounded(0.05),
+        Part::new(back, SEAT_BOTTOM_METERS, 0.78, FABRIC).rounded(0.06),
+    ];
+    parts.extend([left_arm, right_arm].map(|arm| {
+        Part::new(
+            arm,
+            ARM_HEIGHT_METERS,
+            ARM_HEIGHT_METERS + RAIL_METERS,
+            PALE_METAL,
+        )
+    }));
+    parts.extend(legs(footprint, [ARM_HEIGHT_METERS; 2], PALE_METAL));
+    parts
+}
+
+fn media_unit(footprint: Rect) -> Vec<Part> {
+    const HEIGHT_METERS: f32 = 0.45;
+    let (body, front) = split_front(footprint, PANEL_METERS);
+    let mut parts = vec![
+        plinth(footprint),
+        Part::new(body, PLINTH_HEIGHT_METERS, HEIGHT_METERS, OAK),
+    ];
+    let doors = [(PLINTH_HEIGHT_METERS, HEIGHT_METERS - PANEL_GAP_METERS)];
+    parts.extend(front_panels(front, 0.6, &doors, OAK));
+    parts
+}
+
 fn sofa(footprint: Rect) -> Vec<Part> {
-    let (backrest, seat) = split_depth(footprint, 0.22);
-    vec![
-        Part::new(backrest, 0.0, 0.8, Finish::Upholstery),
-        Part::new(seat, 0.0, 0.42, Finish::Upholstery),
-    ]
+    const SEAT_ROW_METERS: f32 = 0.95;
+    const BACKREST_METERS: f32 = 0.16;
+    const ARM_METERS: f32 = 0.14;
+    const BACK_CUSHION_METERS: f32 = 0.2;
+    const BASE_METERS: [f32; 2] = [0.06, 0.2];
+    const SEAT_TOP_METERS: f32 = 0.42;
+    const CUSHION_ROUNDING_METERS: f32 = 0.05;
+    let [base_bottom, base_top] = BASE_METERS;
+    let Rect { min, max } = footprint;
+    let corner = min + SEAT_ROW_METERS;
+    let seats = min + BACKREST_METERS;
+    let ends = max - ARM_METERS;
+    let bases = [
+        Rect::new(min.x, min.y, max.x, corner.y),
+        Rect::new(min.x, corner.y, corner.x, max.y),
+    ];
+    let long_seat = Rect::new(seats.x, seats.y, ends.x, corner.y);
+    let short_seat = Rect::new(seats.x, corner.y, corner.x, ends.y);
+    let long_seats = columns(long_seat, SEAT_ROW_METERS);
+
+    let mut parts = Vec::new();
+    for base in bases {
+        let feet = inset(base, Vec2::splat(0.08));
+        parts.push(Part::new(feet, 0.0, base_bottom, DARK_METAL));
+        parts.push(Part::new(base, base_bottom, base_top, FABRIC));
+    }
+    parts.extend(
+        [
+            (Rect::new(min.x, min.y, max.x, seats.y), 0.62),
+            (Rect::new(min.x, seats.y, seats.x, max.y), 0.62),
+            (Rect::new(ends.x, seats.y, max.x, corner.y), 0.54),
+            (Rect::new(seats.x, ends.y, corner.x, max.y), 0.54),
+        ]
+        .map(|(side, top)| Part::new(side, base_top, top, FABRIC).rounded(0.03)),
+    );
+    parts.extend(long_seats.iter().chain([&short_seat]).map(|&seat| {
+        Part::new(seat, base_top, SEAT_TOP_METERS, FABRIC).rounded(CUSHION_ROUNDING_METERS)
+    }));
+    let long_cushions = long_seats
+        .iter()
+        .map(|&seat| split_depth(seat, BACK_CUSHION_METERS).0);
+    let short_cushion = Rect {
+        max: Vec2::new(seats.x + BACK_CUSHION_METERS, short_seat.max.y),
+        ..short_seat
+    };
+    parts.extend(long_cushions.chain([short_cushion]).map(|cushion| {
+        Part::new(cushion, SEAT_TOP_METERS, 0.78, FABRIC).rounded(CUSHION_ROUNDING_METERS)
+    }));
+    let loose_cushion = Vec2::new(0.44, 0.14);
+    let front_of_backs = seats.y + BACK_CUSHION_METERS + loose_cushion.y / 2.0;
+    parts.extend([(0.26, SAGE), (0.62, LINEN)].map(|(from_arm, finish)| {
+        let middle = Vec2::new(ends.x - from_arm, front_of_backs);
+        let cushion = centered(middle, loose_cushion * Vec2::new(0.8, 1.0));
+        Part::new(cushion, SEAT_TOP_METERS, 0.76, finish).rounded(0.06)
+    }));
+    parts
 }
 
 fn table(footprint: Rect) -> Vec<Part> {
-    const TOP_BOTTOM_METERS: f32 = 0.71;
-    let mut parts = vec![Part::new(footprint, TOP_BOTTOM_METERS, 0.74, Finish::Wood)];
-    parts.extend(legs(footprint, TOP_BOTTOM_METERS));
+    const TOP_BOTTOM_METERS: f32 = 0.715;
+    let mut parts = vec![Part::new(footprint, TOP_BOTTOM_METERS, 0.74, OAK)];
+    let frame = inset(footprint, Vec2::splat(0.03));
+    parts.extend(legs(frame, [TOP_BOTTOM_METERS; 2], DARK_METAL));
     parts
 }
 
 fn toilet(footprint: Rect) -> Vec<Part> {
     let (tank, front) = split_depth(footprint, 0.17);
-    let bowl = inset(front, Vec2::new(0.02, 0.0));
-    let foot = inset(front, Vec2::new(0.08, 0.06));
+    let bowl = inset(front, Vec2::new(0.01, 0.0));
+    let foot = inset(front, Vec2::new(0.07, 0.05));
     let opening = inset(bowl, Vec2::splat(0.08));
     vec![
-        Part::new(tank, 0.0, 0.8, Finish::White),
-        Part::new(foot, 0.0, 0.25, Finish::White),
-        Part::new(bowl, 0.25, 0.42, Finish::White),
-        Part::new(opening, 0.42, 0.425, Finish::Water),
+        Part::new(tank, 0.0, 0.8, WHITE).rounded(0.02),
+        Part::new(foot, 0.0, 0.25, WHITE).rounded(0.05),
+        Part::new(bowl, 0.22, 0.42, WHITE).rounded(0.07),
+        Part::new(opening, 0.42, 0.425, WATER),
     ]
 }
 
-// why: left open like the drawing's symbol, so that its clothes tell it apart from other boxes
 fn wardrobe(footprint: Rect) -> Vec<Part> {
     const HEIGHT_METERS: f32 = 2.1;
-    const RAIL_HEIGHT_METERS: f32 = 1.8;
-    const RAIL_METERS: f32 = 0.03;
-    const CLOTHES_SPACING_METERS: f32 = 0.18;
-    const CLOTHES: [Finish; 4] = [
-        Finish::BlueCloth,
-        Finish::Linen,
-        Finish::RedCloth,
-        Finish::GreenCloth,
+    let (body, front) = split_front(footprint, PANEL_METERS);
+    let mut parts = vec![
+        plinth(footprint),
+        Part::new(body, PLINTH_HEIGHT_METERS, HEIGHT_METERS, OAK),
     ];
-    let (back, rest) = split_depth(footprint, PANEL_METERS);
-    let inside = inset(rest, Vec2::new(PANEL_METERS, 0.0));
-    let left = Rect {
-        max: Vec2::new(inside.min.x, rest.max.y),
-        ..rest
-    };
-    let right = Rect {
-        min: Vec2::new(inside.max.x, rest.min.y),
-        ..rest
-    };
-    let rail = centered(inside.center(), Vec2::new(inside.width(), RAIL_METERS));
-    let mut parts = [back, left, right]
-        .map(|side| Part::new(side, 0.0, HEIGHT_METERS, Finish::Wood))
-        .to_vec();
-    parts.extend([
-        Part::new(inside, 0.0, 0.1, Finish::Wood),
-        Part::new(
-            rail,
-            RAIL_HEIGHT_METERS,
-            RAIL_HEIGHT_METERS + RAIL_METERS,
-            Finish::Metal,
-        ),
-    ]);
-    parts.extend(
-        columns(inside, CLOTHES_SPACING_METERS)
-            .into_iter()
-            .zip(CLOTHES.into_iter().cycle())
-            .map(|(space, finish)| {
-                let garment = inset(space, space.size() * Vec2::new(0.25, 0.08));
-                Part::new(garment, 0.7, RAIL_HEIGHT_METERS, finish)
-            }),
-    );
+    let doors = [(PLINTH_HEIGHT_METERS, HEIGHT_METERS - PANEL_GAP_METERS)];
+    parts.extend(front_panels(front, 0.6, &doors, WHITE));
     parts
 }
 
@@ -567,32 +811,76 @@ pub fn plugin(app: &mut App) {
     app.add_observer(spawn_fixtures);
 }
 
+fn pendant_lamp(ceiling: f32) -> Model {
+    const MODEL_BOTTOM_METERS: f32 = 0.221;
+    const MODEL_TOP_METERS: f32 = 1.173;
+    let lowest_origin = PENDANT_BOTTOM_METERS - MODEL_BOTTOM_METERS;
+    let origin = lowest_origin.min(ceiling - MODEL_TOP_METERS);
+    let top = origin + MODEL_TOP_METERS;
+    let cord = centered(Vec2::ZERO, Vec2::splat(CORD_METERS));
+    Model {
+        file: "models/pendant_lamp/pendant_lamp.gltf",
+        footprint_center: Vec2::ZERO,
+        bottom: origin,
+        cord: (ceiling - top > CORD_METERS).then(|| Part::new(cord, top, ceiling, DARK_METAL)),
+    }
+}
+
 fn spawn_fixtures(
     root: On<Add<HouseRoot>>,
     house: Res<House>,
+    assets: Res<AssetServer>,
+    surfaces: Res<Surfaces>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let unit_cube = meshes.add(Cuboid::from_length(1.0));
-    let mut finishes = HashMap::new();
+) -> Result {
+    let mut shared_meshes = HashMap::<MeshKey, Handle<Mesh>>::new();
+    let mut paints = HashMap::new();
     for fixture in &house.fixtures {
         if let Err(problem) = fixture.check() {
             warn!("Skipping {:?} at {}: {problem:?}", fixture.kind, fixture.at);
             continue;
         }
-        for part in fixture.parts() {
-            let material = finishes
-                .entry(part.finish)
-                .or_insert_with(|| materials.add(part.finish.color()));
+        let parts = match fixture.shape() {
+            Shape::Parts(parts) => parts,
+            Shape::Model(model) => {
+                let scene = GltfAssetLabel::Scene(0).from_asset(model.file);
+                commands.spawn((
+                    WorldAssetRoot(assets.load(scene)),
+                    fixture.transform() * model.transform(),
+                    ChildOf(root.entity),
+                ));
+                model.cord.into_iter().collect()
+            }
+        };
+        for part in parts {
+            let key = part.mesh_key();
+            let mesh = if let Some(mesh) = shared_meshes.get(&key) {
+                mesh.clone()
+            } else {
+                let mesh = meshes.add(part.mesh()?);
+                shared_meshes.insert(key, mesh.clone());
+                mesh
+            };
+            let material = match part.finish {
+                Finish::Textured(surface) => surfaces.material(surface),
+                Finish::Plain(paint) => MeshMaterial3d(
+                    paints
+                        .entry(paint)
+                        .or_insert_with(|| materials.add(paint.material()))
+                        .clone(),
+                ),
+            };
             commands.spawn((
-                Mesh3d(unit_cube.clone()),
-                MeshMaterial3d(material.clone()),
-                fixture.transform() * part.unit_cube_transform(),
+                Mesh3d(mesh),
+                material,
+                fixture.transform() * part.transform(),
                 ChildOf(root.entity),
             ));
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -601,7 +889,7 @@ mod tests {
 
     const TOLERANCE_METERS: f32 = 1e-4;
 
-    const ALL_KINDS: [FixtureKind; 17] = [
+    const PART_KINDS: [FixtureKind; 19] = [
         FixtureKind::Bathtub,
         FixtureKind::Bed,
         FixtureKind::Chair,
@@ -611,6 +899,8 @@ mod tests {
         FixtureKind::HeatPump,
         FixtureKind::Hob,
         FixtureKind::LaundryTower,
+        FixtureKind::LoungeChair,
+        FixtureKind::MediaUnit,
         FixtureKind::Shower,
         FixtureKind::Sink,
         FixtureKind::Sofa,
@@ -621,24 +911,34 @@ mod tests {
         FixtureKind::Wardrobe,
     ];
 
+    const MODEL_KINDS: [FixtureKind; 4] = [
+        FixtureKind::Armchair,
+        FixtureKind::CoffeeTable,
+        FixtureKind::PendantLamp,
+        FixtureKind::Plant,
+    ];
+
     fn fixture(kind: FixtureKind, size: Option<Vec2>) -> Fixture {
         Fixture {
             kind,
             at: Vec2::new(2.0, 3.0),
             size,
             rotation: 0.0,
+            ceiling: (kind == FixtureKind::PendantLamp).then_some(2.7),
         }
     }
 
     #[test]
     fn parts_fill_the_footprint_without_leaving_it() {
-        for kind in ALL_KINDS {
+        for kind in PART_KINDS {
             for scale in [1.0, 1.7] {
                 let size = kind.usual_size() * scale;
                 let fixture = fixture(kind, Some(size));
                 assert_eq!(fixture.check(), Ok(()), "{kind:?}");
 
-                let parts = fixture.parts();
+                let Shape::Parts(parts) = fixture.shape() else {
+                    panic!("{kind:?} is a model");
+                };
                 let min = parts.iter().map(|part| part.min).reduce(Vec3::min).unwrap();
                 let max = parts.iter().map(|part| part.max).reduce(Vec3::max).unwrap();
                 assert!(min.y >= 0.0, "{kind:?}");
@@ -682,6 +982,85 @@ mod tests {
         ] {
             let wardrobe = fixture(FixtureKind::Wardrobe, Some(size));
             assert_eq!(wardrobe.check(), Err(problem), "{size}");
+        }
+    }
+
+    #[test]
+    fn model_files_exist() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for kind in MODEL_KINDS {
+            let fixture = fixture(kind, None);
+            assert_eq!(fixture.check(), Ok(()), "{kind:?}");
+            let Shape::Model(model) = fixture.shape() else {
+                panic!("{kind:?} has parts");
+            };
+            assert!(assets.join(model.file).is_file(), "{}", model.file);
+        }
+    }
+
+    #[test]
+    fn models_cannot_be_resized() {
+        let plant = fixture(FixtureKind::Plant, Some(Vec2::ONE));
+        assert_eq!(plant.check(), Err(FixtureProblem::FixedSize));
+    }
+
+    #[test]
+    fn lamp_cord_reaches_a_high_ceiling_and_a_low_one_needs_no_cord() {
+        let high = pendant_lamp(4.0);
+        let cord = high.cord.unwrap();
+        assert!((cord.max.y - 4.0).abs() < TOLERANCE_METERS);
+        assert!(cord.min.y > high.bottom);
+
+        let low = pendant_lamp(2.4);
+        assert!(low.cord.is_none());
+        assert!(low.bottom < high.bottom, "{} {}", low.bottom, high.bottom);
+    }
+
+    #[test]
+    fn only_hanging_fixtures_take_a_ceiling() {
+        for (kind, ceiling, problem) in [
+            (
+                FixtureKind::PendantLamp,
+                None,
+                FixtureProblem::CeilingMissing,
+            ),
+            (
+                FixtureKind::Plant,
+                Some(2.7),
+                FixtureProblem::CeilingNotUsed,
+            ),
+        ] {
+            let fixture = Fixture {
+                ceiling,
+                ..fixture(kind, None)
+            };
+            assert_eq!(fixture.check(), Err(problem), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn rounded_block_fills_its_size_and_faces_outwards() {
+        let half_size = Vec3::new(0.4, 0.1, 0.3);
+        for rounding in [0.05, 0.5] {
+            let (mesh, normals) = rounded_block(half_size, rounding);
+            let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+            let positions: Vec<Vec3> = positions
+                .as_float3()
+                .unwrap()
+                .iter()
+                .map(|&position| position.into())
+                .collect();
+            let max = positions.iter().copied().reduce(Vec3::max).unwrap();
+            let min = positions.iter().copied().reduce(Vec3::min).unwrap();
+            assert!(max.abs_diff_eq(half_size, TOLERANCE_METERS), "{max}");
+            assert!(min.abs_diff_eq(-half_size, TOLERANCE_METERS), "{min}");
+
+            let indices: Vec<usize> = mesh.indices().unwrap().iter().collect();
+            for corners in indices.chunks(3) {
+                let [a, b, c] = [corners[0], corners[1], corners[2]].map(|i| positions[i]);
+                let facing = (b - a).cross(c - a);
+                assert!(facing.dot(normals[corners[0]]) > -1e-6, "{a} {b} {c}");
+            }
         }
     }
 }

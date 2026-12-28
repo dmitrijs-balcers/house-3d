@@ -1,9 +1,12 @@
 mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
+mod fence;
 mod fixture;
 mod house;
 mod hud;
+mod loading;
+mod mipmap;
 mod opening;
 mod outline;
 mod plan;
@@ -12,6 +15,7 @@ mod roof;
 mod room;
 mod scene;
 mod slab;
+mod surface;
 mod wall;
 
 use bevy::{prelude::*, winit::WinitSettings};
@@ -28,6 +32,8 @@ fn main() -> AppExit {
         // why: redrawing only on input keeps an idle window near zero CPU and GPU use
         .insert_resource(WinitSettings::desktop_app())
         .add_plugins((
+            surface::plugin,
+            (mipmap::plugin, loading::plugin),
             camera::plugin,
             scene::plugin,
             house::plugin,
@@ -37,7 +43,7 @@ fn main() -> AppExit {
             room::plugin,
             plan::plugin,
             roof::plugin,
-            post::plugin,
+            (post::plugin, fence::plugin),
             fixture::plugin,
             hud::plugin,
             #[cfg(feature = "hotpatching")]

@@ -1,11 +1,11 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
 
-const FLOOR_COLOR: Color = Color::srgb(0.78, 0.66, 0.5);
 // why: a floor level with the slab below it would flicker
 const FLOOR_HEIGHT_METERS: f32 = 0.005;
 
@@ -14,6 +14,12 @@ const FLOOR_HEIGHT_METERS: f32 = 0.005;
 pub(crate) struct Room {
     pub(crate) name: String,
     pub(crate) outline: Outline,
+    #[serde(default = "usual_floor")]
+    floor: Surface,
+}
+
+fn usual_floor() -> Surface {
+    Surface::OakFloor
 }
 
 pub fn plugin(app: &mut App) {
@@ -25,9 +31,8 @@ fn spawn_floors(
     house: Res<House>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let material = materials.add(FLOOR_COLOR);
+    surfaces: Res<Surfaces>,
+) -> Result {
     for room in &house.rooms {
         if let Err(problem) = room.outline.check() {
             warn!("Skipping room {}: {problem:?}", room.name);
@@ -35,10 +40,11 @@ fn spawn_floors(
         }
         info!("{}: {:.1} m²", room.name, room.outline.area());
         commands.spawn((
-            Mesh3d(meshes.add(room.outline.surface_mesh())),
-            MeshMaterial3d(material.clone()),
+            Mesh3d(meshes.add(room.floor.wrap(room.outline.surface_mesh())?)),
+            surfaces.material(room.floor),
             Transform::from_xyz(0.0, FLOOR_HEIGHT_METERS, 0.0),
             ChildOf(root.entity),
         ));
     }
+    Ok(())
 }

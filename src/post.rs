@@ -1,6 +1,6 @@
 use crate::{
     house::{House, HouseRoot},
-    roof::matte_anthracite,
+    surface::Surfaces,
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -23,16 +23,17 @@ fn spawn_posts(
     house: Res<House>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let material = materials.add(matte_anthracite());
+    surfaces: Res<Surfaces>,
+) -> Result {
+    let trim = house.finishes.trim;
     for post in &house.posts {
         let size = Vec3::new(post.size, post.top - post.bottom, post.size);
         commands.spawn((
-            Mesh3d(meshes.add(Cuboid::from_size(size))),
-            MeshMaterial3d(material.clone()),
+            Mesh3d(meshes.add(trim.wrap(Cuboid::from_size(size).into())?)),
+            surfaces.material(trim),
             Transform::from_xyz(post.at.x, post.bottom.midpoint(post.top), post.at.y),
             ChildOf(root.entity),
         ));
     }
+    Ok(())
 }

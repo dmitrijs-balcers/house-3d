@@ -1,13 +1,17 @@
 use crate::{
     house::{House, HouseRoot},
-    opening::Opening,
-    roof::RoofPart,
+    opening::{Hole, Opening, Side},
+    outline::Outline,
+    roof::{Roof, RoofPart},
+    surface::{Surface, Surfaces},
 };
-use bevy::prelude::*;
+use bevy::{mesh::GenerateTangentsError, prelude::*};
 use serde::Deserialize;
 use std::collections::HashMap;
 
-const WALL_COLOR: Color = Color::srgb(0.9, 0.87, 0.8);
+const LINING_METERS: f32 = 0.015;
+const SEAM_SPACING_METERS: f32 = 0.45;
+const SEAM_SIZE_METERS: f32 = 0.025;
 // why: touching openings and wall ends rarely match exactly in f32
 const FIT_TOLERANCE_METERS: f32 = 0.001;
 
@@ -17,6 +21,8 @@ pub(crate) struct Wall {
     end: Vec2,
     thickness: f32,
     height: f32,
+    surface: Surface,
+    lining: Option<Side>,
     openings: Vec<Opening>,
 }
 
@@ -29,6 +35,9 @@ pub(crate) struct WallEntry {
     type_name: Option<String>,
     thickness: Option<f32>,
     height: Option<f32>,
+    surface: Option<Surface>,
+    // why: the side that shows the plaster of the room instead of the wall's own surface
+    lining: Option<Side>,
     #[serde(default)]
     openings: Vec<Opening>,
 }
@@ -38,6 +47,7 @@ pub(crate) struct WallEntry {
 pub(crate) struct WallType {
     thickness: Option<f32>,
     height: Option<f32>,
+    surface: Option<Surface>,
 }
 
 impl WallEntry {
@@ -65,14 +75,27 @@ impl WallEntry {
                 .or(wall_type.height)
                 .or(house_height)
                 .ok_or_else(|| format!("{place} has no height"))?,
+            surface: self
+                .surface
+                .or(wall_type.surface)
+                .unwrap_or(Surface::Plaster),
+            lining: self.lining,
             openings: self.openings,
         })
     }
 }
 
+#[derive(Clone, Copy)]
+struct Layer {
+    surface: Surface,
+    thickness: f32,
+    offset: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Misfit {
     OutsideWall,
+    CrossesWallTop,
     OverlapsAnother,
 }
 
@@ -111,16 +134,70 @@ impl Wall {
         }
     }
 
-    pub(crate) fn check_openings(&self) -> CheckedOpenings {
+    fn gables<'a>(&self, roofs: &'a [Roof]) -> impl Iterator<Item = Outline> + use<'a> {
+        let (start, end, height, thickness) = (self.start, self.end, self.height, self.thickness);
+        roofs
+            .iter()
+            .filter(|roof| roof.check().is_ok())
+            .filter_map(move |roof| roof.infill_above(start, end, height, thickness))
+    }
+
+    fn layers(&self) -> Vec<Layer> {
+        let body = Layer {
+            surface: self.surface,
+            thickness: self.thickness,
+            offset: 0.0,
+        };
+        let Some(lining) = self.lining else {
+            return vec![body];
+        };
+        let towards_lining = side_sign(lining);
+        vec![
+            Layer {
+                thickness: self.thickness - LINING_METERS,
+                offset: -towards_lining * LINING_METERS / 2.0,
+                ..body
+            },
+            Layer {
+                surface: Surface::Plaster,
+                thickness: LINING_METERS,
+                offset: towards_lining * (self.thickness - LINING_METERS) / 2.0,
+            },
+        ]
+    }
+
+    fn seams(&self) -> Vec<Vec3> {
+        let (Surface::StandingSeam, Some(lining)) = (self.surface, self.lining) else {
+            return Vec::new();
+        };
+        let outer_face = -side_sign(lining) * self.thickness / 2.0;
+        let length = self.start.distance(self.end);
+        (0..u16::MAX)
+            .map(|number| f32::from(number) * SEAM_SPACING_METERS + SEAM_SIZE_METERS / 2.0)
+            .take_while(|&x| x < length)
+            .map(|x| Vec3::new(x, self.height / 2.0, outer_face))
+            .collect()
+    }
+
+    pub(crate) fn check_openings(&self, roofs: &[Roof]) -> CheckedOpenings {
+        let gables: Vec<Outline> = self.gables(roofs).collect();
         let mut checked = CheckedOpenings::default();
         for &opening in &self.openings {
             let hole = opening.hole();
-            if !fits_inside(hole, self.face()) {
+            let face = self.face();
+            let fits = if rises_above(hole, face) {
+                fits_under_gable(hole, face, &gables)
+            } else {
+                fits_inside(hole.bounds(), face)
+            };
+            if crosses_top(hole, face) {
+                checked.rejected.push((opening, Misfit::CrossesWallTop));
+            } else if !fits {
                 checked.rejected.push((opening, Misfit::OutsideWall));
             } else if checked
                 .fitting
                 .iter()
-                .any(|other| share_wall_length(hole, other.hole()))
+                .any(|other| share_wall_length(hole.bounds(), other.hole().bounds()))
             {
                 checked.rejected.push((opening, Misfit::OverlapsAnother));
             } else {
@@ -141,20 +218,102 @@ fn share_wall_length(a: Rect, b: Rect) -> bool {
     a.max.x.min(b.max.x) - a.min.x.max(b.min.x) > FIT_TOLERANCE_METERS
 }
 
-fn solid_parts(face: Rect, mut holes: Vec<Rect>) -> Vec<Rect> {
-    holes.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
-    let mut parts = Vec::new();
-    let mut solid_from = face.min.x;
-    for hole in holes {
-        let beside = Rect::new(solid_from, face.min.y, hole.min.x, face.max.y);
-        let below = Rect::new(hole.min.x, face.min.y, hole.max.x, hole.min.y);
-        let above = Rect::new(hole.min.x, hole.max.y, hole.max.x, face.max.y);
-        parts.extend([beside, below, above]);
-        solid_from = hole.max.x;
+fn rises_above(hole: Hole, face: Rect) -> bool {
+    hole.lowest_top() > face.max.y + FIT_TOLERANCE_METERS
+}
+
+fn crosses_top(hole: Hole, face: Rect) -> bool {
+    hole.bounds().max.y > face.max.y + FIT_TOLERANCE_METERS
+        && hole.lowest_top() < face.max.y - FIT_TOLERANCE_METERS
+}
+
+fn fits_under_gable(hole: Hole, face: Rect, gables: &[Outline]) -> bool {
+    let below = Rect {
+        max: Vec2::new(hole.right, face.max.y),
+        ..hole.bounds()
+    };
+    let covers = |gable: &Outline| {
+        [(hole.left, hole.left_top), (hole.right, hole.right_top)]
+            .into_iter()
+            .all(|(x, top)| gable.top_at(x).is_some_and(|roof| top < roof))
+    };
+    fits_inside(below, face) && gables.iter().any(covers)
+}
+
+fn side_sign(side: Side) -> f32 {
+    match side {
+        Side::Left => -1.0,
+        Side::Right => 1.0,
     }
-    parts.push(Rect::new(solid_from, face.min.y, face.max.x, face.max.y));
-    parts.retain(|part| part.size().min_element() > FIT_TOLERANCE_METERS);
+}
+
+fn solid_parts(face: Rect, mut holes: Vec<Hole>) -> Vec<Outline> {
+    holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+    let block = |left, right, bottom, left_top, right_top| {
+        Outline::new(vec![
+            Vec2::new(left, bottom),
+            Vec2::new(right, bottom),
+            Vec2::new(right, right_top),
+            Vec2::new(left, left_top),
+        ])
+    };
+    let Rect { min, max } = face;
+    let mut parts = Vec::new();
+    let mut solid_from = min.x;
+    for hole in holes {
+        let Hole { left, right, .. } = hole;
+        if left - solid_from > FIT_TOLERANCE_METERS {
+            parts.push(block(solid_from, left, min.y, max.y, max.y));
+        }
+        if hole.bottom - min.y > FIT_TOLERANCE_METERS {
+            parts.push(block(left, right, min.y, hole.bottom, hole.bottom));
+        }
+        if max.y - hole.lowest_top() > FIT_TOLERANCE_METERS {
+            parts.push(Outline::new(vec![
+                Vec2::new(left, hole.left_top),
+                Vec2::new(right, hole.right_top),
+                max.with_x(right),
+                max.with_x(left),
+            ]));
+        }
+        solid_from = right;
+    }
+    if max.x - solid_from > FIT_TOLERANCE_METERS {
+        parts.push(block(solid_from, max.x, min.y, max.y, max.y));
+    }
     parts
+}
+
+fn cut_from_below(gable: &Outline, mut holes: Vec<Hole>) -> Outline {
+    holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+    // why: a gable's first two points are its level bottom edge
+    let (bottom, slopes) = gable.points().split_at(gable.points().len().min(2));
+    let base = bottom.first().map_or(0.0, |point| point.y);
+    let notches = holes
+        .iter()
+        .filter(|hole| {
+            hole.lowest_top() > base
+                && gable.top_at(hole.left).is_some()
+                && gable.top_at(hole.right).is_some()
+        })
+        .flat_map(|hole| {
+            [
+                Vec2::new(hole.left, base),
+                Vec2::new(hole.left, hole.left_top),
+                Vec2::new(hole.right, hole.right_top),
+                Vec2::new(hole.right, base),
+            ]
+        });
+    Outline::new(
+        bottom
+            .iter()
+            .take(1)
+            .copied()
+            .chain(notches)
+            .chain(bottom.iter().skip(1).copied())
+            .chain(slopes.iter().copied())
+            .collect(),
+    )
 }
 
 pub fn plugin(app: &mut App) {
@@ -164,45 +323,54 @@ pub fn plugin(app: &mut App) {
 fn spawn_walls(
     root: On<Add<HouseRoot>>,
     house: Res<House>,
+    surfaces: Res<Surfaces>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let material = materials.add(WALL_COLOR);
+) -> Result {
     for wall in &house.walls {
-        let checked = wall.check_openings();
+        let checked = wall.check_openings(&house.roofs);
         for (opening, misfit) in checked.rejected {
             warn!(
                 "Skipping {opening:?} in the wall from {} to {}: {misfit:?}",
                 wall.start, wall.end
             );
         }
-        let holes = checked.fitting.iter().map(Opening::hole).collect();
-        for part in solid_parts(wall.face(), holes) {
-            commands.spawn((
-                Mesh3d(meshes.add(Cuboid::from_size(part.size().extend(wall.thickness)))),
-                MeshMaterial3d(material.clone()),
-                wall.transform() * Transform::from_translation(part.center().extend(0.0)),
-                ChildOf(root.entity),
-            ));
+        let holes: Vec<Hole> = checked.fitting.iter().map(Opening::hole).collect();
+        let gables: Vec<Outline> = wall
+            .gables(&house.roofs)
+            .map(|gable| cut_from_below(&gable, holes.clone()))
+            .collect();
+        let parts = solid_parts(wall.face(), holes);
+        for layer in wall.layers() {
+            let mut look = |part: &Outline| -> Result<_, GenerateTangentsError> {
+                let mesh = layer
+                    .surface
+                    .wrap(part.upright_solid_mesh(layer.thickness))?;
+                Ok((
+                    Mesh3d(meshes.add(mesh)),
+                    surfaces.material(layer.surface),
+                    wall.transform() * Transform::from_xyz(0.0, 0.0, layer.offset),
+                    ChildOf(root.entity),
+                ))
+            };
+            for part in &parts {
+                commands.spawn(look(part)?);
+            }
+            for gable in &gables {
+                commands.spawn((RoofPart, look(gable)?));
+            }
         }
-        let profiles = house
-            .roofs
-            .iter()
-            .filter(|roof| roof.check().is_ok())
-            .filter_map(|roof| {
-                roof.infill_above(wall.start, wall.end, wall.height, wall.thickness)
-            });
-        for profile in profiles {
+        let seam = Vec3::new(SEAM_SIZE_METERS, wall.height, 2.0 * SEAM_SIZE_METERS);
+        for middle in wall.seams() {
             commands.spawn((
-                RoofPart,
-                Mesh3d(meshes.add(profile.upright_solid_mesh(wall.thickness))),
-                MeshMaterial3d(material.clone()),
-                wall.transform(),
+                Mesh3d(meshes.add(Cuboid::from_size(seam))),
+                surfaces.material(wall.surface),
+                wall.transform() * Transform::from_translation(middle),
                 ChildOf(root.entity),
             ));
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -217,6 +385,8 @@ mod tests {
             end,
             thickness: 0.2,
             height: 2.7,
+            surface: Surface::Plaster,
+            lining: None,
             openings: Vec::new(),
         }
     }
@@ -227,6 +397,9 @@ mod tests {
             width,
             sill: 0.9,
             height: 1.2,
+            end_height: None,
+            columns: 1,
+            transom: None,
         }
     }
 
@@ -241,20 +414,44 @@ mod tests {
         }
     }
 
+    fn bounds(part: &Outline) -> Rect {
+        let corners = || part.points().iter().copied();
+        Rect {
+            min: corners().reduce(Vec2::min).unwrap(),
+            max: corners().reduce(Vec2::max).unwrap(),
+        }
+    }
+
+    fn sloped_window(height: f32, end_height: f32) -> Opening {
+        Opening::Window {
+            at: 1.0,
+            width: 1.0,
+            sill: 0.0,
+            height,
+            end_height: Some(end_height),
+            columns: 1,
+            transom: None,
+        }
+    }
+
     fn area(rect: &Rect) -> f32 {
         rect.size().element_product()
     }
 
     fn assert_parts_and_holes_fill_the_wall(openings: Vec<Opening>, expected_parts: usize) {
         let wall = five_meter_wall(openings);
-        let checked = wall.check_openings();
+        let checked = wall.check_openings(&[]);
         assert!(checked.rejected.is_empty(), "{:?}", checked.rejected);
 
-        let holes: Vec<Rect> = checked.fitting.iter().map(Opening::hole).collect();
+        let holes: Vec<Hole> = checked.fitting.iter().map(Opening::hole).collect();
         let parts = solid_parts(wall.face(), holes.clone());
         assert_eq!(parts.len(), expected_parts, "{parts:?}");
 
-        let pieces: Vec<Rect> = parts.into_iter().chain(holes).collect();
+        let pieces: Vec<Rect> = parts
+            .iter()
+            .map(bounds)
+            .chain(holes.iter().map(Hole::bounds))
+            .collect();
         for (index, piece) in pieces.iter().enumerate() {
             assert!(fits_inside(*piece, wall.face()), "{piece:?}");
             for other in &pieces[index + 1..] {
@@ -266,7 +463,7 @@ mod tests {
     }
 
     fn assert_rejected(openings: Vec<Opening>, opening: Opening, misfit: Misfit) {
-        let checked = five_meter_wall(openings).check_openings();
+        let checked = five_meter_wall(openings).check_openings(&[]);
         assert_eq!(checked.rejected, [(opening, misfit)]);
     }
 
@@ -277,6 +474,7 @@ mod tests {
                 WallType {
                     thickness: Some(0.3),
                     height: Some(1.0),
+                    surface: None,
                 },
             ),
             (
@@ -284,6 +482,7 @@ mod tests {
                 WallType {
                     thickness: Some(0.1),
                     height: None,
+                    surface: None,
                 },
             ),
         ]);
@@ -340,7 +539,7 @@ mod tests {
             window(f32::NAN, 1.0),
             gap(1.0, 1.0, 2.8),
         ] {
-            let checked = five_meter_wall(vec![opening]).check_openings();
+            let checked = five_meter_wall(vec![opening]).check_openings(&[]);
             assert!(checked.fitting.is_empty(), "{opening:?}");
             assert!(matches!(checked.rejected[..], [(_, Misfit::OutsideWall)]));
         }
@@ -407,6 +606,47 @@ mod tests {
         {
             assert!(corner.abs_diff_eq(expected, TOLERANCE_METERS));
             assert!(corner.abs_diff_eq(mesh_corner, TOLERANCE_METERS));
+        }
+    }
+
+    #[test]
+    fn sloped_window_leaves_a_sloped_part_above_it() {
+        let wall = five_meter_wall(vec![sloped_window(2.0, 2.4)]);
+        let holes = vec![wall.openings[0].hole()];
+        let solid: f32 = solid_parts(wall.face(), holes)
+            .iter()
+            .map(Outline::area)
+            .sum();
+        assert!((solid - (5.0 * 2.7 - 2.2)).abs() < TOLERANCE_METERS);
+    }
+
+    #[test]
+    fn tall_window_is_cut_out_of_the_gable() {
+        let gable = Outline::new(vec![
+            Vec2::new(0.0, 2.7),
+            Vec2::new(5.0, 2.7),
+            Vec2::new(2.5, 5.0),
+        ]);
+        let tall = sloped_window(2.9, 3.4);
+        let face = five_meter_wall(Vec::new()).face();
+        assert!(fits_under_gable(
+            tall.hole(),
+            face,
+            std::slice::from_ref(&gable)
+        ));
+
+        let cut = cut_from_below(&gable, vec![window(3.0, 0.5).hole(), tall.hole()]);
+        assert_eq!(cut.check(), Ok(()));
+        assert!((gable.area() - cut.area() - 0.45).abs() < TOLERANCE_METERS);
+    }
+
+    #[test]
+    fn tall_window_needs_a_roof_and_must_not_cross_the_wall_top() {
+        for (opening, misfit) in [
+            (sloped_window(2.9, 3.4), Misfit::OutsideWall),
+            (sloped_window(2.4, 3.0), Misfit::CrossesWallTop),
+        ] {
+            assert_rejected(vec![opening], opening, misfit);
         }
     }
 }

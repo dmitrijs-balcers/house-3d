@@ -31,20 +31,25 @@ The buttons at the bottom right do the same as P, H and R. The name and total ro
 
 - `src/main.rs`: window and app setup
 - `src/camera.rs`: orbit and plan cameras
-- `src/scene.rs`: floor grid and light
+- `src/scene.rs`: lawn, sun and sky
+- `src/surface.rs`: textured materials that all parts share
+- `src/mipmap.rs`: smaller texture copies, so distant patterns do not shimmer
+- `src/loading.rs`: redraws until textures and models are loaded
 - `src/code_reload.rs`: rebuilds the house after a code change, only with the `hotpatching` feature
 - `src/house.rs`: house files, shared values, loading and reload
 - `src/wall.rs`: wall block, split around its openings
-- `src/opening.rs`: windows, doors and gaps
+- `src/opening.rs`: windows with frames, doors and gaps
 - `src/outline.rs`: simple polygons, their area and meshes
 - `src/slab.rs`: floor slabs, terraces and steps
 - `src/room.rs`: rooms, their floors and areas
 - `src/plan.rs`: room labels and outer dimensions in plan view
 - `src/roof.rs`: gable and flat roofs, and the walls raised under them
 - `src/post.rs`: posts
-- `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes
+- `src/fence.rs`: terrace fences
+- `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes or glTF models
+- `assets/`: textures and models, all CC0. Sources are in `assets/CREDITS.md`
 - `src/hud.rs`: house name, mouse hints and buttons over the view
-- `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
+- `houses/`: one text file per house, including its finishes and the height of the ground. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.
 

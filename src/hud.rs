@@ -73,8 +73,9 @@ fn spawn(mut commands: Commands) {
                 Node {
                     flex_direction: FlexDirection::Column,
                     row_gap: px(GAP_PIXELS),
-                    ..default()
+                    ..panel()
                 },
+                BackgroundColor(PANEL_COLOR),
                 children![
                     (HouseName, text("", TITLE_PIXELS, INK_COLOR)),
                     (HouseArea, text("", TEXT_PIXELS, MUTED_COLOR)),
@@ -89,7 +90,11 @@ fn spawn(mut commands: Commands) {
                     ..default()
                 },
                 children![
-                    (MouseHint, text("", TEXT_PIXELS, MUTED_COLOR)),
+                    (
+                        panel(),
+                        BackgroundColor(PANEL_COLOR),
+                        children![(MouseHint, text("", TEXT_PIXELS, MUTED_COLOR))],
+                    ),
                     (
                         Node {
                             padding: UiRect::all(px(GAP_PIXELS)),
@@ -108,6 +113,15 @@ fn spawn(mut commands: Commands) {
             ),
         ],
     ));
+}
+
+fn panel() -> Node {
+    Node {
+        align_self: AlignSelf::Start,
+        padding: UiRect::axes(px(2.0 * GAP_PIXELS), px(GAP_PIXELS)),
+        border_radius: BorderRadius::all(px(8)),
+        ..default()
+    }
 }
 
 fn text(content: &str, pixels: f32, color: Color) -> impl Bundle {

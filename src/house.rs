@@ -1,9 +1,11 @@
 use crate::{
+    fence::Fence,
     fixture::Fixture,
     post::Post,
     roof::Roof,
     room::Room,
     slab::Slab,
+    surface::Surface,
     wall::{Wall, WallEntry, WallType},
 };
 use bevy::{
@@ -28,17 +30,21 @@ use std::{
 
 const DEFAULT_HOUSE: &str = "houses/askersund.ron";
 const RELOAD_KEY: KeyCode = KeyCode::KeyR;
+const USUAL_GROUND_METERS: f32 = -0.3;
 const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Resource, Deserialize, Debug)]
 #[serde(try_from = "HouseEntry")]
 pub(crate) struct House {
     pub(crate) name: String,
+    pub(crate) ground: f32,
+    pub(crate) finishes: Finishes,
     pub(crate) walls: Vec<Wall>,
     pub(crate) slabs: Vec<Slab>,
     pub(crate) rooms: Vec<Room>,
     pub(crate) roofs: Vec<Roof>,
     pub(crate) posts: Vec<Post>,
+    pub(crate) fences: Vec<Fence>,
     pub(crate) fixtures: Vec<Fixture>,
 }
 
@@ -46,6 +52,11 @@ pub(crate) struct House {
 #[serde(rename = "House", deny_unknown_fields)]
 struct HouseEntry {
     name: String,
+    // why: the height of the lawn, where 0 is the floor
+    #[serde(default = "usual_ground")]
+    ground: f32,
+    #[serde(default)]
+    finishes: Finishes,
     wall_height: Option<f32>,
     #[serde(default)]
     wall_types: HashMap<String, WallType>,
@@ -59,7 +70,35 @@ struct HouseEntry {
     #[serde(default)]
     posts: Vec<Post>,
     #[serde(default)]
+    fences: Vec<Fence>,
+    #[serde(default)]
     fixtures: Vec<Fixture>,
+}
+
+fn usual_ground() -> f32 {
+    USUAL_GROUND_METERS
+}
+
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Finishes {
+    pub(crate) roof: Surface,
+    pub(crate) trim: Surface,
+    pub(crate) frames: Surface,
+    pub(crate) entrance: Surface,
+    pub(crate) doors: Surface,
+}
+
+impl Default for Finishes {
+    fn default() -> Self {
+        Self {
+            roof: Surface::RoofTiles,
+            trim: Surface::Anthracite,
+            frames: Surface::Anthracite,
+            entrance: Surface::Anthracite,
+            doors: Surface::Wood,
+        }
+    }
 }
 
 impl TryFrom<HouseEntry> for House {
@@ -73,11 +112,14 @@ impl TryFrom<HouseEntry> for House {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             name: entry.name,
+            ground: entry.ground,
+            finishes: entry.finishes,
             walls,
             slabs: entry.slabs,
             rooms: entry.rooms,
             roofs: entry.roofs,
             posts: entry.posts,
+            fences: entry.fences,
             fixtures: entry.fixtures,
         })
     }
@@ -219,7 +261,7 @@ mod tests {
             let house = read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             assert!(!house.walls.is_empty(), "{} has no walls", path.display());
             for wall in &house.walls {
-                let rejected = wall.check_openings().rejected;
+                let rejected = wall.check_openings(&house.roofs).rejected;
                 assert!(rejected.is_empty(), "{}: {rejected:?}", path.display());
             }
             let slabs = house.slabs.iter().map(|slab| &slab.outline);

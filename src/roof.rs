@@ -1,14 +1,16 @@
 use crate::{
     camera::View,
-    house::{House, HouseRoot},
+    house::{Finishes, House, HouseRoot},
     outline::{Outline, OutlineProblem},
+    surface::{Surface, Surfaces},
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed, prelude::*,
+    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
+    mesh::VertexAttributeValues, prelude::*,
 };
 use serde::Deserialize;
 
-const ANTHRACITE: Color = Color::srgb(0.2, 0.21, 0.23);
+const TILE_THICKNESS_METERS: f32 = 0.05;
 const ROOF_KEY: KeyCode = KeyCode::KeyH;
 // why: wall ends and roof edges rarely match exactly in f32
 const TOLERANCE_METERS: f32 = 0.001;
@@ -28,14 +30,28 @@ pub(crate) struct Gable {
     pitch: f32,
     overhang: f32,
     thickness: f32,
+    #[serde(default)]
+    end: RidgeEnd,
+}
+
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+enum RidgeEnd {
+    #[default]
+    Gable,
+    // why: the slopes stop where they meet the equally steep roof of another wing
+    Valley,
 }
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Flat {
     outline: Outline,
+    // why: at the first point of the outline, because the roof may slope
     top: f32,
     thickness: f32,
+    // why: in meters per meter along plan x and y
+    #[serde(default)]
+    fall: Vec2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,16 +62,6 @@ pub(crate) enum RoofProblem {
     NoThickness,
     PitchOutOfRange,
     Outline(OutlineProblem),
-}
-
-pub(crate) fn matte_anthracite() -> StandardMaterial {
-    StandardMaterial {
-        base_color: ANTHRACITE,
-        // why: Bevy's default gloss turns a dark roof white when seen at a low angle
-        perceptual_roughness: 1.0,
-        reflectance: 0.1,
-        ..default()
-    }
 }
 
 impl Roof {
@@ -81,26 +87,40 @@ impl Roof {
         }
     }
 
-    fn mesh_and_transform(&self) -> (Mesh, Transform) {
+    fn layers(&self, finishes: Finishes) -> Vec<(Surface, Mesh)> {
         match self {
-            Self::Gable(gable) => (gable.mesh(), gable.transform()),
-            Self::Flat(flat) => (
-                flat.outline.solid_mesh_below(flat.thickness),
-                Transform::from_xyz(0.0, flat.top, 0.0),
-            ),
+            Self::Gable(gable) => gable.layers(finishes).to_vec(),
+            Self::Flat(flat) => {
+                vec![(finishes.trim, flat.outline.solid_mesh_below(flat.thickness))]
+            }
+        }
+    }
+
+    fn transform(&self) -> Transform {
+        match self {
+            Self::Gable(gable) => gable.transform(),
+            Self::Flat(flat) => flat.transform(),
         }
     }
 }
 
 impl Flat {
     fn check(&self) -> Result<(), RoofProblem> {
-        if !(self.top.is_finite() && self.thickness.is_finite()) {
+        if !(self.top.is_finite() && self.thickness.is_finite() && self.fall.is_finite()) {
             Err(RoofProblem::NotFinite)
         } else if self.thickness <= 0.0 {
             Err(RoofProblem::NoThickness)
         } else {
             self.outline.check().map_err(RoofProblem::Outline)
         }
+    }
+
+    fn transform(&self) -> Transform {
+        let pivot = self.outline.points().first().copied().unwrap_or_default();
+        let pivot = Vec3::new(pivot.x, 0.0, pivot.y);
+        let upwards = Vec3::new(self.fall.x, 1.0, self.fall.y).normalize();
+        let tilt = Quat::from_rotation_arc(Vec3::Y, upwards);
+        Transform::from_translation(pivot + Vec3::Y * self.top - tilt * pivot).with_rotation(tilt)
     }
 }
 
@@ -211,11 +231,10 @@ impl Gable {
         profile.check().is_ok().then_some(profile)
     }
 
-    fn cross_section(&self) -> Outline {
+    fn cross_section(&self, above_underside: f32, up: f32) -> Outline {
         let half = self.width / 2.0 + self.overhang;
-        let edge = self.height_beside_ridge(half);
-        let ridge = self.height_beside_ridge(0.0);
-        let up = self.vertical_thickness();
+        let edge = self.height_beside_ridge(half) + above_underside;
+        let ridge = self.height_beside_ridge(0.0) + above_underside;
         Outline::new(vec![
             Vec2::new(-half, edge),
             Vec2::new(0.0, ridge),
@@ -226,9 +245,22 @@ impl Gable {
         ])
     }
 
-    fn mesh(&self) -> Mesh {
-        self.cross_section()
-            .upright_solid_mesh(self.length() + 2.0 * self.overhang)
+    fn layers(&self, finishes: Finishes) -> [(Surface, Mesh); 2] {
+        let length = self.length() + 2.0 * self.overhang;
+        let structure = self.vertical_thickness();
+        [
+            (finishes.trim, 0.0, structure),
+            (finishes.roof, structure, TILE_THICKNESS_METERS),
+        ]
+        .map(|(surface, above_underside, up)| {
+            let section = self.cross_section(above_underside, up);
+            let mesh = section.upright_solid_mesh(length);
+            let mesh = match self.end {
+                RidgeEnd::Gable => mesh,
+                RidgeEnd::Valley => cut_to_valley(mesh),
+            };
+            (surface, mesh)
+        })
     }
 
     fn transform(&self) -> Transform {
@@ -237,6 +269,19 @@ impl Gable {
         Transform::from_xyz(middle.x, 0.0, middle.y)
             .with_rotation(Quat::from_rotation_y(direction.x.atan2(direction.y)))
     }
+}
+
+fn cut_to_valley(mut mesh: Mesh) -> Mesh {
+    if let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        for [beside_ridge, _, along] in positions {
+            if *along > 0.0 {
+                *along -= beside_ridge.abs();
+            }
+        }
+    }
+    mesh
 }
 
 fn clip(
@@ -299,23 +344,24 @@ fn spawn_roofs(
     house: Res<House>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let material = materials.add(matte_anthracite());
+    surfaces: Res<Surfaces>,
+) -> Result {
     for (number, roof) in (1..).zip(&house.roofs) {
         if let Err(problem) = roof.check() {
             warn!("Skipping roof {number}: {problem:?}");
             continue;
         }
-        let (mesh, transform) = roof.mesh_and_transform();
-        commands.spawn((
-            RoofPart,
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(material.clone()),
-            transform,
-            ChildOf(root.entity),
-        ));
+        for (surface, mesh) in roof.layers(house.finishes) {
+            commands.spawn((
+                RoofPart,
+                Mesh3d(meshes.add(surface.wrap(mesh)?)),
+                surfaces.material(surface),
+                roof.transform(),
+                ChildOf(root.entity),
+            ));
+        }
     }
+    Ok(())
 }
 
 fn toggle_roofs(mut roofs: ResMut<Roofs>) {
@@ -344,6 +390,7 @@ mod tests {
         pitch: 45.0,
         overhang: 0.5,
         thickness: 0.2,
+        end: RidgeEnd::Gable,
     };
 
     fn assert_infill(from: (f32, f32), to: (f32, f32), base: f32, expected: &[(f32, f32)]) {
@@ -450,6 +497,47 @@ mod tests {
         ] {
             let profile = GABLE.infill_above(from.into(), to.into(), base);
             assert!(profile.is_none(), "{from:?} {to:?} {base}: {profile:?}");
+        }
+    }
+
+    #[test]
+    fn sloping_flat_roof_keeps_its_first_point_and_falls_as_given() {
+        let roof = Flat {
+            outline: Outline::new(vec![
+                Vec2::new(10.0, 6.0),
+                Vec2::new(14.0, 6.0),
+                Vec2::new(14.0, 12.0),
+            ]),
+            top: 2.4,
+            thickness: 0.2,
+            fall: Vec2::new(0.0, -0.05),
+        };
+        for (plan, expected) in [((10.0, 6.0), 2.4), ((14.0, 6.0), 2.4), ((14.0, 12.0), 2.7)] {
+            let (x, z) = plan;
+            let world = roof.transform().transform_point(Vec3::new(x, 0.0, z));
+            assert!(
+                world.abs_diff_eq(Vec3::new(x, expected, z), 0.01),
+                "{world}"
+            );
+        }
+    }
+
+    #[test]
+    fn valley_shortens_the_eaves_but_not_the_ridge() {
+        let wing = Gable {
+            end: RidgeEnd::Valley,
+            ..GABLE
+        };
+        let half_length = wing.length() / 2.0 + wing.overhang;
+        for (_, mesh) in wing.layers(Finishes::default()) {
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("missing positions");
+            };
+            for [x, _, z] in positions.iter().filter(|[_, _, z]| *z > 0.0) {
+                assert!((z - (half_length - x.abs())).abs() < 1e-4, "{x}: {z}");
+            }
         }
     }
 

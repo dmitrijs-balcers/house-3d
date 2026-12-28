@@ -12,6 +12,13 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_log",
     "bevy_winit",
     "bevy_pbr",
+    "bevy_gltf",
+    "bevy_mikktspace",
+    "bevy_world_serialization",
+    "jpeg",
+    "png",
+    # why: spawning a glTF model fails unless its component types are registered
+    "reflect_auto_register",
     "bevy_gizmos_render",
     "bevy_ui_render",
     "bevy_ui_widgets",

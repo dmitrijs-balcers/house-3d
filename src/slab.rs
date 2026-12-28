@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -12,24 +13,7 @@ pub(crate) struct Slab {
     #[serde(default)]
     top: f32,
     thickness: f32,
-    material: SlabMaterial,
-}
-
-#[derive(Deserialize, Debug, Clone, Copy)]
-enum SlabMaterial {
-    Wood,
-    Concrete,
-    Stone,
-}
-
-impl SlabMaterial {
-    fn color(self) -> Color {
-        match self {
-            Self::Wood => Color::srgb(0.62, 0.47, 0.33),
-            Self::Concrete => Color::srgb(0.68, 0.68, 0.67),
-            Self::Stone => Color::srgb(0.5, 0.49, 0.47),
-        }
-    }
+    surface: Surface,
 }
 
 pub fn plugin(app: &mut App) {
@@ -41,18 +25,20 @@ fn spawn_slabs(
     house: Res<House>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+    surfaces: Res<Surfaces>,
+) -> Result {
     for (number, slab) in (1..).zip(&house.slabs) {
         if let Err(problem) = slab.outline.check() {
-            warn!("Skipping slab {number} ({:?}): {problem:?}", slab.material);
+            warn!("Skipping slab {number} ({:?}): {problem:?}", slab.surface);
             continue;
         }
+        let mesh = slab.outline.solid_mesh_below(slab.thickness);
         commands.spawn((
-            Mesh3d(meshes.add(slab.outline.solid_mesh_below(slab.thickness))),
-            MeshMaterial3d(materials.add(slab.material.color())),
+            Mesh3d(meshes.add(slab.surface.wrap(mesh)?)),
+            surfaces.material(slab.surface),
             Transform::from_xyz(0.0, slab.top, 0.0),
             ChildOf(root.entity),
         ));
     }
+    Ok(())
 }

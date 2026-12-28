@@ -1,11 +1,20 @@
-use crate::house::{House, HouseRoot};
-use bevy::prelude::*;
+use crate::{
+    house::{Finishes, House, HouseRoot},
+    outline::Outline,
+    surface::Surfaces,
+};
+use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 
-const GLASS_COLOR: Color = Color::srgba(0.6, 0.8, 0.9, 0.3);
+const GLASS_COLOR: Color = Color::srgba(0.02, 0.03, 0.035, 0.35);
 const GLASS_THICKNESS_METERS: f32 = 0.02;
-const DOOR_COLOR: Color = Color::srgb(0.55, 0.38, 0.24);
 const DOOR_THICKNESS_METERS: f32 = 0.04;
+const FRAME_WIDTH_METERS: f32 = 0.07;
+const FRAME_DEPTH_METERS: f32 = 0.08;
+const CASING_WIDTH_METERS: f32 = 0.025;
+const CASING_OVERHANG_METERS: f32 = 0.015;
+const HANDLE_HEIGHT_METERS: f32 = 1.05;
+const HANDLE_SIZE: Vec3 = Vec3::new(0.14, 0.025, 0.16);
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -15,6 +24,11 @@ pub(crate) enum Opening {
         width: f32,
         sill: f32,
         height: f32,
+        // why: only a window with a sloped top needs this
+        end_height: Option<f32>,
+        #[serde(default = "one_column")]
+        columns: u8,
+        transom: Option<f32>,
     },
     Door {
         at: f32,
@@ -22,12 +36,25 @@ pub(crate) enum Opening {
         height: f32,
         hinge: Hinge,
         opens: Side,
+        #[serde(default)]
+        kind: DoorKind,
     },
     Gap {
         at: f32,
         width: f32,
         height: f32,
     },
+}
+
+fn one_column() -> u8 {
+    1
+}
+
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) enum DoorKind {
+    #[default]
+    Interior,
+    Entrance,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -43,29 +70,146 @@ pub(crate) enum Side {
     Right,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Hole {
+    pub(crate) left: f32,
+    pub(crate) right: f32,
+    pub(crate) bottom: f32,
+    pub(crate) left_top: f32,
+    pub(crate) right_top: f32,
+}
+
+impl Hole {
+    pub(crate) fn bounds(&self) -> Rect {
+        Rect {
+            min: Vec2::new(self.left, self.bottom),
+            max: Vec2::new(self.right, self.left_top.max(self.right_top)),
+        }
+    }
+
+    pub(crate) fn lowest_top(&self) -> f32 {
+        self.left_top.min(self.right_top)
+    }
+
+    fn rise_per_meter(&self) -> f32 {
+        (self.right_top - self.left_top) / (self.right - self.left)
+    }
+
+    fn top_at(&self, x: f32) -> f32 {
+        self.left_top + (x - self.left) * self.rise_per_meter()
+    }
+
+    fn corners(&self) -> [Vec2; 4] {
+        [
+            Vec2::new(self.left, self.bottom),
+            Vec2::new(self.right, self.bottom),
+            Vec2::new(self.right, self.right_top),
+            Vec2::new(self.left, self.left_top),
+        ]
+    }
+
+    fn inset(&self, margin: f32) -> Self {
+        let (left, right) = (self.left + margin, self.right - margin);
+        let top_drop = margin * self.rise_per_meter().hypot(1.0);
+        Self {
+            left,
+            right,
+            bottom: self.bottom + margin,
+            left_top: self.top_at(left) - top_drop,
+            right_top: self.top_at(right) - top_drop,
+        }
+    }
+
+    fn border(&self, width: f32) -> Vec<Outline> {
+        let outer = self.corners();
+        let inner = self.inset(width).corners();
+        let next = |corners: [Vec2; 4]| corners.into_iter().cycle().skip(1);
+        outer
+            .into_iter()
+            .zip(next(outer))
+            .zip(next(inner).zip(inner))
+            .map(|((from, to), (inner_to, inner_from))| {
+                Outline::new(vec![from, to, inner_to, inner_from])
+            })
+            .collect()
+    }
+
+    fn upright_bars(&self, columns: u8) -> impl Iterator<Item = Outline> {
+        let step = (self.right - self.left) / f32::from(columns.max(1));
+        (1..columns).map(move |number| {
+            let middle = self.left + step * f32::from(number);
+            let (left, right) = (
+                middle - FRAME_WIDTH_METERS / 2.0,
+                middle + FRAME_WIDTH_METERS / 2.0,
+            );
+            Outline::new(vec![
+                Vec2::new(left, self.bottom),
+                Vec2::new(right, self.bottom),
+                Vec2::new(right, self.top_at(right)),
+                Vec2::new(left, self.top_at(left)),
+            ])
+        })
+    }
+
+    fn level_bar(&self, middle: f32) -> Outline {
+        let half = Vec2::Y * FRAME_WIDTH_METERS / 2.0;
+        let (from, to) = (Vec2::new(self.left, middle), Vec2::new(self.right, middle));
+        Outline::new(vec![from - half, to - half, to + half, from + half])
+    }
+}
+
 impl Opening {
-    pub(crate) fn hole(&self) -> Rect {
-        let (at, width, bottom, height) = match *self {
+    pub(crate) fn hole(&self) -> Hole {
+        let (at, width, bottom, height, end_height) = match *self {
             Self::Window {
                 at,
                 width,
                 sill,
                 height,
-            } => (at, width, sill, height),
+                end_height,
+                ..
+            } => (at, width, sill, height, end_height.unwrap_or(height)),
             Self::Door {
                 at, width, height, ..
             }
-            | Self::Gap { at, width, height } => (at, width, 0.0, height),
+            | Self::Gap { at, width, height } => (at, width, 0.0, height, height),
         };
-        Rect {
-            min: Vec2::new(at, bottom),
-            max: Vec2::new(at + width, bottom + height),
+        Hole {
+            left: at,
+            right: at + width,
+            bottom,
+            left_top: bottom + height,
+            right_top: bottom + end_height,
         }
     }
 }
 
-fn glass_size(hole: Rect) -> Vec3 {
-    hole.size().extend(GLASS_THICKNESS_METERS)
+fn frame(hole: Hole, wall_thickness: f32, bars: Vec<Outline>) -> Result<Mesh, MeshMergeError> {
+    let casing_depth = wall_thickness + 2.0 * CASING_OVERHANG_METERS;
+    let casing = hole
+        .border(CASING_WIDTH_METERS)
+        .into_iter()
+        .map(|part| part.upright_solid_mesh(casing_depth));
+    let sash = hole
+        .inset(CASING_WIDTH_METERS)
+        .border(FRAME_WIDTH_METERS)
+        .into_iter()
+        .chain(bars)
+        .map(|part| part.upright_solid_mesh(FRAME_DEPTH_METERS));
+    let mut parts = casing.chain(sash);
+    let mut whole = parts
+        .next()
+        .unwrap_or_else(|| Cuboid::default().mesh().build());
+    parts.try_for_each(|part| whole.merge(&part))?;
+    Ok(whole)
+}
+
+fn window_bars(hole: Hole, columns: u8, transom: Option<f32>) -> Vec<Outline> {
+    let clear = hole.inset(CASING_WIDTH_METERS + FRAME_WIDTH_METERS);
+    clear
+        .upright_bars(columns)
+        .chain(transom.map(|height| clear.level_bar(height)))
+        .collect()
 }
 
 fn open_leaf_size(hole: Rect) -> Vec3 {
@@ -92,32 +236,103 @@ pub fn plugin(app: &mut App) {
 fn spawn_glass_and_doors(
     root: On<Add<HouseRoot>>,
     house: Res<House>,
+    surfaces: Res<Surfaces>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let glass = materials.add(GLASS_COLOR);
-    let door = materials.add(DOOR_COLOR);
+) -> Result {
+    let Finishes {
+        frames,
+        entrance,
+        doors,
+        ..
+    } = house.finishes;
+    let glass = materials.add(StandardMaterial {
+        base_color: GLASS_COLOR,
+        // why: ordinary blending would fade the reflections together with the glass
+        alpha_mode: AlphaMode::Premultiplied,
+        perceptual_roughness: 0.05,
+        reflectance: 0.8,
+        ..default()
+    });
+    let steel = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.75, 0.76, 0.78),
+        perceptual_roughness: 0.35,
+        ..default()
+    });
     for wall in &house.walls {
-        for opening in wall.check_openings().fitting {
+        for opening in wall.check_openings(&house.roofs).fitting {
             let hole = opening.hole();
-            let (size, center, material) = match opening {
-                Opening::Window { .. } => (glass_size(hole), hole.center().extend(0.0), &glass),
-                Opening::Door { hinge, opens, .. } => (
-                    open_leaf_size(hole),
-                    open_leaf_center(hole, hinge, opens, wall.thickness()),
-                    &door,
-                ),
-                Opening::Gap { .. } => continue,
-            };
-            commands.spawn((
-                Mesh3d(meshes.add(Cuboid::from_size(size))),
-                MeshMaterial3d(material.clone()),
-                wall.transform() * Transform::from_translation(center),
-                ChildOf(root.entity),
-            ));
+            let bounds = hole.bounds();
+            match opening {
+                Opening::Window {
+                    columns, transom, ..
+                } => {
+                    let bars = window_bars(hole, columns, transom);
+                    commands.spawn((
+                        Mesh3d(meshes.add(frames.wrap(frame(hole, wall.thickness(), bars)?)?)),
+                        surfaces.material(frames),
+                        wall.transform(),
+                        ChildOf(root.entity),
+                    ));
+                    let pane = Outline::new(hole.inset(CASING_WIDTH_METERS).corners().to_vec());
+                    commands.spawn((
+                        Mesh3d(meshes.add(pane.upright_solid_mesh(GLASS_THICKNESS_METERS))),
+                        MeshMaterial3d(glass.clone()),
+                        // why: sunlight should reach the rooms
+                        NotShadowCaster,
+                        wall.transform(),
+                        ChildOf(root.entity),
+                    ));
+                }
+                Opening::Door {
+                    kind: DoorKind::Interior,
+                    hinge,
+                    opens,
+                    ..
+                } => {
+                    let leaf = Cuboid::from_size(open_leaf_size(bounds));
+                    let center = open_leaf_center(bounds, hinge, opens, wall.thickness());
+                    commands.spawn((
+                        Mesh3d(meshes.add(doors.wrap(leaf.into())?)),
+                        surfaces.material(doors),
+                        wall.transform() * Transform::from_translation(center),
+                        ChildOf(root.entity),
+                    ));
+                }
+                Opening::Door {
+                    kind: DoorKind::Entrance,
+                    hinge,
+                    ..
+                } => {
+                    let leaf = Outline::new(hole.inset(CASING_WIDTH_METERS).corners().to_vec());
+                    commands.spawn((
+                        Mesh3d(meshes.add(entrance.wrap(frame(
+                            hole,
+                            wall.thickness(),
+                            vec![leaf],
+                        )?)?)),
+                        surfaces.material(entrance),
+                        wall.transform(),
+                        ChildOf(root.entity),
+                    ));
+                    let from_edge = CASING_WIDTH_METERS + FRAME_WIDTH_METERS + HANDLE_SIZE.x / 2.0;
+                    let x = match hinge {
+                        Hinge::Start => hole.right - from_edge,
+                        Hinge::End => hole.left + from_edge,
+                    };
+                    commands.spawn((
+                        Mesh3d(meshes.add(Cuboid::from_size(HANDLE_SIZE))),
+                        MeshMaterial3d(steel.clone()),
+                        wall.transform() * Transform::from_xyz(x, HANDLE_HEIGHT_METERS, 0.0),
+                        ChildOf(root.entity),
+                    ));
+                }
+                Opening::Gap { .. } => {}
+            }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -136,5 +351,22 @@ mod tests {
             let center = open_leaf_center(hole, hinge, opens, 0.2);
             assert!(center.abs_diff_eq(expected, 1e-5), "{center}");
         }
+    }
+
+    #[test]
+    fn frame_border_and_glass_fill_a_sloped_hole() {
+        let hole = Hole {
+            left: 1.0,
+            right: 3.0,
+            bottom: 0.0,
+            left_top: 3.8,
+            right_top: 2.9,
+        };
+        let area = |hole: Hole| Outline::new(hole.corners().to_vec()).area();
+        let border: f32 = hole.border(0.1).iter().map(Outline::area).sum();
+        assert!((border + area(hole.inset(0.1)) - area(hole)).abs() < 1e-4);
+
+        let slope = hole.inset(0.1).rise_per_meter();
+        assert!((slope - hole.rise_per_meter()).abs() < 1e-4);
     }
 }
