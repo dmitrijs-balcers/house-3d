@@ -104,7 +104,7 @@ impl Default for Finishes {
     fn default() -> Self {
         Self {
             roof: Surface::RoofTiles,
-            flat_roof: Surface::Anthracite,
+            flat_roof: Surface::RoofingFelt,
             trim: Surface::Anthracite,
             posts: Surface::Anthracite,
             frames: Surface::Anthracite,

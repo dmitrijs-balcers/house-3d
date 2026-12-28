@@ -26,6 +26,7 @@ pub(crate) enum Surface {
     Paving,
     Plaster,
     RoofTiles,
+    RoofingFelt,
     StandingSeam,
     Timber,
     Wood,
@@ -101,7 +102,7 @@ fn load_repeating(assets: &AssetServer, folder: &str, map: &str, is_srgb: bool) 
 }
 
 impl Surface {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Anthracite,
         Self::BathroomTiles,
         Self::Concrete,
@@ -112,6 +113,7 @@ impl Surface {
         Self::Paving,
         Self::Plaster,
         Self::RoofTiles,
+        Self::RoofingFelt,
         Self::StandingSeam,
         Self::Timber,
         Self::Wood,
@@ -129,6 +131,7 @@ impl Surface {
             Self::Paving => "Paving",
             Self::Plaster => "Plaster",
             Self::RoofTiles => "Roof tiles",
+            Self::RoofingFelt => "Roofing felt",
             Self::StandingSeam => "Standing seam",
             Self::Timber => "Timber",
             Self::Wood => "Wood",
@@ -159,6 +162,8 @@ impl Surface {
                 size_meters: Vec2::new(2.392, 2.608),
                 ..Texture::new("roof_tiles", 2.392, Relief::Packed)
             },
+            // why: the image holds 2 strips, each showing 90 cm of the 1 m wide IKO Powerflex 5000
+            Self::RoofingFelt => Texture::new("roofing_felt", 1.8, Relief::Packed),
             Self::Timber => Texture {
                 tint: Color::srgb(0.78, 0.82, 0.85),
                 ..Texture::new("timber_cladding", 1.8, Relief::Packed)

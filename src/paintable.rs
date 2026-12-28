@@ -40,6 +40,7 @@ impl Finish {
 const OUTER_WALLS: &[Surface] = &[Surface::Timber, Surface::StandingSeam];
 const INNER_WALLS: &[Surface] = &[Surface::Plaster, Surface::BathroomTiles];
 const ROOFS: &[Surface] = &[Surface::RoofTiles, Surface::StandingSeam];
+const FLAT_ROOFS: &[Surface] = &[Surface::RoofingFelt];
 const DARK_PARTS: &[Surface] = &[Surface::Anthracite];
 const INNER_DOORS: &[Surface] = &[Surface::Wood, Surface::Anthracite];
 const NO_ALTERNATIVES: &[Surface] = &[];
@@ -79,9 +80,10 @@ impl Paintable {
             Self::Lining(_) => INNER_WALLS,
             Self::Floor(_) | Self::Slab(_) => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
-            Self::Finish(
-                Finish::FlatRoof | Finish::Trim | Finish::Posts | Finish::Frames | Finish::Entrance,
-            ) => DARK_PARTS,
+            Self::Finish(Finish::FlatRoof) => FLAT_ROOFS,
+            Self::Finish(Finish::Trim | Finish::Posts | Finish::Frames | Finish::Entrance) => {
+                DARK_PARTS
+            }
             Self::Finish(Finish::Doors) => INNER_DOORS,
         };
         // why: a house file may use any surface, and the list must show the one in use

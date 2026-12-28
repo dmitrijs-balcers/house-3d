@@ -73,10 +73,14 @@ fn deselect(mut selection: ResMut<Selection>) {
     selection.set_if_neq(Selection(None));
 }
 
+// why: outlining every seam would cover the texture being chosen
+#[derive(Component)]
+pub(crate) struct WithoutEdges;
+
 fn draw_edges(
     selection: Res<Selection>,
     previous: Query<Entity, With<SelectionEdges>>,
-    parts: Query<(Entity, &Paintable, &Mesh3d, &Visibility)>,
+    parts: Query<(Entity, &Paintable, &Mesh3d, &Visibility), Without<WithoutEdges>>,
     meshes: Res<Assets<Mesh>>,
     mut commands: Commands,
     mut gizmos: ResMut<Assets<GizmoAsset>>,

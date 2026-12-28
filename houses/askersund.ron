@@ -1,7 +1,7 @@
 House(
     name: "Askersund",
     ground: -0.3,
-    finishes: Finishes(roof: RoofTiles, flat_roof: Anthracite, trim: Anthracite, posts: Anthracite, frames: Anthracite, entrance: Anthracite, doors: Wood),
+    finishes: Finishes(roof: RoofTiles, flat_roof: RoofingFelt, trim: Anthracite, posts: Anthracite, frames: Anthracite, entrance: Anthracite, doors: Wood),
     wall_height: 2.7,
     materials: {
         "spruce": Material(name: "Spruce boards UYSK 21x120", fill: Wood(0.13), link: "https://puumarket.ee/en/toode/valisvoodrilaud-uys-21x120x6000mm/"),

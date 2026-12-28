@@ -5,6 +5,7 @@ use crate::{
     outline::Outline,
     paintable::Paintable,
     roof::{Roof, RoofPart},
+    selection::WithoutEdges,
     surface::{Surface, Surfaces},
 };
 use bevy::{mesh::GenerateTangentsError, prelude::*};
@@ -428,6 +429,7 @@ fn spawn_walls(
         let seam = Vec3::new(SEAM_SIZE_METERS, wall.height, 2.0 * SEAM_SIZE_METERS);
         for middle in wall.seams() {
             commands.spawn((
+                WithoutEdges,
                 Paintable::Wall(number),
                 Mesh3d(meshes.add(Cuboid::from_size(seam))),
                 surfaces.material(wall.surface),

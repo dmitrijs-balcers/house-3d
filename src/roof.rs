@@ -3,15 +3,22 @@ use crate::{
     house::{Finishes, House, HouseRoot},
     outline::{Outline, OutlineProblem},
     paintable::{Finish, Paintable},
+    selection::WithoutEdges,
     surface::{Surface, Surfaces},
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    mesh::VertexAttributeValues, prelude::*,
+    camera::visibility::VisibilitySystems,
+    input::common_conditions::input_just_pressed,
+    mesh::{MeshMergeError, VertexAttributeValues},
+    prelude::*,
 };
 use serde::Deserialize;
 
 const TILE_THICKNESS_METERS: f32 = 0.05;
+// why: https://www.toode.lv/en/product/classic-roof-profile/ gives the width and height of the sheet
+const SEAM_SPACING_METERS: f32 = 0.48;
+const SEAM_HEIGHT_METERS: f32 = 0.035;
+const SEAM_WIDTH_METERS: f32 = 0.02;
 const ROOF_KEY: KeyCode = KeyCode::KeyH;
 // why: wall ends and roof edges rarely match exactly in f32
 const TOLERANCE_METERS: f32 = 0.001;
@@ -113,6 +120,23 @@ impl Roof {
                 )]
             }
         }
+    }
+
+    fn seam_mesh(&self, finishes: Finishes) -> Result<Option<Mesh>, MeshMergeError> {
+        let (Self::Gable(gable), Surface::StandingSeam) = (self, finishes.roof) else {
+            return Ok(None);
+        };
+        let mut seams = gable
+            .seams()
+            .into_iter()
+            .map(|seam| Mesh::from(Cuboid::default()).transformed_by(seam));
+        let Some(mut all) = seams.next() else {
+            return Ok(None);
+        };
+        for seam in seams {
+            all.merge(&seam)?;
+        }
+        Ok(Some(all))
     }
 
     fn transform(&self) -> Transform {
@@ -276,27 +300,59 @@ impl Gable {
         ])
     }
 
+    fn length_with_overhangs(&self) -> f32 {
+        self.length() + 2.0 * self.overhang
+    }
+
     fn layers(&self, finishes: Finishes) -> [(Finish, Surface, Mesh); 2] {
-        let length = self.length() + 2.0 * self.overhang;
         let structure = self.vertical_thickness();
         [
-            (Finish::Trim, finishes.trim, 0.0, structure),
+            (Finish::Trim, finishes.trim, self.layer_mesh(0.0, structure)),
             (
                 Finish::Roof,
                 finishes.roof,
-                structure,
-                TILE_THICKNESS_METERS,
+                self.layer_mesh(structure, TILE_THICKNESS_METERS),
             ),
         ]
-        .map(|(finish, surface, above_underside, up)| {
-            let section = self.cross_section(above_underside, up);
-            let mesh = section.upright_solid_mesh(length);
-            let mesh = match self.end {
-                RidgeEnd::Gable => mesh,
-                RidgeEnd::Valley => cut_to_valley(mesh),
-            };
-            (finish, surface, mesh)
-        })
+    }
+
+    fn layer_mesh(&self, above_underside: f32, up: f32) -> Mesh {
+        let section = self.cross_section(above_underside, up);
+        let mesh = section.upright_solid_mesh(self.length_with_overhangs());
+        match self.end {
+            RidgeEnd::Gable => mesh,
+            RidgeEnd::Valley => cut_to_valley(mesh),
+        }
+    }
+
+    // why: each seam is a box of 1 m, scaled and with its lower half sunk into the roof
+    fn seams(&self) -> Vec<Transform> {
+        let half_width = self.width / 2.0 + self.overhang;
+        let half_length = self.length_with_overhangs() / 2.0;
+        let above_underside = self.vertical_thickness() + TILE_THICKNESS_METERS;
+        let pitch = self.pitch.to_radians();
+        (0..u16::MAX)
+            .map(|number| f32::from(number) * SEAM_SPACING_METERS + SEAM_WIDTH_METERS / 2.0)
+            .map(|from_end| from_end - half_length)
+            .take_while(|along| *along < half_length)
+            .flat_map(|along| {
+                let reach = match self.end {
+                    RidgeEnd::Gable => half_width,
+                    RidgeEnd::Valley => half_width.min(half_length - along),
+                };
+                let height = self.height_beside_ridge(reach / 2.0) + above_underside;
+                let size = Vec3::new(
+                    reach / pitch.cos(),
+                    2.0 * SEAM_HEIGHT_METERS,
+                    SEAM_WIDTH_METERS,
+                );
+                [-1.0, 1.0].map(|side| {
+                    Transform::from_xyz(side * reach / 2.0, height, along)
+                        .with_rotation(Quat::from_rotation_z(-side * pitch))
+                        .with_scale(size)
+                })
+            })
+            .collect()
     }
 
     fn transform(&self) -> Transform {
@@ -397,6 +453,17 @@ fn spawn_roofs(
                 ChildOf(root.entity),
             ));
         }
+        if let Some(seams) = roof.seam_mesh(house.finishes)? {
+            commands.spawn((
+                RoofPart,
+                WithoutEdges,
+                Paintable::Finish(Finish::Roof),
+                Mesh3d(meshes.add(seams)),
+                surfaces.material(house.finishes.roof),
+                roof.transform(),
+                ChildOf(root.entity),
+            ));
+        }
     }
     Ok(())
 }
@@ -439,6 +506,29 @@ mod tests {
         ] {
             let area = Gable { end, ..GABLE }.tiled_area();
             assert!((area - seen_from_above * slope).abs() < 1e-3, "{area}");
+        }
+    }
+
+    #[test]
+    fn seams_run_from_the_ridge_to_the_eaves_or_the_valley() {
+        let above_underside = GABLE.vertical_thickness() + TILE_THICKNESS_METERS;
+        for end in [RidgeEnd::Gable, RidgeEnd::Valley] {
+            let seams = Gable { end, ..GABLE }.seams();
+            assert_eq!(seams.len(), 2 * 23);
+            for seam in seams {
+                let along = seam.translation.z;
+                let lowest = match end {
+                    RidgeEnd::Gable => 4.5,
+                    RidgeEnd::Valley => (5.5 - along).min(4.5),
+                };
+                let mut ends = [-0.5, 0.5].map(|x| seam.transform_point(Vec3::X * x));
+                ends.sort_by(|a, b| a.x.abs().total_cmp(&b.x.abs()));
+                for (point, beside) in ends.into_iter().zip([0.0, lowest]) {
+                    let height = GABLE.height_beside_ridge(beside) + above_underside;
+                    assert!((point.x.abs() - beside).abs() < 1e-4, "{point}");
+                    assert!((point.y - height).abs() < 1e-4, "{point}");
+                }
+            }
         }
     }
 

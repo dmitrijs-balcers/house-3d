@@ -163,8 +163,9 @@ fn show_picker(
                     card.spawn(widget::separator());
                     let choices = part.choices(&house).into_iter().map(|surface| {
                         let material = materials.get(&surfaces.material(surface).0);
-                        let look = material
-                            .map_or_else(ImageNode::default, |material| look_of(material, &images));
+                        let look = material.map_or_else(Look::default, |material| {
+                            look_of(surface, material, &images)
+                        });
                         (surface, look)
                     });
                     if *layout == Layout::Icons {
@@ -196,15 +197,48 @@ fn show_picker(
         });
 }
 
-fn look_of(material: &StandardMaterial, images: &Assets<Image>) -> ImageNode {
-    let Some(texture) = &material.base_color_texture else {
-        return ImageNode::solid_color(material.base_color);
-    };
-    let look = ImageNode::new(texture.clone()).with_color(material.base_color);
-    match images.get(texture) {
-        Some(image) => look.with_rect(middle_square(image.size_f32())),
-        None => look,
+#[derive(Default)]
+struct Look {
+    image: ImageNode,
+    stripes: BackgroundGradient,
+}
+
+fn look_of(surface: Surface, material: &StandardMaterial, images: &Assets<Image>) -> Look {
+    if surface == Surface::StandingSeam {
+        return Look {
+            image: ImageNode::solid_color(Color::NONE),
+            stripes: seam_stripes(material.base_color),
+        };
     }
+    let image = match &material.base_color_texture {
+        None => ImageNode::solid_color(material.base_color),
+        Some(texture) => {
+            let image = ImageNode::new(texture.clone()).with_color(material.base_color);
+            match images.get(texture) {
+                Some(size) => image.with_rect(middle_square(size.size_f32())),
+                None => image,
+            }
+        }
+    };
+    Look { image, ..default() }
+}
+
+// why: seams are shapes on the house, so there is no texture to show
+fn seam_stripes(sheet: Color) -> BackgroundGradient {
+    let bands = [
+        (sheet, 0.0, 22.0),
+        (sheet.lighter(0.25), 22.0, 28.0),
+        (sheet.darker(0.15), 28.0, 34.0),
+        (sheet, 34.0, 72.0),
+        (sheet.lighter(0.25), 72.0, 78.0),
+        (sheet.darker(0.15), 78.0, 84.0),
+        (sheet, 84.0, 100.0),
+    ];
+    let stops = bands
+        .into_iter()
+        .flat_map(|(color, from, to)| [from, to].map(|at| ColorStop::percent(color, at)))
+        .collect();
+    BackgroundGradient::from(LinearGradient::to_right(stops))
 }
 
 // why: a whole texture in a small square is too fine to show boards, tiles or grain
@@ -265,7 +299,7 @@ fn layout_tab(layout: Layout, current: Layout) -> impl Bundle {
     )
 }
 
-fn named_choice(surface: Surface, current: Surface, look: ImageNode) -> impl Bundle {
+fn named_choice(surface: Surface, current: Surface, look: Look) -> impl Bundle {
     let colors = if surface == current {
         ButtonColors::CHOSEN_ROW
     } else {
@@ -275,7 +309,10 @@ fn named_choice(surface: Surface, current: Surface, look: ImageNode) -> impl Bun
         Choice(surface),
         widget::choice_row(colors),
         children![
-            widget::swatch(widget::SMALL_SWATCH_PIXELS, look),
+            (
+                widget::swatch(widget::SMALL_SWATCH_PIXELS, look.image),
+                look.stripes
+            ),
             widget::label(surface.name())
         ],
     )
@@ -284,7 +321,7 @@ fn named_choice(surface: Surface, current: Surface, look: ImageNode) -> impl Bun
 fn icon_choice(
     surface: Surface,
     current: Surface,
-    look: ImageNode,
+    look: Look,
     size: &ThumbnailSize,
 ) -> impl Bundle {
     let colors = if surface == current {
@@ -296,7 +333,11 @@ fn icon_choice(
         Choice(surface),
         AccessibleLabel::new(surface.name()),
         widget::choice_icon(colors),
-        children![(Thumbnail, widget::swatch(size.pixels.round(), look))],
+        children![(
+            Thumbnail,
+            widget::swatch(size.pixels.round(), look.image),
+            look.stripes
+        )],
     )
 }
 
