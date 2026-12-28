@@ -1,7 +1,10 @@
 mod camera;
 mod house;
 mod opening;
+mod outline;
+mod room;
 mod scene;
+mod slab;
 mod wall;
 
 use bevy::{prelude::*, winit::WinitSettings};
@@ -23,6 +26,8 @@ fn main() -> AppExit {
             house::plugin,
             wall::plugin,
             opening::plugin,
+            slab::plugin,
+            room::plugin,
         ))
         .run()
 }

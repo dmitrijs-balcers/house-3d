@@ -1,0 +1,353 @@
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::{Extrudable, ExtrusionBuilder, Indices, PerimeterSegment, PrimitiveTopology},
+    prelude::*,
+};
+use serde::Deserialize;
+use std::f32::consts::FRAC_PI_2;
+
+const MIN_AREA_SQUARE_METERS: f32 = 1e-4;
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(transparent)]
+pub(crate) struct Outline(Vec<Vec2>);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum OutlineProblem {
+    TooFewPoints,
+    NotFinite,
+    TouchesItself,
+    NoArea,
+}
+
+impl Outline {
+    pub(crate) fn area(&self) -> f32 {
+        signed_area(&self.0).abs()
+    }
+
+    pub(crate) fn check(&self) -> Result<(), OutlineProblem> {
+        if self.0.len() < 3 {
+            Err(OutlineProblem::TooFewPoints)
+        } else if !self.0.iter().all(|point| point.is_finite()) {
+            Err(OutlineProblem::NotFinite)
+        } else if touches_itself(&self.0) {
+            Err(OutlineProblem::TouchesItself)
+        } else if self.area() < MIN_AREA_SQUARE_METERS {
+            Err(OutlineProblem::NoArea)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) fn surface_mesh(&self) -> Mesh {
+        self.mesh().build().rotated_by(facing_up())
+    }
+
+    pub(crate) fn solid_mesh_below(&self, thickness: f32) -> Mesh {
+        ExtrusionBuilder::new(self, thickness)
+            .build()
+            .rotated_by(facing_up())
+            .translated_by(Vec3::NEG_Y * thickness / 2.0)
+    }
+}
+
+fn facing_up() -> Quat {
+    Quat::from_rotation_x(-FRAC_PI_2)
+}
+
+fn edges(points: &[Vec2]) -> impl Iterator<Item = (Vec2, Vec2)> {
+    let ends = points.iter().cycle().skip(1);
+    points.iter().copied().zip(ends.copied())
+}
+
+fn signed_area(points: &[Vec2]) -> f32 {
+    edges(points).map(|(a, b)| a.perp_dot(b)).sum::<f32>() / 2.0
+}
+
+// why: Bevy's is_polygon_simple misses some crossings
+fn touches_itself(points: &[Vec2]) -> bool {
+    let last = points.len().saturating_sub(1);
+    edges(points).enumerate().any(|(index, edge)| {
+        edges(points)
+            .enumerate()
+            .skip(index + 2)
+            .any(|(other_index, other)| (index, other_index) != (0, last) && touch(edge, other))
+    })
+}
+
+fn touch((a, b): (Vec2, Vec2), (c, d): (Vec2, Vec2)) -> bool {
+    a.min(b).cmple(c.max(d)).all()
+        && c.min(d).cmple(a.max(b)).all()
+        && turn(a, b, c) * turn(a, b, d) <= 0.0
+        && turn(c, d, a) * turn(c, d, b) <= 0.0
+}
+
+// why: f32 products lose the sign of nearly straight turns
+fn turn(a: Vec2, b: Vec2, c: Vec2) -> f64 {
+    let [a, b, c] = [a, b, c].map(Vec2::as_dvec2);
+    (b - a).perp_dot(c - b)
+}
+
+type Corner = (u32, Vec2);
+
+fn triangulate(counter_clockwise: &[Vec2]) -> Vec<[u32; 3]> {
+    let mut remaining: Vec<Corner> = (0..).zip(counter_clockwise.iter().copied()).collect();
+    let mut triangles = Vec::new();
+    while let Some(ear) = find_ear(&remaining) {
+        let [_, tip, _] = ear;
+        remaining.retain(|&(index, _)| index != tip);
+        triangles.push(ear);
+    }
+    triangles
+}
+
+fn find_ear(corners: &[Corner]) -> Option<[u32; 3]> {
+    let tips = corners.iter().cycle().skip(1);
+    let nexts = corners.iter().cycle().skip(2);
+    corners
+        .iter()
+        .zip(tips)
+        .zip(nexts)
+        .find_map(|((&(i, a), &(j, b)), &(k, c))| {
+            let blocked = || {
+                corners.iter().any(|&(index, point)| {
+                    ![i, j, k].contains(&index) && triangle_contains([a, b, c], point)
+                })
+            };
+            (turn(a, b, c) > 0.0 && !blocked()).then_some([i, j, k])
+        })
+}
+
+fn triangle_contains([a, b, c]: [Vec2; 3], point: Vec2) -> bool {
+    [(a, b), (b, c), (c, a)]
+        .into_iter()
+        .all(|(from, to)| turn(from, to, point) >= 0.0)
+}
+
+pub(crate) struct OutlineMeshBuilder {
+    counter_clockwise: Vec<Vec2>,
+}
+
+impl Primitive2d for Outline {}
+
+impl Meshable for Outline {
+    type Output = OutlineMeshBuilder;
+
+    fn mesh(&self) -> OutlineMeshBuilder {
+        // why: turning the flat mesh to face up sends its y to world -z, while plan y is world z
+        let mut points: Vec<Vec2> = self.0.iter().map(|p| Vec2::new(p.x, -p.y)).collect();
+        if signed_area(&points) < 0.0 {
+            points.reverse();
+        }
+        OutlineMeshBuilder {
+            counter_clockwise: points,
+        }
+    }
+}
+
+impl MeshBuilder for OutlineMeshBuilder {
+    fn build(&self) -> Mesh {
+        let points = &self.counter_clockwise;
+        let positions: Vec<Vec3> = points.iter().map(|point| point.extend(0.0)).collect();
+        let normals = vec![Vec3::Z; points.len()];
+        let indices = triangulate(points).into_iter().flatten().collect();
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_indices(Indices::U32(indices))
+    }
+}
+
+impl Extrudable for OutlineMeshBuilder {
+    fn perimeter(&self) -> Vec<PerimeterSegment> {
+        let around = (0..).zip(&self.counter_clockwise).map(|(index, _)| index);
+        vec![PerimeterSegment::Flat {
+            indices: around.chain([0]).collect(),
+        }]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
+    const TOLERANCE: f32 = 1e-4;
+    const THICKNESS: f32 = 0.3;
+    // why: a sample on a line between two corners would count as covered twice
+    const FIRST_SAMPLE: Vec2 = Vec2::new(0.037, 0.053);
+
+    const RECTANGLE: &[(f32, f32)] = &[(1.0, 2.0), (5.0, 2.0), (5.0, 5.0), (1.0, 5.0)];
+    const L_SHAPE: &[(f32, f32)] = &[
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 3.0),
+        (0.0, 3.0),
+    ];
+    const U_SHAPE_WITH_POINT_ON_STRAIGHT_EDGE: &[(f32, f32)] = &[
+        (0.0, 0.0),
+        (1.5, 0.0),
+        (3.0, 0.0),
+        (3.0, 2.0),
+        (2.0, 2.0),
+        (2.0, 1.0),
+        (1.0, 1.0),
+        (1.0, 2.0),
+        (0.0, 2.0),
+    ];
+    const ARROW: &[(f32, f32)] = &[(0.0, 0.0), (4.0, 2.0), (0.0, 4.0), (1.0, 2.0)];
+
+    fn outline(points: &[(f32, f32)]) -> Outline {
+        Outline(points.iter().copied().map(Vec2::from).collect())
+    }
+
+    fn valid_outlines_in_both_directions() -> Vec<Outline> {
+        [
+            RECTANGLE,
+            L_SHAPE,
+            U_SHAPE_WITH_POINT_ON_STRAIGHT_EDGE,
+            ARROW,
+        ]
+        .into_iter()
+        .flat_map(|points| {
+            let forward = outline(points);
+            let backward = Outline(forward.0.iter().rev().copied().collect());
+            [forward, backward]
+        })
+        .collect()
+    }
+
+    fn is_inside(outline: &Outline, point: Vec2) -> bool {
+        let crossings = edges(&outline.0).filter(|(a, b)| {
+            (a.y > point.y) != (b.y > point.y)
+                && point.x < a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x)
+        });
+        crossings.count() % 2 == 1
+    }
+
+    fn triangles_with_normals(mesh: &Mesh) -> Vec<([Vec3; 3], [Vec3; 3])> {
+        let read = |attribute| {
+            let Some(VertexAttributeValues::Float32x3(values)) = mesh.attribute(attribute) else {
+                panic!("missing attribute");
+            };
+            values.iter().copied().map(Vec3::from).collect::<Vec<_>>()
+        };
+        let positions = read(Mesh::ATTRIBUTE_POSITION);
+        let normals = read(Mesh::ATTRIBUTE_NORMAL);
+        let indices: Vec<usize> = mesh.indices().unwrap().iter().collect();
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|corners| (corners.map(|i| positions[i]), corners.map(|i| normals[i])))
+            .collect()
+    }
+
+    fn winding_normal([a, b, c]: [Vec3; 3]) -> Vec3 {
+        (b - a).cross(c - a).normalize()
+    }
+
+    #[test]
+    fn area_does_not_depend_on_point_direction() {
+        for (points, expected) in [(RECTANGLE, 12.0), (L_SHAPE, 6.0)] {
+            let mut outline = outline(points);
+            assert!((outline.area() - expected).abs() < TOLERANCE);
+            outline.0.reverse();
+            assert!((outline.area() - expected).abs() < TOLERANCE);
+        }
+    }
+
+    #[test]
+    fn surface_covers_exactly_the_outline_and_faces_up() {
+        for outline in valid_outlines_in_both_directions() {
+            assert_eq!(outline.check(), Ok(()), "{outline:?}");
+            let triangles = triangles_with_normals(&outline.surface_mesh());
+
+            let mut covered = 0.0;
+            for (corners, normals) in &triangles {
+                assert!(winding_normal(*corners).abs_diff_eq(Vec3::Y, TOLERANCE));
+                for normal in normals {
+                    assert!(normal.abs_diff_eq(Vec3::Y, TOLERANCE));
+                }
+                let [a, b, c] = *corners;
+                covered += (b - a).cross(c - a).length() / 2.0;
+            }
+            assert!((covered - outline.area()).abs() < TOLERANCE);
+
+            for (column, row) in (0_u8..30).flat_map(|x| (0_u8..30).map(move |y| (x, y))) {
+                let point = FIRST_SAMPLE + Vec2::new(f32::from(column), f32::from(row)) * 0.2;
+                let covering = triangles.iter().filter(|(corners, _)| {
+                    let [a, b, c] = corners.map(Vec3::xz);
+                    triangle_contains([c, b, a], point)
+                });
+                assert_eq!(
+                    covering.count(),
+                    usize::from(is_inside(&outline, point)),
+                    "{outline:?} at {point}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn solid_is_closed_and_faces_outwards() {
+        const STEP: f32 = 0.01;
+        for outline in valid_outlines_in_both_directions() {
+            let mut volume = 0.0;
+            for (corners, normals) in triangles_with_normals(&outline.solid_mesh_below(THICKNESS)) {
+                let facing = winding_normal(corners);
+                for normal in normals {
+                    assert!(normal.abs_diff_eq(facing, TOLERANCE), "{outline:?}");
+                }
+                for corner in corners {
+                    assert!((-THICKNESS - TOLERANCE..=TOLERANCE).contains(&corner.y));
+                }
+
+                let [a, b, c] = corners;
+                let middle = (a + b + c) / 3.0;
+                let is_solid = |point: Vec3| {
+                    (-THICKNESS..0.0).contains(&point.y) && is_inside(&outline, point.xz())
+                };
+                assert!(is_solid(middle - facing * STEP), "{outline:?}");
+                assert!(!is_solid(middle + facing * STEP), "{outline:?}");
+                volume += a.dot(b.cross(c)) / 6.0;
+            }
+            assert!((volume - outline.area() * THICKNESS).abs() < TOLERANCE);
+        }
+    }
+
+    #[test]
+    fn invalid_outlines_are_rejected() {
+        let bow_tie = [(0.0, 0.0), (2.0, 2.0), (2.0, 0.0), (0.0, 2.0)];
+        let uneven_bow_tie = [(0.0, 0.0), (4.0, 4.0), (4.0, 0.0), (0.0, 2.0)];
+        let corner_on_opposite_edge = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (1.0, 0.0), (0.0, 2.0)];
+        let repeated_first_point = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 0.0)];
+        for (points, problem) in [
+            (&[][..], OutlineProblem::TooFewPoints),
+            (&[(0.0, 0.0), (1.0, 0.0)], OutlineProblem::TooFewPoints),
+            (
+                &[(0.0, 0.0), (1.0, 0.0), (f32::NAN, 1.0)],
+                OutlineProblem::NotFinite,
+            ),
+            (
+                &[(0.0, 0.0), (f32::INFINITY, 0.0), (1.0, 1.0)],
+                OutlineProblem::NotFinite,
+            ),
+            (
+                &[(0.1, 0.1), (0.2, 0.2), (0.3, 0.3)],
+                OutlineProblem::NoArea,
+            ),
+            (&bow_tie, OutlineProblem::TouchesItself),
+            (&uneven_bow_tie, OutlineProblem::TouchesItself),
+            (&corner_on_opposite_edge, OutlineProblem::TouchesItself),
+            (&repeated_first_point, OutlineProblem::TouchesItself),
+        ] {
+            assert_eq!(outline(points).check(), Err(problem), "{points:?}");
+        }
+    }
+}

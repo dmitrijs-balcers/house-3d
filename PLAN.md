@@ -20,12 +20,15 @@ Each house is one [RON](https://github.com/ron-rs/ron) text file in `houses/`, o
 ```ron
 House(
     name: "Askersund",
+    wall_height: 2.7,
+    wall_types: {
+        "outer": WallType(thickness: 0.345),
+    },
     walls: [
         Wall(
             start: (2.865, 16.7415),
             end: (10.375, 16.7415),
-            thickness: 0.345,
-            height: 2.7,
+            type: "outer",
             openings: [
                 Window(at: 1.4, width: 1.1, sill: 0.9, height: 1.2),
             ],
@@ -35,9 +38,12 @@ House(
 ```
 
 - `start` and `end` lie on the middle line of the wall.
+- A wall's own `thickness` and `height` win over those of its `type`, which win over the house's `wall_height`. Each of them is optional, but every wall must end up with both values.
 - An opening's `at` is the distance from the start of its wall to its nearest edge.
 - A door also has a `hinge` (`Start` or `End` of its opening) and `opens` to the `Left` or `Right`, as seen on the plan when looking from the start of the wall to its end. Doors are shown open, as in the drawing.
 - Openings live inside their wall, so they move and disappear with it.
+- An outline lists its corners in order, in either direction, without repeating the first one. Its edges must not touch each other.
+- A slab's `top` is its height above the house floor, 0 if left out. The ground is at -0.3.
 - Files hold only the description, never meshes.
 - A variation is a copy of the file. Copies are independent: a fix in one does not reach the others.
 - Git keeps the history.
@@ -49,7 +55,7 @@ House(
 |---|---|---|
 | Wall | start, end, thickness, height | 1 |
 | Opening | kind, distance along its wall, width, height; sill height for windows; hinge and side for doors | 2 |
-| Slab | outline, thickness, material | 3 |
+| Slab | outline, top height, thickness, material | 3 |
 | Room | name, outline | 3 |
 | Roof | outline, ridge, pitch, overhang | 5 |
 | Post | position, size, height | 5 |
@@ -60,6 +66,7 @@ House(
 - [x] Add `house.rs`: the `House` value, loaded from the file given on the command line. Without one, open Askersund.
 - [x] Add the `serde` and `ron` dependencies.
 - [x] Add a key (R) that reloads the file. If the file is broken, log the reason and line, and keep showing the last good house.
+- [x] Reload the file by itself when it is saved.
 - [x] Add `wall.rs`: the wall data and the meshes built from it. Rebuild all walls when the house changes.
 - [x] Walls can point in any direction, even though Askersund only has right angles.
 - [x] A wall fills exactly the space from start to end. At a corner one wall runs through and the other stops at its face, so no corner calculation is needed yet.
@@ -84,21 +91,21 @@ House(
 
 RON has no constants, so the same numbers are repeated on every wall.
 
-- [ ] Add house-wide defaults, such as `wall_height`, that a wall can override.
-- [ ] Add named wall types, such as `"outer"` and `"inner"`, that hold thickness and height.
-- [ ] Use them in `askersund.ron`.
+- [x] Add house-wide defaults, such as `wall_height`, that a wall can override.
+- [x] Add named wall types, such as `"outer"` and `"inner"`, that hold thickness and height.
+- [x] Use them in `askersund.ron`.
 
 **Tests:** a wall's own value wins over the default; an unknown wall type is an error; files without shared values still load.
 **Done when:** changing the wall height of Askersund is an edit in one place, and the house looks the same as before.
 
 ## Phase 3: Slabs and rooms
 
-- [ ] Add slabs from any simple outline, including L-shapes: house floor, terrace, carport base and entrance step.
-- [ ] Add rooms with a name, an outline and a calculated area.
-- [ ] Draw outlines by hand. Finding rooms from walls automatically can wait until editing needs it.
+- [x] Add slabs from any simple outline, including L-shapes: house floor, terrace, carport base and entrance step.
+- [x] Add rooms with a name, an outline and a calculated area.
+- [x] Draw outlines by hand. Finding rooms from walls automatically can wait until editing needs it.
 
-**Tests:** area of a rectangle and an L-shape, with points in either direction. Askersund rooms match the printed areas below within 0.1 m².
-**Done when:** every room has a floor and all room areas match.
+**Tests:** area of a rectangle and an L-shape, with points in either direction. Askersund rooms match the printed areas below within 0.1 m², except the entrance hall.
+**Done when:** every room has a floor and all room areas match, except the entrance hall.
 
 ## Phase 4: Plan view
 
@@ -133,6 +140,7 @@ Before the roof, describe one more catalogue house with a different shape, as a 
 ## Phase 7: Visual editing
 
 - [ ] Save the house back to its file, or to a new file as a variation. Hand-written comments and formatting in the file are lost.
+- [ ] Keep wall types and the house wall height when saving. Loading currently replaces them with plain numbers on each wall.
 - [ ] Select a block and change its values.
 - [ ] Draw and drag walls, snapping to the grid and to other walls.
 - [ ] Add undo by keeping earlier copies of the `House` value.
@@ -202,6 +210,10 @@ Meters from the outer top-left corner of the house. Values combine the printed d
 
 The catalogue gives 129.10 m² for the total. The difference is rounding.
 
+The entrance hall is 10.25 m² in the house file. The corridor and hall are printed as 21.1 m² together, but the walls leave only 20.7 m². The catalogue probably counted a strip of the corridor twice. The file splits them where the opening to the hall starts.
+
+The printed carport area includes the entrance step.
+
 ### Not in the drawing
 
 These are starting guesses. Adjust them against the catalogue pictures.
@@ -215,3 +227,7 @@ These are starting guesses. Adjust them against the catalogue pictures.
 | Gap height | 2.1 m |
 | Glass beside doors and the terrace sliding door | floor to 2.1 m |
 | Roof pitch | 25° |
+| Ground, below the house floor | 0.3 m |
+| Terrace top | level with the house floor |
+| Entrance step top | 0.15 m below the house floor |
+| Carport top | 0.25 m below the house floor |

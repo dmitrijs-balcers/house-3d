@@ -4,20 +4,69 @@ use crate::{
 };
 use bevy::prelude::*;
 use serde::Deserialize;
+use std::collections::HashMap;
 
 const WALL_COLOR: Color = Color::srgb(0.9, 0.87, 0.8);
 // why: touching openings and wall ends rarely match exactly in f32
 const FIT_TOLERANCE_METERS: f32 = 0.001;
 
-#[derive(Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct Wall {
     start: Vec2,
     end: Vec2,
     thickness: f32,
     height: f32,
+    openings: Vec<Opening>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Wall", deny_unknown_fields)]
+pub(crate) struct WallEntry {
+    start: Vec2,
+    end: Vec2,
+    #[serde(rename = "type")]
+    type_name: Option<String>,
+    thickness: Option<f32>,
+    height: Option<f32>,
     #[serde(default)]
     openings: Vec<Opening>,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WallType {
+    thickness: Option<f32>,
+    height: Option<f32>,
+}
+
+impl WallEntry {
+    pub(crate) fn resolve(
+        self,
+        types: &HashMap<String, WallType>,
+        house_height: Option<f32>,
+    ) -> Result<Wall, String> {
+        let place = format!("the wall from {} to {}", self.start, self.end);
+        let wall_type = match self.type_name {
+            None => WallType::default(),
+            Some(name) => *types
+                .get(&name)
+                .ok_or_else(|| format!("{place} has unknown type \"{name}\""))?,
+        };
+        Ok(Wall {
+            start: self.start,
+            end: self.end,
+            thickness: self
+                .thickness
+                .or(wall_type.thickness)
+                .ok_or_else(|| format!("{place} has no thickness"))?,
+            height: self
+                .height
+                .or(wall_type.height)
+                .or(house_height)
+                .ok_or_else(|| format!("{place} has no height"))?,
+            openings: self.openings,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -202,6 +251,49 @@ mod tests {
     fn assert_rejected(openings: Vec<Opening>, opening: Opening, misfit: Misfit) {
         let checked = five_meter_wall(openings).check_openings();
         assert_eq!(checked.rejected, [(opening, misfit)]);
+    }
+
+    fn resolve(fields: &str) -> Result<Wall, String> {
+        let types = HashMap::from([
+            (
+                "low".to_owned(),
+                WallType {
+                    thickness: Some(0.3),
+                    height: Some(1.0),
+                },
+            ),
+            (
+                "thin".to_owned(),
+                WallType {
+                    thickness: Some(0.1),
+                    height: None,
+                },
+            ),
+        ]);
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str::<WallEntry>(&format!("Wall(start: (0, 0), end: (5, 0), {fields})"))
+            .unwrap()
+            .resolve(&types, Some(2.7))
+    }
+
+    #[test]
+    fn wall_values_win_over_its_type_and_its_type_over_the_house() {
+        for (fields, thickness, height) in [
+            ("thickness: 0.2", 0.2, 2.7),
+            ("type: \"thin\"", 0.1, 2.7),
+            ("type: \"low\"", 0.3, 1.0),
+            ("type: \"low\", thickness: 0.2, height: 2.0", 0.2, 2.0),
+        ] {
+            let wall = resolve(fields).unwrap();
+            assert_eq!((wall.thickness, wall.height), (thickness, height));
+        }
+    }
+
+    #[test]
+    fn unknown_type_and_missing_thickness_are_errors() {
+        assert!(resolve("type: \"tihn\"").unwrap_err().contains("\"tihn\""));
+        assert!(resolve("height: 2.0").unwrap_err().contains("thickness"));
     }
 
     #[test]

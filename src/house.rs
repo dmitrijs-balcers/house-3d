@@ -1,19 +1,71 @@
-use crate::wall::Wall;
-use bevy::{input::common_conditions::input_just_pressed, prelude::*, window::PrimaryWindow};
+use crate::{
+    room::Room,
+    slab::Slab,
+    wall::{Wall, WallEntry, WallType},
+};
+use bevy::{
+    input::common_conditions::input_just_pressed,
+    prelude::*,
+    window::PrimaryWindow,
+    winit::{EventLoopProxyWrapper, WinitUserEvent},
+};
+use ron::{error::SpannedResult, extensions::Extensions};
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     env, fs, io,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime},
 };
 
 const DEFAULT_HOUSE: &str = "houses/askersund.ron";
 const RELOAD_KEY: KeyCode = KeyCode::KeyR;
+const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 
 #[derive(Resource, Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "HouseEntry")]
 pub(crate) struct House {
     name: String,
     pub(crate) walls: Vec<Wall>,
+    pub(crate) slabs: Vec<Slab>,
+    pub(crate) rooms: Vec<Room>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "House", deny_unknown_fields)]
+struct HouseEntry {
+    name: String,
+    wall_height: Option<f32>,
+    #[serde(default)]
+    wall_types: HashMap<String, WallType>,
+    walls: Vec<WallEntry>,
+    #[serde(default)]
+    slabs: Vec<Slab>,
+    #[serde(default)]
+    rooms: Vec<Room>,
+}
+
+impl TryFrom<HouseEntry> for House {
+    type Error = String;
+
+    fn try_from(entry: HouseEntry) -> Result<Self, String> {
+        let walls = entry
+            .walls
+            .into_iter()
+            .map(|wall| wall.resolve(&entry.wall_types, entry.wall_height))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            name: entry.name,
+            walls,
+            slabs: entry.slabs,
+            rooms: entry.rooms,
+        })
+    }
 }
 
 impl House {
@@ -32,20 +84,62 @@ pub(crate) struct HouseRoot;
 #[derive(Resource)]
 struct HouseFile(PathBuf);
 
+#[derive(Resource, Default)]
+struct UnreadChange(Arc<AtomicBool>);
+
 pub fn plugin(app: &mut App) {
     let path = env::args_os()
         .nth(1)
         .map_or_else(|| DEFAULT_HOUSE.into(), PathBuf::from);
     app.insert_resource(HouseFile(path))
-        .add_systems(Startup, load)
+        .init_resource::<UnreadChange>()
+        .add_systems(Startup, (watch_file, load).chain())
         .add_systems(
             Update,
             (
-                load.run_if(input_just_pressed(RELOAD_KEY)),
+                load.run_if(input_just_pressed(RELOAD_KEY).or_else(file_changed)),
                 show.run_if(resource_exists_and_changed::<House>),
             )
                 .chain(),
         );
+}
+
+fn watch_file(
+    file: Res<HouseFile>,
+    change: Res<UnreadChange>,
+    event_loop: Res<EventLoopProxyWrapper>,
+) -> Result {
+    let path = file.0.clone();
+    let change = change.0.clone();
+    let event_loop = event_loop.clone();
+    let mut seen = modified_at(&path);
+    thread::Builder::new()
+        .name("house file watcher".into())
+        .spawn(move || {
+            loop {
+                thread::sleep(FILE_CHECK_INTERVAL);
+                let current = modified_at(&path);
+                // why: some editors remove the file for a moment while saving
+                if current.is_none() || current == seen {
+                    continue;
+                }
+                seen = current;
+                change.store(true, Ordering::Release);
+                // why: the app sleeps until input arrives, so it would not notice the change
+                if event_loop.send_event(WinitUserEvent::WakeUp).is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(())
+}
+
+fn modified_at(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).ok()?.modified().ok()
+}
+
+fn file_changed(change: Res<UnreadChange>) -> bool {
+    change.0.swap(false, Ordering::AcqRel)
 }
 
 fn load(mut commands: Commands, file: Res<HouseFile>) {
@@ -56,7 +150,14 @@ fn load(mut commands: Commands, file: Res<HouseFile>) {
 }
 
 fn read(path: &Path) -> io::Result<House> {
-    ron::from_str(&fs::read_to_string(path)?).map_err(io::Error::other)
+    parse(&fs::read_to_string(path)?).map_err(io::Error::other)
+}
+
+fn parse(text: &str) -> SpannedResult<House> {
+    ron::Options::default()
+        // why: optional values can then be written plainly, without Some(...)
+        .with_default_extension(Extensions::IMPLICIT_SOME)
+        .from_str(text)
 }
 
 fn show(
@@ -96,22 +197,63 @@ mod tests {
                 let rejected = wall.check_openings().rejected;
                 assert!(rejected.is_empty(), "{}: {rejected:?}", path.display());
             }
+            let slabs = house.slabs.iter().map(|slab| &slab.outline);
+            let rooms = house.rooms.iter().map(|room| &room.outline);
+            for outline in slabs.chain(rooms) {
+                assert_eq!(outline.check(), Ok(()), "{}: {outline:?}", path.display());
+            }
             files += 1;
         }
         assert!(files > 0);
     }
 
     #[test]
+    fn askersund_rooms_match_the_printed_areas() {
+        let printed_areas = [
+            ("Bedroom 1", 10.9),
+            ("Bedroom 2", 10.0),
+            ("Bedroom 3", 10.0),
+            ("Bedroom 4", 10.0),
+            ("Bedroom 5", 10.0),
+            ("Corridor", 10.4),
+            ("Closet", 6.5),
+            ("Bathroom 1", 4.8),
+            ("Bathroom 2", 4.3),
+            // why: 10.7 is printed, but the walls leave less floor than the hall and corridor claim together
+            ("Entrance hall", 10.25),
+            ("Technical room", 5.6),
+            ("Living room and kitchen", 36.0),
+        ];
+        let house = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(DEFAULT_HOUSE)).unwrap();
+        assert_eq!(house.rooms.len(), printed_areas.len());
+        for (room, (name, printed)) in house.rooms.iter().zip(printed_areas) {
+            assert_eq!(room.name, name);
+            let area = room.outline.area();
+            assert!((area - printed).abs() < 0.1, "{name}: {area}");
+        }
+    }
+
+    #[test]
     fn misspelled_field_is_reported_with_its_line() {
-        let error =
-            ron::from_str::<House>("House(\n  name: \"Test\",\n  wals: [],\n)").unwrap_err();
+        let error = parse("House(\n  name: \"Test\",\n  wals: [],\n)").unwrap_err();
         assert_eq!(error.span.start.line, 3);
         assert!(error.to_string().contains("wals"));
     }
 
     #[test]
+    fn unknown_wall_type_stops_the_house_from_loading() {
+        let error = parse(
+            "House(name: \"Test\", wall_height: 3, walls: [
+                Wall(start: (0, 0), end: (1, 0), type: \"outer\"),
+            ])",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("outer"), "{error}");
+    }
+
+    #[test]
     fn center_is_the_middle_of_the_outer_wall_faces() {
-        let house: House = ron::from_str(
+        let house = parse(
             "House(name: \"L\", walls: [
                 Wall(start: (0, 1), end: (10, 1), thickness: 2, height: 3),
                 Wall(start: (9, 2), end: (9, 6), thickness: 2, height: 3),
@@ -123,7 +265,7 @@ mod tests {
 
     #[test]
     fn house_without_walls_stays_at_the_origin() {
-        let house: House = ron::from_str("House(name: \"Empty\", walls: [])").unwrap();
+        let house = parse("House(name: \"Empty\", walls: [])").unwrap();
         assert_eq!(house.center(), Vec2::ZERO);
     }
 }

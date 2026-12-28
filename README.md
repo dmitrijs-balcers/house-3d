@@ -21,14 +21,19 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Scroll | Zoom |
 | R | Reload the house file |
 
+The house also reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
+
 ## Code
 
 - `src/main.rs`: window and app setup
 - `src/camera.rs`: orbit camera
 - `src/scene.rs`: floor grid and light
-- `src/house.rs`: house files, loading and reload
+- `src/house.rs`: house files, shared values, loading and reload
 - `src/wall.rs`: wall block, split around its openings
 - `src/opening.rs`: windows, doors and gaps
+- `src/outline.rs`: simple polygons, their area and meshes
+- `src/slab.rs`: floor slabs, terraces and steps
+- `src/room.rs`: rooms, their floors and areas
 - `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.

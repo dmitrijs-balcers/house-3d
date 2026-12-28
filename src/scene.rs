@@ -2,6 +2,7 @@ use bevy::{light::PointLightShadowMap, prelude::*};
 
 const GRID_CELLS: u32 = 20;
 const GRID_CELL_METERS: f32 = 1.0;
+const GROUND_HEIGHT_METERS: f32 = -0.3;
 // why: Bevy's default of 80 leaves walls facing away from the light almost black
 const AMBIENT_BRIGHTNESS: f32 = 400.0;
 
@@ -26,14 +27,17 @@ fn spawn(mut commands: Commands, mut gizmos: ResMut<Assets<GizmoAsset>>) {
         Color::srgb(0.7, 0.72, 0.75),
     )
     .outer_edges();
-    commands.spawn(Gizmo {
-        handle: gizmos.add(grid),
-        line_config: GizmoLineConfig {
-            width: 1.0,
+    commands.spawn((
+        Gizmo {
+            handle: gizmos.add(grid),
+            line_config: GizmoLineConfig {
+                width: 1.0,
+                ..default()
+            },
             ..default()
         },
-        ..default()
-    });
+        Transform::from_xyz(0.0, GROUND_HEIGHT_METERS, 0.0),
+    ));
 
     commands.spawn((
         DirectionalLight::default(),
