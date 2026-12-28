@@ -62,7 +62,9 @@ To see code changes without restarting the app, install the Dioxus CLI once. Its
 
 Then start the app with it:
 
-    dx serve --hot-patch --features hotpatching
+    touch src/main.rs && dx serve --hot-patch --features hotpatching
+
+Without the `touch`, `dx` 0.7.10 fails with "Missing linker args" when nothing has changed since its last build.
 
 The first start compiles Bevy again and takes about five minutes. Once the window is open, saved changes inside systems and observers appear in it within a few seconds. The house and the card are rebuilt after each change, so edits to their layout, sizes and text show too. Restart after changing a struct's fields, startup code, or which systems and plugins are registered.
 
