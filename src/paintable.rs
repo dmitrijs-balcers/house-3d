@@ -14,7 +14,9 @@ pub(crate) enum Paintable {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Finish {
     Roof,
+    FlatRoof,
     Trim,
+    Posts,
     Frames,
     Entrance,
     Doors,
@@ -24,7 +26,9 @@ impl Finish {
     fn field(self) -> &'static str {
         match self {
             Self::Roof => "roof",
+            Self::FlatRoof => "flat_roof",
             Self::Trim => "trim",
+            Self::Posts => "posts",
             Self::Frames => "frames",
             Self::Entrance => "entrance",
             Self::Doors => "doors",
@@ -70,7 +74,9 @@ impl Paintable {
             Self::Floor(number) => house.rooms.get(number).map(|room| room.floor),
             Self::Slab(number) => house.slabs.get(number).map(|slab| slab.surface),
             Self::Finish(Finish::Roof) => Some(finishes.roof),
+            Self::Finish(Finish::FlatRoof) => Some(finishes.flat_roof),
             Self::Finish(Finish::Trim) => Some(finishes.trim),
+            Self::Finish(Finish::Posts) => Some(finishes.posts),
             Self::Finish(Finish::Frames) => Some(finishes.frames),
             Self::Finish(Finish::Entrance) => Some(finishes.entrance),
             Self::Finish(Finish::Doors) => Some(finishes.doors),
@@ -87,7 +93,7 @@ impl Paintable {
             Self::Floor(_) => FLOORS,
             Self::Slab(_) => SLABS,
             Self::Finish(Finish::Roof) => ROOFS,
-            Self::Finish(Finish::Trim) => TRIM,
+            Self::Finish(Finish::FlatRoof | Finish::Trim | Finish::Posts) => TRIM,
             Self::Finish(Finish::Frames | Finish::Entrance | Finish::Doors) => JOINERY,
         };
         // why: a house file may use any surface, and the list must show the one in use
@@ -107,7 +113,9 @@ impl Paintable {
             Self::Floor(number) => (house.rooms.get(number)?.name.as_str(), "Floor"),
             Self::Slab(_) => ("Slab", "This slab"),
             Self::Finish(Finish::Roof) => ("Roof", "All gable roofs"),
-            Self::Finish(Finish::Trim) => ("Trim", "Roof edges and posts"),
+            Self::Finish(Finish::FlatRoof) => ("Flat roof", "All flat roofs"),
+            Self::Finish(Finish::Trim) => ("Trim", "All gable roof edges"),
+            Self::Finish(Finish::Posts) => ("Posts", "All posts"),
             Self::Finish(Finish::Frames) => ("Window frames", "All windows"),
             Self::Finish(Finish::Entrance) => ("Front door", "All front doors"),
             Self::Finish(Finish::Doors) => ("Doors", "All inside doors"),

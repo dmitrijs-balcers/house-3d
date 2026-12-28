@@ -273,7 +273,7 @@ impl<'a> Section<'a> {
             Paintable::Finish(Finish::Roof) => {
                 ("Layers", &house.gable_layers, Faces::OutdoorsAndRoom)
             }
-            Paintable::Finish(Finish::Trim) => {
+            Paintable::Finish(Finish::FlatRoof) => {
                 ("Flat roof layers", &house.flat_layers, Faces::Outdoors)
             }
             _ => return None,

@@ -107,8 +107,8 @@ impl Roof {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
             Self::Flat(flat) => {
                 vec![(
-                    Finish::Trim,
-                    finishes.trim,
+                    Finish::FlatRoof,
+                    finishes.flat_roof,
                     flat.outline.solid_mesh_below(flat.thickness),
                 )]
             }
