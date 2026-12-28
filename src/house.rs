@@ -92,7 +92,9 @@ fn usual_ground() -> f32 {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Finishes {
     pub(crate) roof: Surface,
+    pub(crate) flat_roof: Surface,
     pub(crate) trim: Surface,
+    pub(crate) posts: Surface,
     pub(crate) frames: Surface,
     pub(crate) entrance: Surface,
     pub(crate) doors: Surface,
@@ -102,7 +104,9 @@ impl Default for Finishes {
     fn default() -> Self {
         Self {
             roof: Surface::RoofTiles,
+            flat_roof: Surface::Anthracite,
             trim: Surface::Anthracite,
+            posts: Surface::Anthracite,
             frames: Surface::Anthracite,
             entrance: Surface::Anthracite,
             doors: Surface::Wood,

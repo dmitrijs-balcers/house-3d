@@ -39,13 +39,13 @@ fn spawn_posts(
     mut meshes: ResMut<Assets<Mesh>>,
     surfaces: Res<Surfaces>,
 ) -> Result {
-    let trim = house.finishes.trim;
+    let surface = house.finishes.posts;
     for post in &house.posts {
         let size = Vec3::new(post.size, post.top - post.bottom, post.size);
         commands.spawn((
-            Paintable::Finish(Finish::Trim),
-            Mesh3d(meshes.add(trim.wrap(Cuboid::from_size(size).into())?)),
-            surfaces.material(trim),
+            Paintable::Finish(Finish::Posts),
+            Mesh3d(meshes.add(surface.wrap(Cuboid::from_size(size).into())?)),
+            surfaces.material(surface),
             Transform::from_xyz(post.at.x, post.bottom.midpoint(post.top), post.at.y),
             ChildOf(root.entity),
         ));

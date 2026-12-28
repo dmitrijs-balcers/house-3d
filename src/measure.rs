@@ -42,10 +42,11 @@ impl Measure {
                 "Sloped surface".into(),
                 house.roofs.iter().map(Roof::tiled_area).sum(),
             ),
-            Paintable::Finish(Finish::Trim) => (
+            Paintable::Finish(Finish::FlatRoof) => (
                 "Flat roofs".into(),
                 house.roofs.iter().map(Roof::flat_area).sum(),
             ),
+            Paintable::Finish(Finish::Trim | Finish::Posts) => return None,
             Paintable::Finish(Finish::Frames) => openings(house, "Windows", |opening| {
                 matches!(opening, Opening::Window { .. })
             }),
