@@ -9,7 +9,11 @@ use crate::{
     wall::Wall,
 };
 use serde::Deserialize;
-use std::{collections::HashMap, iter::Sum, ops::Mul};
+use std::{
+    collections::HashMap,
+    iter::{self, Sum},
+    ops::Mul,
+};
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(try_from = "f32")]
@@ -140,18 +144,17 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
     let prices = &house.prices;
     Some(match part {
         Paintable::Wall(number) | Paintable::Lining(number) => {
-            of_wall(house.walls.get(number)?, house)
+            of_wall(part, house.walls.get(number)?, house)
         }
         Paintable::Floor(number) => {
             let room = house.rooms.get(number)?;
             prices.surface(room.floor) * room.outline.area()
         }
-        Paintable::Slab(number) => of_slab(house.slabs.get(number)?, prices),
+        Paintable::Slab(number) => of_slab(part, house.slabs.get(number)?, house),
         Paintable::Finish(Finish::Roof) => {
-            let area: f32 = house.roofs.iter().map(Roof::tiled_area).sum();
             let ridges: f32 = house.roofs.iter().map(Roof::ridge_length).sum();
             [
-                of_layers(house.gable_layers(), prices) * area,
+                of_all_layers(part, house),
                 Estimate::from(prices.ridge_beam_meter) * ridges,
                 Estimate::from(prices.ridge_cap_meter) * ridges,
             ]
@@ -160,11 +163,10 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         }
         Paintable::Finish(Finish::FlatRoof) => {
             let area: f32 = house.roofs.iter().map(Roof::flat_area).sum();
-            let painted_ceiling = prices.surface(Surface::Timber);
-            [of_layers(&house.flat_layers, prices), painted_ceiling]
+            let painted_ceiling = prices.surface(Surface::Timber) * area;
+            [of_all_layers(part, house), painted_ceiling]
                 .into_iter()
-                .sum::<Estimate>()
-                * area
+                .sum()
         }
         Paintable::Finish(Finish::Trim) => {
             let length: f32 = house.roofs.iter().map(Roof::trim_length).sum();
@@ -236,55 +238,87 @@ fn each(price: Option<Euros>, openings: &[Opening]) -> Estimate {
     openings.iter().map(|_| Estimate::from(price)).sum()
 }
 
-fn of_slab(slab: &Slab, prices: &Prices) -> Estimate {
+fn of_slab(part: Paintable, slab: &Slab, house: &House) -> Estimate {
     let edge = slab
         .edge_meter
         .map(|price| Estimate::from(Some(price)) * slab.outline.perimeter());
-    [of_layers(&slab.layers, prices) * slab.outline.area()]
-        .into_iter()
-        .chain(edge)
-        .sum()
+    iter::once(of_all_layers(part, house)).chain(edge).sum()
 }
 
-fn of_wall(wall: &Wall, house: &House) -> Estimate {
+fn of_wall(part: Paintable, wall: &Wall, house: &House) -> Estimate {
     let prices = &house.prices;
     let inner_surface = match wall.lining {
         Some(_) => wall.lining_surface,
         None => wall.surface,
     };
-    let mut per_square_meter = vec![
-        covered_layers(&wall.layers, wall.surface, prices),
-        prices.surface(inner_surface),
-    ];
-    if wall.surface != Surface::StandingSeam {
-        per_square_meter.push(prices.surface(wall.surface));
-    }
+    // why: metal is already priced as the outermost layer
+    let outer_surface =
+        (wall.surface != Surface::StandingSeam).then(|| prices.surface(wall.surface));
+    let surfaces: Estimate = iter::once(prices.surface(inner_surface))
+        .chain(outer_surface)
+        .sum();
     let mouse_barrier = wall
         .lining
         .map(|_| Estimate::from(prices.mouse_barrier_meter) * wall.length());
-    [per_square_meter.into_iter().sum::<Estimate>() * wall.side_area(&house.roofs)]
-        .into_iter()
-        .chain(mouse_barrier)
-        .sum()
+    [
+        of_all_layers(part, house),
+        surfaces * wall.side_area(&house.roofs),
+    ]
+    .into_iter()
+    .chain(mouse_barrier)
+    .sum()
 }
 
-// why: metal sheets take the place of the boards that the layers list as the outermost
-fn covered_layers(layers: &[MaterialLayer], surface: Surface, prices: &Prices) -> Estimate {
-    match layers.split_first() {
-        Some((_, below)) if surface == Surface::StandingSeam => {
-            [prices.surface(surface), of_layers(below, prices)]
-                .into_iter()
-                .sum()
-        }
-        _ => of_layers(layers, prices),
-    }
-}
-
-fn of_layers(layers: &[MaterialLayer], prices: &Prices) -> Estimate {
+fn of_all_layers(part: Paintable, house: &House) -> Estimate {
+    let layers = of_layers(part, house);
     if layers.is_empty() {
         return Estimate::UNKNOWN;
     }
-    layers.iter().map(|layer| of_layer(layer, prices)).sum()
+    layers.into_iter().sum()
+}
+
+pub(crate) fn of_layers(part: Paintable, house: &House) -> Vec<Estimate> {
+    let prices = &house.prices;
+    let Some((layers, square_meters)) = layers_and_area(part, house) else {
+        return Vec::new();
+    };
+    let mut per_square_meter: Vec<Estimate> =
+        layers.iter().map(|layer| of_layer(layer, prices)).collect();
+    if let (Some(outermost), Paintable::Wall(number) | Paintable::Lining(number)) =
+        (per_square_meter.first_mut(), part)
+        && house
+            .walls
+            .get(number)
+            .is_some_and(|wall| wall.surface == Surface::StandingSeam)
+    {
+        *outermost = prices.surface(Surface::StandingSeam);
+    }
+    per_square_meter
+        .into_iter()
+        .map(|estimate| estimate * square_meters)
+        .collect()
+}
+
+fn layers_and_area(part: Paintable, house: &House) -> Option<(&[MaterialLayer], f32)> {
+    Some(match part {
+        Paintable::Wall(number) | Paintable::Lining(number) => {
+            let wall = house.walls.get(number)?;
+            (&wall.layers, wall.side_area(&house.roofs))
+        }
+        Paintable::Slab(number) => {
+            let slab = house.slabs.get(number)?;
+            (&slab.layers, slab.outline.area())
+        }
+        Paintable::Finish(Finish::Roof | Finish::Trim) => (
+            house.gable_layers(),
+            house.roofs.iter().map(Roof::tiled_area).sum(),
+        ),
+        Paintable::Finish(Finish::FlatRoof) => (
+            &house.flat_layers,
+            house.roofs.iter().map(Roof::flat_area).sum(),
+        ),
+        _ => return None,
+    })
 }
 
 fn of_layer(layer: &MaterialLayer, prices: &Prices) -> Estimate {
@@ -340,7 +374,7 @@ mod tests {
                     surface: {surface}, lining_surface: {lining_surface},
                     openings: [Window(at: 1, width: 2, sill: 0.5, height: 2.5)],
                 )],
-                slabs: [Slab(outline: [(0, 0), (5, 0), (5, 2), (0, 2)], thickness: 0.3, surface: Concrete, type: "base")],
+                slabs: [Slab(outline: [(0, 0), (5, 0), (5, 2), (0, 2)], surface: Concrete, type: "base")],
                 rooms: [Room(name: "Hall", outline: [(0, 0), (5, 0), (5, 2), (0, 2)])],
                 fixtures: [Fixture(kind: Sink, at: (1, 1)), Fixture(kind: Bed, at: (3, 1))],
             )"#
@@ -409,6 +443,44 @@ mod tests {
     }
 
     #[test]
+    fn layer_costs_and_the_rest_of_a_part_add_up_to_its_price() {
+        let layers = |part, house: &House| -> f32 {
+            of_layers(part, house).iter().map(|layer| layer.euros).sum()
+        };
+        let mouse_barrier = 2.0 * 5.0;
+        for (surface, paint) in [("Timber", 3.0 + 2.0), ("StandingSeam", 2.0)] {
+            let house = house(surface, "Plaster");
+            for part in [Paintable::Wall(0), Paintable::Lining(0)] {
+                let rest = paint * WALL_SQUARE_METERS + mouse_barrier;
+                assert_close(layers(part, &house) + rest, euros(part, &house));
+            }
+            let slab = Paintable::Slab(0);
+            assert_close(layers(slab, &house) + 14.0 * 30.0, euros(slab, &house));
+        }
+
+        let askersund = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let roof = Paintable::Finish(Finish::Roof);
+        let ridges: f32 = askersund.roofs.iter().map(Roof::ridge_length).sum();
+        let beams_and_caps = (61.0 + 33.0) * ridges;
+        let difference = layers(roof, &askersund) + beams_and_caps - euros(roof, &askersund);
+        assert!(difference.abs() < 1.0, "{difference}");
+        assert_eq!(
+            of_layers(roof, &askersund),
+            of_layers(Paintable::Finish(Finish::Trim), &askersund)
+        );
+    }
+
+    #[test]
+    fn metal_replaces_the_outermost_layer_of_a_wall() {
+        let costs = of_layers(Paintable::Wall(0), &house("StandingSeam", "Plaster"));
+        let expected = [30.0, BATTENS, WOOL_AND_STUDS];
+        assert_eq!(costs.len(), expected.len());
+        for (cost, per_square_meter) in costs.iter().zip(expected) {
+            assert_close(cost.euros, per_square_meter * WALL_SQUARE_METERS);
+        }
+    }
+
+    #[test]
     fn missing_prices_are_reported_as_partial() {
         let house = house("Deck", "Plaster");
         let wall = of_part(Paintable::Wall(0), &house).unwrap();
@@ -429,7 +501,7 @@ mod tests {
                         "metal": Material(name: "Metal", fill: Board(50), price: Area(25)),
                     }},
                     walls: [],
-                    roofs: [Gable(ridge: ((0, 0), (10, 0)), width: 8, eaves: 3, pitch: 60, overhang: 0, thickness: 0.2)],
+                    roofs: [Gable(ridge: ((0, 0), (10, 0)), width: 8, eaves: 3, pitch: 60, overhang: 0)],
                     roof_layers: RoofLayers(
                         gable: [Layer(material: "tiles", thickness: 0.02)],
                         metal: [Layer(material: "metal", thickness: 0.001)],

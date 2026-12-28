@@ -35,68 +35,68 @@ House(
     ),
     // why: prices are from shops in the Baltics, Finland, Ireland and the UK in December 2026. Tiles, metal, felts and wind gypsum are of similar products, as the exact ones had no price
     materials: {
-        "spruce": Material(name: "Spruce boards UYSK 21x120", fill: Wood(0.13), link: "https://puumarket.ee/en/toode/valisvoodrilaud-uys-21x120x6000mm/", price: Area(19.0)),
-        "battens_28x70": Material(name: "Battens 28x70, ventilated", fill: Ventilated, link: "https://puumarket.ee/en/product/hoovelpruss-phl-28x70x3000mm/", price: Length(1.99)),
-        "battens_25x50": Material(name: "Battens 25x50, ventilated", fill: Ventilated, link: "https://www.k-rauta.fi/tuote/rima-sahattu-25x50-vi/6405422805075", price: Length(0.89)),
-        "majcoat": Material(name: "Membrane Siga Majcoat 150", fill: Membrane, link: "https://www.siga.swiss/gb_en/products/majcoat/majcoat-150-majcoat-150-sob", price: Area(3.55)),
-        "wind_gypsum": Material(name: "Gypsum board Norgips GU", fill: Board(0.25), link: "https://www.environdec.com/library/epd25239", price: Area(5.07)),
+        "spruce": Material(name: "Spruce boards UYSK 21x120", fill: Wood(0.13), color: (0.72, 0.60, 0.46), link: "https://puumarket.ee/en/toode/valisvoodrilaud-uys-21x120x6000mm/", price: Area(19.0)),
+        "battens_28x70": Material(name: "Battens 28x70, ventilated", fill: Ventilated, color: (0.86, 0.70, 0.48), link: "https://puumarket.ee/en/product/hoovelpruss-phl-28x70x3000mm/", price: Length(1.99)),
+        "battens_25x50": Material(name: "Battens 25x50, ventilated", fill: Ventilated, color: (0.78, 0.58, 0.36), link: "https://www.k-rauta.fi/tuote/rima-sahattu-25x50-vi/6405422805075", price: Length(0.89)),
+        "majcoat": Material(name: "Membrane Siga Majcoat 150", fill: Membrane, color: (0.30, 0.42, 0.62), link: "https://www.siga.swiss/gb_en/products/majcoat/majcoat-150-majcoat-150-sob", price: Area(3.55)),
+        "wind_gypsum": Material(name: "Gypsum board Norgips GU", fill: Board(0.25), color: (0.52, 0.64, 0.72), link: "https://www.environdec.com/library/epd25239", price: Area(5.07)),
         "wool": Material(name: "Isover Standard 35", fill: Insulation(0.035), link: "https://www.isover.lv/produkti/celtniecibas-izolacija/isover-standard-35", price: Volume(65)),
-        "majpell": Material(name: "Membrane Siga Majpell 5", fill: Membrane, link: "https://www.siga.swiss/gb_en/products/majpell/majpell-5", price: Area(3.2)),
-        "osb": Material(name: "OSB 3", fill: Wood(0.13), link: "https://kronospan.com/en_LV/products/view/kronobuild/osb/osb-3/osb-3-699", price: Volume(660)),
-        "gypsum": Material(name: "Gypsum board Norgips GKB", fill: Board(0.25), link: "https://norgips.pl/produkty/norgips-s-gkb-125-mm-typ-a-2.html", price: Area(4.03)),
-        "roof_tiles": Material(name: "Concrete tiles Monier EVO", fill: Board(1.5), link: "https://www.bmigroup.com/fi/p/lapetiili-evo-tummanharmaa-maalattu-novo-betoni-3105898336/", price: Area(25.8)),
-        "battens_45x45": Material(name: "Battens 45x45, ventilated", fill: Ventilated, link: "https://puumarket.ee/en/toode/hoovelpruss-phl-45x45x3000mm/", price: Length(1.53)),
-        "top_felt": Material(name: "IKO Powerflex 5000", fill: Board(0.23), link: "https://products.ikopro.com/products/download/171/en/I", price: Area(7.9)),
-        "base_felt": Material(name: "IKO Base P3000", fill: Board(0.23), link: "https://products.ikopro.com/products/download/198/en/I", price: Area(5.26)),
-        "concrete": Material(name: "Concrete C30/37", fill: Board(2.0), price: Volume(112)),
+        "majpell": Material(name: "Membrane Siga Majpell 5", fill: Membrane, color: (0.55, 0.78, 0.70), link: "https://www.siga.swiss/gb_en/products/majpell/majpell-5", price: Area(3.2)),
+        "osb": Material(name: "OSB 3", fill: Wood(0.13), color: (0.82, 0.66, 0.36), link: "https://kronospan.com/en_LV/products/view/kronobuild/osb/osb-3/osb-3-699", price: Volume(660)),
+        "gypsum": Material(name: "Gypsum board Norgips GKB", fill: Board(0.25), color: (0.90, 0.90, 0.88), link: "https://norgips.pl/produkty/norgips-s-gkb-125-mm-typ-a-2.html", price: Area(4.03)),
+        "roof_tiles": Material(name: "Concrete tiles Monier EVO", fill: Board(1.5), color: (0.28, 0.29, 0.31), link: "https://www.bmigroup.com/fi/p/lapetiili-evo-tummanharmaa-maalattu-novo-betoni-3105898336/", price: Area(25.8)),
+        "battens_45x45": Material(name: "Battens 45x45, ventilated", fill: Ventilated, color: (0.82, 0.64, 0.42), link: "https://puumarket.ee/en/toode/hoovelpruss-phl-45x45x3000mm/", price: Length(1.53)),
+        "top_felt": Material(name: "IKO Powerflex 5000", fill: Board(0.23), color: (0.18, 0.18, 0.20), link: "https://products.ikopro.com/products/download/171/en/I", price: Area(7.9)),
+        "base_felt": Material(name: "IKO Base P3000", fill: Board(0.23), color: (0.36, 0.34, 0.34), link: "https://products.ikopro.com/products/download/198/en/I", price: Area(5.26)),
+        "concrete": Material(name: "Concrete C30/37", fill: Board(2.0), color: (0.66, 0.66, 0.65), price: Volume(112)),
         // why: two layers of 10 mm bars on every 0.2 m both ways, with 10% for laps
-        "rebar": Material(name: "Rebar D10, two layers", fill: Membrane, price: Area(14.8)),
-        "heating_pipe": Material(name: "Underfloor heating pipe Uponor 16", fill: Membrane, price: Length(1.5)),
-        "eps": Material(name: "Insulation EPS 100", fill: Insulation(0.036), price: Volume(79)),
+        "rebar": Material(name: "Rebar D10, two layers", fill: Membrane, color: (0.45, 0.26, 0.18), price: Area(14.8)),
+        "heating_pipe": Material(name: "Underfloor heating pipe Uponor 16", fill: Membrane, color: (0.85, 0.25, 0.20), price: Length(1.5)),
+        "eps": Material(name: "Insulation EPS 100", fill: Insulation(0.036), color: (0.95, 0.95, 0.98), price: Volume(79)),
         // why: stone and sand are priced at the quarry, without transport
-        "fine_stone": Material(name: "Crushed stone 2-8", fill: Board(2.0), price: Volume(31)),
-        "coarse_stone": Material(name: "Crushed stone 16-40", fill: Board(2.0), price: Volume(31)),
-        "sand": Material(name: "Compacted sand", fill: Board(2.0), price: Volume(7.3)),
-        "geotextile": Material(name: "Geotextile Fortex Geo PP200", fill: Membrane, price: Area(1.4)),
+        "fine_stone": Material(name: "Crushed stone 2-8", fill: Board(2.0), color: (0.55, 0.54, 0.52), price: Volume(31)),
+        "coarse_stone": Material(name: "Crushed stone 16-40", fill: Board(2.0), color: (0.42, 0.41, 0.40), price: Volume(31)),
+        "sand": Material(name: "Compacted sand", fill: Board(2.0), color: (0.87, 0.76, 0.52), price: Volume(7.3)),
+        "geotextile": Material(name: "Geotextile Fortex Geo PP200", fill: Membrane, color: (0.20, 0.24, 0.22), price: Area(1.4)),
         "paving": Material(name: "Concrete paving 60 mm", fill: Board(2.0), price: Area(31)),
-        "metal": Material(name: "Steel sheet Toode Classic", fill: Board(50), link: "https://www.toode.lv/en/product/classic-roof-profile/", price: Area(31)),
-        "metal_underlay": Material(name: "Underlay Icopal Fel'x", fill: Board(0.23), price: Area(5.53)),
+        "metal": Material(name: "Steel sheet Toode Classic", fill: Board(50), color: (0.27, 0.275, 0.29), link: "https://www.toode.lv/en/product/classic-roof-profile/", price: Area(31)),
+        "metal_underlay": Material(name: "Underlay Icopal Fel'x", fill: Board(0.23), color: (0.40, 0.36, 0.34), price: Area(5.53)),
         "roof_boards": Material(name: "Roof decking, tongue and groove", fill: Wood(0.13), price: Area(13.1)),
-        "deck_boards": Material(name: "Terrace boards 28x120", fill: Wood(0.13), price: Area(19.17)),
-        "deck_joists": Material(name: "Joists 45x145, impregnated", fill: Ventilated, price: Length(5.09)),
-        "deck_beams": Material(name: "Beams 2x(45x145), impregnated", fill: Ventilated, price: Length(10.18)),
-        "porch_frame": Material(name: "Frame C24 45x145, open", fill: Ventilated, price: Length(4.31)),
-        "rafters": Material(name: "Rafters 45x195-245, open", fill: Ventilated, price: Length(8.35)),
+        "deck_boards": Material(name: "Terrace boards 28x120", fill: Wood(0.13), color: (0.50, 0.36, 0.24), price: Area(19.17)),
+        "deck_joists": Material(name: "Joists 45x145, impregnated", fill: Ventilated, color: (0.62, 0.56, 0.36), price: Length(5.09)),
+        "deck_beams": Material(name: "Beams 2x(45x145), impregnated", fill: Ventilated, color: (0.54, 0.48, 0.30), price: Length(10.18)),
+        "porch_frame": Material(name: "Frame C24 45x145, open", fill: Ventilated, color: (0.84, 0.66, 0.44), price: Length(4.31)),
+        "rafters": Material(name: "Rafters 45x195-245, open", fill: Ventilated, color: (0.84, 0.66, 0.44), price: Length(8.35)),
     },
-    // why: the manufacturer does not give the spacing of the studs, so 0.6 is an assumption
+    // why: the manufacturer does not give the spacing or direction of studs and battens, so 0.6 and the directions are assumptions
     wall_types: {
-        "outer": WallType(thickness: 0.345, surface: Timber, layers: [
+        "outer": WallType(role: Exterior, thickness: 0.345, surface: Timber, layers: [
             Layer(material: "spruce", thickness: 0.021),
-            Layer(material: "battens_28x70", thickness: 0.028, spacing: 0.6),
-            Layer(material: "battens_25x50", thickness: 0.025, spacing: 0.6),
+            Layer(material: "battens_28x70", thickness: 0.028, spacing: 0.6, width: 0.07, run: Level),
+            Layer(material: "battens_25x50", thickness: 0.025, spacing: 0.6, width: 0.05),
             Layer(material: "majcoat", thickness: 0.0),
             Layer(material: "wind_gypsum", thickness: 0.0095),
             Layer(material: "wool", thickness: 0.195, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "majpell", thickness: 0.0),
-            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6), run: Level),
             Layer(material: "osb", thickness: 0.01),
             Layer(material: "gypsum", thickness: 0.0125),
         ]),
         // why: the manufacturer describes no porch walls, so this is its wall of an outdoor storage with boards on both sides
-        "porch": WallType(thickness: 0.345, surface: Timber, layers: [
+        "porch": WallType(role: Outdoor, thickness: 0.345, surface: Timber, layers: [
             Layer(material: "spruce", thickness: 0.021),
-            Layer(material: "battens_28x70", thickness: 0.028, spacing: 0.6),
-            Layer(material: "porch_frame", spacing: 0.6),
+            Layer(material: "battens_28x70", thickness: 0.028, spacing: 0.6, width: 0.07, run: Level),
+            Layer(material: "porch_frame", spacing: 0.6, width: 0.045),
             Layer(material: "spruce", thickness: 0.021),
         ]),
-        "inner": WallType(thickness: 0.141, layers: [
+        "inner": WallType(role: Partition, thickness: 0.141, layers: [
             Layer(material: "gypsum", thickness: 0.0125),
             Layer(material: "osb", thickness: 0.01),
             Layer(material: "wool", thickness: 0.095, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "osb", thickness: 0.01),
             Layer(material: "gypsum", thickness: 0.0125),
         ]),
-        "load_bearing": WallType(layers: [
+        "load_bearing": WallType(role: LoadBearing, layers: [
             Layer(material: "gypsum", thickness: 0.0125),
             Layer(material: "osb", thickness: 0.01),
             Layer(material: "wool", studs: Studs(width: 0.045, spacing: 0.6)),
@@ -176,10 +176,10 @@ House(
     ],
     slab_types: {
         // why: the manufacturer gives 150 to 300 mm of concrete, so 200 is an assumption, as is the 0.2 between pipes
-        "foundation": SlabType(edge_meter: 60, layers: [
-            Layer(material: "heating_pipe", thickness: 0.0, spacing: 0.2),
+        "foundation": SlabType(name: "Foundation", edge_meter: 60, layers: [
+            Layer(material: "heating_pipe", thickness: 0.0, spacing: 0.2, width: 0.016),
             Layer(material: "concrete", thickness: 0.2),
-            Layer(material: "rebar", thickness: 0.0),
+            Layer(material: "rebar", thickness: 0.0, spacing: 0.2, width: 0.01, run: Both),
             Layer(material: "eps", thickness: 0.25),
             Layer(material: "fine_stone", thickness: 0.05),
             Layer(material: "coarse_stone", thickness: 0.2),
@@ -187,24 +187,24 @@ House(
             Layer(material: "geotextile", thickness: 0.0),
         ]),
         // why: the manufacturer does not give the distance between the beams, so 1.5 is an assumption
-        "terrace": SlabType(layers: [
+        "terrace": SlabType(name: "Terrace", layers: [
             Layer(material: "deck_boards", thickness: 0.028),
-            Layer(material: "deck_joists", thickness: 0.145, spacing: 0.5),
-            Layer(material: "deck_beams", thickness: 0.145, spacing: 1.5),
+            Layer(material: "deck_joists", thickness: 0.145, spacing: 0.5, width: 0.045),
+            Layer(material: "deck_beams", thickness: 0.145, spacing: 1.5, width: 0.09, run: Level),
         ]),
-        "step": SlabType(layers: [
+        "step": SlabType(name: "Entrance step", layers: [
             Layer(material: "concrete", thickness: 0.15),
         ]),
-        "paving": SlabType(layers: [
+        "paving": SlabType(name: "Paving", layers: [
             Layer(material: "paving", thickness: 0.06),
         ]),
     },
     slabs: [
-        Slab(outline: [(0.0, 0.0), (10.72, 0.0), (10.72, 16.914), (2.52, 16.914), (2.52, 7.054), (0.0, 7.054)], thickness: 0.3, surface: Concrete, type: "foundation"),
-        Slab(outline: [(-1.48, 11.35), (2.52, 11.35), (2.52, 16.914), (10.72, 16.914), (10.72, 18.914), (-1.48, 18.914)], thickness: 0.3, surface: Deck, type: "terrace"),
-        Slab(outline: [(10.72, 6.638), (15.22, 6.638), (15.22, 12.638), (10.72, 12.638), (10.72, 11.62), (12.165, 11.62), (12.165, 9.27), (10.72, 9.27)], top: -0.25, thickness: 0.05, surface: Paving, type: "paving"),
-        Slab(outline: [(10.72, 12.638), (16.2, 12.638), (16.2, 26.0), (10.72, 26.0)], top: -0.25, thickness: 0.05, surface: Paving, type: "paving"),
-        Slab(outline: [(10.72, 9.27), (12.165, 9.27), (12.165, 11.62), (10.72, 11.62)], top: -0.15, thickness: 0.15, surface: Concrete, type: "step"),
+        Slab(outline: [(0.0, 0.0), (10.72, 0.0), (10.72, 16.914), (2.52, 16.914), (2.52, 7.054), (0.0, 7.054)], surface: Concrete, type: "foundation"),
+        Slab(outline: [(-1.48, 11.35), (2.52, 11.35), (2.52, 16.914), (10.72, 16.914), (10.72, 18.914), (-1.48, 18.914)], surface: Deck, type: "terrace"),
+        Slab(outline: [(10.72, 6.638), (15.22, 6.638), (15.22, 12.638), (10.72, 12.638), (10.72, 11.62), (12.165, 11.62), (12.165, 9.27), (10.72, 9.27)], top: -0.25, surface: Paving, type: "paving"),
+        Slab(outline: [(10.72, 12.638), (16.2, 12.638), (16.2, 26.0), (10.72, 26.0)], top: -0.25, surface: Paving, type: "paving"),
+        Slab(outline: [(10.72, 9.27), (12.165, 9.27), (12.165, 11.62), (10.72, 11.62)], top: -0.15, surface: Concrete, type: "step"),
     ],
     rooms: [
         Room(name: "Bedroom 1", outline: [(0.345, 0.345), (3.252, 0.345), (3.252, 4.083), (0.345, 4.083)]),
@@ -221,22 +221,22 @@ House(
         Room(name: "Living room and kitchen", outline: [(2.865, 11.771), (10.375, 11.771), (10.375, 16.569), (2.865, 16.569)]),
     ],
     roofs: [
-        Gable(ridge: ((6.62, 0.0), (6.62, 17.814)), width: 8.2, eaves: 2.7, pitch: 28, overhang: 0.1, thickness: 0.25),
-        Gable(ridge: ((0.0, 3.527), (6.05, 3.527)), width: 7.054, eaves: 2.7, pitch: 28, overhang: 0.1, thickness: 0.25, end: Valley),
-        Flat(outline: [(10.72, 6.638), (15.22, 6.638), (15.22, 12.638), (10.72, 12.638)], top: 2.4, thickness: 0.25, fall: (0.0, -0.0333)),
+        Gable(ridge: ((6.62, 0.0), (6.62, 17.814)), width: 8.2, eaves: 2.7, pitch: 28, overhang: 0.1),
+        Gable(ridge: ((0.0, 3.527), (6.05, 3.527)), width: 7.054, eaves: 2.7, pitch: 28, overhang: 0.1, end: Valley),
+        Flat(outline: [(10.72, 6.638), (15.22, 6.638), (15.22, 12.638), (10.72, 12.638)], top: 2.4, fall: (0.0, -0.0333)),
     ],
     // why: the manufacturer lists four roofs, and this one has the tiles of its pictures and room for a sloped ceiling
     roof_layers: RoofLayers(
         gable: [
             Layer(material: "roof_tiles", thickness: 0.019),
             // why: the manufacturer does not give the spacing of battens, so tiles on every 0.35 and the rest on every 0.6 are assumptions
-            Layer(material: "battens_45x45", thickness: 0.045, spacing: 0.35),
+            Layer(material: "battens_45x45", thickness: 0.045, spacing: 0.35, run: Level),
             Layer(material: "battens_45x45", thickness: 0.045, spacing: 0.6),
             Layer(material: "majcoat", thickness: 0.0),
             Layer(material: "wool", thickness: 0.245, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "wool", thickness: 0.095, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "majpell", thickness: 0.0),
-            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6), run: Level),
             Layer(material: "gypsum", thickness: 0.0125),
         ],
         metal: [
@@ -248,15 +248,15 @@ House(
             Layer(material: "wool", thickness: 0.245, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "wool", thickness: 0.095, studs: Studs(width: 0.045, spacing: 0.6)),
             Layer(material: "majpell", thickness: 0.0),
-            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "wool", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6), run: Level),
             Layer(material: "gypsum", thickness: 0.0125),
         ],
         flat: [
             Layer(material: "top_felt", thickness: 0.004),
             Layer(material: "base_felt", thickness: 0.0023),
             Layer(material: "osb", thickness: 0.018),
-            // why: the manufacturer gives 195 to 245 mm, and this fits the drawn 250 mm of the whole roof
-            Layer(material: "rafters", thickness: 0.205, spacing: 0.6),
+            // why: the manufacturer gives 195 to 245 mm, and this makes the whole roof 250 mm thick
+            Layer(material: "rafters", thickness: 0.205, spacing: 0.6, width: 0.045, run: Level),
             Layer(material: "spruce", thickness: 0.021),
         ],
     ),

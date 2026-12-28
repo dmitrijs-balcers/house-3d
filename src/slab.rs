@@ -1,5 +1,6 @@
 use crate::{
     build_up::{self, LayerEntry, Material, MaterialLayer},
+    cutaway::Panel,
     house::{House, HouseRoot},
     outline::Outline,
     paintable::Paintable,
@@ -16,7 +17,8 @@ pub(crate) struct SlabEntry {
     outline: Outline,
     #[serde(default)]
     top: f32,
-    thickness: f32,
+    // why: only for a slab without layers, which give the thickness otherwise
+    thickness: Option<f32>,
     surface: Surface,
     #[serde(rename = "type")]
     type_name: Option<String>,
@@ -25,13 +27,15 @@ pub(crate) struct SlabEntry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SlabType {
-    // why: from top to bottom, and with the ground works that the drawn slab does not show
+    name: Option<String>,
+    // why: from top to bottom, down to the ground works
     layers: Vec<LayerEntry>,
     edge_meter: Option<Euros>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct Slab {
+    pub(crate) name: String,
     pub(crate) outline: Outline,
     pub(crate) top: f32,
     thickness: f32,
@@ -55,14 +59,36 @@ impl SlabEntry {
             })
             .transpose()?;
         let layers = slab_type.map_or(&[][..], |slab_type| &slab_type.layers);
+        let layers = build_up::resolve_stack("a slab", layers, materials)?;
         Ok(Slab {
+            name: slab_type
+                .and_then(|slab_type| slab_type.name.clone())
+                .unwrap_or_else(|| "Slab".into()),
             outline: self.outline,
             top: self.top,
-            thickness: self.thickness,
+            thickness: build_up::stack_thickness("a slab", &layers, self.thickness)?,
             surface: self.surface,
-            layers: build_up::resolve_stack("a slab", layers, materials)?,
+            layers,
             edge_meter: slab_type.and_then(|slab_type| slab_type.edge_meter),
         })
+    }
+}
+
+impl Slab {
+    pub(crate) fn panel(&self) -> Panel {
+        let sides = [&self.outline, &self.outline.transposed()]
+            .map(|outline| outline.widest_strip().map_or(0.0, |strip| strip.width()));
+        let steps_along = if sides.first() >= sides.last() {
+            Vec2::X
+        } else {
+            Vec2::Y
+        };
+        Panel {
+            outlines: vec![self.outline.clone()],
+            frame: Transform::from_xyz(0.0, self.top, 0.0),
+            below: Vec3::NEG_Y,
+            steps_along,
+        }
     }
 }
 
@@ -96,4 +122,33 @@ fn spawn_slabs(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::house;
+
+    fn thickness(fields: &str) -> Result<f32, String> {
+        house::parse(&format!(
+            r#"House(
+                name: "Test",
+                materials: {{ "sand": Material(name: "Sand", fill: Board(2)) }},
+                slab_types: {{ "base": SlabType(layers: [
+                    Layer(material: "sand", thickness: 0.2),
+                    Layer(material: "sand", thickness: 0.4),
+                ]) }},
+                walls: [],
+                slabs: [Slab(outline: [(0, 0), (5, 0), (5, 2)], surface: Concrete, {fields})],
+            )"#
+        ))
+        .map(|house| house.slabs[0].thickness)
+        .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn layers_give_the_thickness_and_a_slab_without_them_needs_one() {
+        assert!((thickness("type: \"base\"").unwrap() - 0.6).abs() < 1e-5);
+        assert_eq!(thickness("thickness: 0.3"), Ok(0.3));
+        assert!(thickness("").unwrap_err().contains("thickness"));
+    }
 }

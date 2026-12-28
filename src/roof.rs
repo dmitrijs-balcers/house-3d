@@ -1,5 +1,7 @@
 use crate::{
+    build_up::{self, MaterialLayer},
     camera::View,
+    cutaway::Panel,
     house::{Finishes, House, HouseRoot},
     outline::{Outline, OutlineProblem, merged},
     paintable::{Finish, Paintable},
@@ -26,20 +28,24 @@ const ROOF_KEY: KeyCode = KeyCode::KeyH;
 const TOLERANCE_METERS: f32 = 0.001;
 
 #[derive(Deserialize, Debug, Clone)]
-pub(crate) enum Roof {
-    Gable(Gable),
-    Flat(Flat),
+pub(crate) enum Roof<Thickness = f32> {
+    Gable(Gable<Thickness>),
+    Flat(Flat<Thickness>),
 }
+
+// why: only a roof without layers gives its thickness, as layers add up to it otherwise
+pub(crate) type RoofEntry = Roof<Option<f32>>;
 
 #[derive(Deserialize, Debug, Clone, Copy)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Gable {
+pub(crate) struct Gable<Thickness = f32> {
     ridge: (Vec2, Vec2),
     width: f32,
     eaves: f32,
     pitch: f32,
     overhang: f32,
-    thickness: f32,
+    // why: across the slope, from the ceiling to the top of the covering
+    thickness: Thickness,
     #[serde(default)]
     end: RidgeEnd,
 }
@@ -54,11 +60,11 @@ enum RidgeEnd {
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Flat {
+pub(crate) struct Flat<Thickness = f32> {
     outline: Outline,
     // why: at the first point of the outline, because the roof may slope
     top: f32,
-    thickness: f32,
+    thickness: Thickness,
     // why: in meters per meter along plan x and y
     #[serde(default)]
     fall: Vec2,
@@ -72,6 +78,32 @@ pub(crate) enum RoofProblem {
     NoThickness,
     PitchOutOfRange,
     Outline(OutlineProblem),
+}
+
+impl RoofEntry {
+    pub(crate) fn resolve(
+        self,
+        gable_layers: &[MaterialLayer],
+        flat_layers: &[MaterialLayer],
+    ) -> Result<Roof, String> {
+        Ok(match self {
+            Self::Gable(gable) => Roof::Gable(Gable {
+                thickness: build_up::stack_thickness("a roof", gable_layers, gable.thickness)?,
+                ridge: gable.ridge,
+                width: gable.width,
+                eaves: gable.eaves,
+                pitch: gable.pitch,
+                overhang: gable.overhang,
+                end: gable.end,
+            }),
+            Self::Flat(flat) => Roof::Flat(Flat {
+                thickness: build_up::stack_thickness("a roof", flat_layers, flat.thickness)?,
+                outline: flat.outline,
+                top: flat.top,
+                fall: flat.fall,
+            }),
+        })
+    }
 }
 
 impl Roof {
@@ -125,6 +157,25 @@ impl Roof {
         }
     }
 
+    pub(crate) fn slope_panels(&self, thickness: f32) -> Vec<Panel> {
+        match self {
+            Self::Gable(gable) if gable.check().is_ok() => gable.slope_panels(thickness).into(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn flat_panel(&self) -> Option<Panel> {
+        match self {
+            Self::Flat(flat) if flat.check().is_ok() => Some(Panel {
+                outlines: vec![flat.outline.clone()],
+                frame: flat.transform(),
+                below: Vec3::NEG_Y,
+                steps_along: Vec2::Y,
+            }),
+            _ => None,
+        }
+    }
+
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
@@ -157,17 +208,16 @@ impl Roof {
 
 impl Flat {
     fn layers(&self, finishes: Finishes) -> [(Surface, Mesh); 3] {
-        let facing = self.outline.solid_mesh_below(FLAT_FACING_METERS);
+        let facing = FLAT_FACING_METERS.min(self.thickness / 4.0);
+        let layer = |depth: f32, thickness: f32| {
+            self.outline
+                .solid_mesh_below(thickness)
+                .translated_by(Vec3::NEG_Y * depth)
+        };
         [
-            (
-                finishes.flat_roof,
-                facing.clone().translated_by(Vec3::Y * FLAT_FACING_METERS),
-            ),
-            (finishes.trim, self.outline.solid_mesh_below(self.thickness)),
-            (
-                Surface::DarkTimber,
-                facing.translated_by(Vec3::NEG_Y * self.thickness),
-            ),
+            (finishes.flat_roof, layer(0.0, facing)),
+            (finishes.trim, layer(facing, self.thickness - 2.0 * facing)),
+            (Surface::DarkTimber, layer(self.thickness - facing, facing)),
         ]
     }
 
@@ -235,12 +285,20 @@ impl Gable {
         self.thickness / self.pitch.to_radians().cos()
     }
 
+    fn vertical_covering(&self) -> f32 {
+        TILE_THICKNESS_METERS.min(self.vertical_thickness() / 2.0)
+    }
+
+    fn vertical_structure(&self) -> f32 {
+        self.vertical_thickness() - self.vertical_covering()
+    }
+
     // why: a flat wall top cut at the wall's middle would leave a gap under the slope at one face
     fn raised_to_close_wall(&self, wall: Vec2, wall_thickness: f32) -> Self {
         let slope_across_wall = self.direction().dot(wall.normalize_or_zero()).abs();
         let missing = wall_thickness / 2.0 * slope_across_wall * self.rise_per_meter();
         // why: the other face rises above the underside by twice as much and must stay inside the roof
-        let hidden_limit = self.vertical_thickness() / 2.0;
+        let hidden_limit = self.vertical_structure() / 2.0;
         Self {
             eaves: self.eaves + missing.min(hidden_limit),
             ..*self
@@ -338,13 +396,13 @@ impl Gable {
     }
 
     fn layers(&self, finishes: Finishes) -> [(Finish, Surface, Mesh); 2] {
-        let structure = self.vertical_thickness();
+        let structure = self.vertical_structure();
         [
             (Finish::Trim, finishes.trim, self.layer_mesh(0.0, structure)),
             (
                 Finish::Roof,
                 finishes.roof,
-                self.layer_mesh(structure, TILE_THICKNESS_METERS),
+                self.layer_mesh(structure, self.vertical_covering()),
             ),
         ]
     }
@@ -358,11 +416,44 @@ impl Gable {
         }
     }
 
+    fn slope_panels(&self, thickness: f32) -> [Panel; 2] {
+        let pitch = self.pitch.to_radians();
+        let half_width = self.width / 2.0 + self.overhang;
+        let half_length = self.length_with_overhangs() / 2.0;
+        let length_at_eaves = match self.end {
+            RidgeEnd::Gable => half_length,
+            RidgeEnd::Valley => half_length - half_width,
+        };
+        let slope = half_width / pitch.cos();
+        let ridge = self.height_beside_ridge(0.0) + thickness / pitch.cos();
+        [-1.0, 1.0].map(|side: f32| {
+            let downhill = Vec3::new(side * pitch.cos(), -pitch.sin(), 0.0);
+            let upwards = Vec3::new(side * pitch.sin(), pitch.cos(), 0.0);
+            let along = upwards.cross(downhill);
+            let rotation = Quat::from_mat3(&Mat3::from_cols(along, upwards, downhill));
+            let outline = [
+                (-half_length, 0.0),
+                (half_length, 0.0),
+                (length_at_eaves, slope),
+                (-half_length, slope),
+            ]
+            .map(|(from_middle, down)| Vec2::new(from_middle * along.z, down));
+            Panel {
+                outlines: vec![Outline::new(outline.into())],
+                frame: self.transform()
+                    * Transform::from_xyz(0.0, ridge, 0.0).with_rotation(rotation),
+                // why: straight down keeps the layers of both slopes meeting under the ridge
+                below: rotation.inverse() * Vec3::NEG_Y / pitch.cos(),
+                steps_along: Vec2::X,
+            }
+        })
+    }
+
     // why: each seam is a box of 1 m, scaled and with its lower half sunk into the roof
     fn seams(&self) -> Vec<Transform> {
         let half_width = self.width / 2.0 + self.overhang;
         let half_length = self.length_with_overhangs() / 2.0;
-        let above_underside = self.vertical_thickness() + TILE_THICKNESS_METERS;
+        let above_underside = self.vertical_thickness();
         let pitch = self.pitch.to_radians();
         (0..u16::MAX)
             .map(|number| f32::from(number) * SEAM_SPACING_METERS + SEAM_WIDTH_METERS / 2.0)
@@ -519,6 +610,7 @@ pub(crate) fn show_parts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::house;
 
     const GABLE: Gable = Gable {
         ridge: (Vec2::ZERO, Vec2::new(10.0, 0.0)),
@@ -556,7 +648,7 @@ mod tests {
 
     #[test]
     fn seams_run_from_the_ridge_to_the_eaves_or_the_valley() {
-        let above_underside = GABLE.vertical_thickness() + TILE_THICKNESS_METERS;
+        let above_underside = GABLE.vertical_thickness();
         for end in [RidgeEnd::Gable, RidgeEnd::Valley] {
             let seams = Gable { end, ..GABLE }.seams();
             assert_eq!(seams.len(), 2 * 23);
@@ -575,6 +667,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn heights(mesh: &Mesh) -> (f32, f32) {
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("missing positions");
+        };
+        positions
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(min, max), [_, y, _]| {
+                (min.min(*y), max.max(*y))
+            })
+    }
+
+    #[test]
+    fn structure_and_covering_together_are_as_thick_as_the_roof() {
+        for thickness in [0.01, 0.2, 0.5] {
+            let gable = Gable { thickness, ..GABLE };
+            let [(_, _, structure), (_, _, covering)] = gable.layers(Finishes::default());
+            let eaves = GABLE.height_beside_ridge(4.5);
+            let ridge = GABLE.height_beside_ridge(0.0);
+            let top = ridge + thickness * 2.0_f32.sqrt();
+            assert!((heights(&structure).0 - eaves).abs() < 1e-4);
+            assert!((heights(&covering).1 - top).abs() < 1e-4);
+
+            let flat = Flat {
+                outline: Outline::new(vec![Vec2::ZERO, Vec2::X, Vec2::ONE]),
+                top: 2.4,
+                thickness,
+                fall: Vec2::ZERO,
+            };
+            let [(_, felt), _, (_, ceiling)] = flat.layers(Finishes::default());
+            assert!(heights(&felt).1.abs() < 1e-5);
+            assert!((heights(&ceiling).0 + thickness).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn layers_under_the_chosen_texture_give_the_thickness() {
+        let thickness = |finish: &str, given: &str, layers: &str| {
+            house::parse(&format!(
+                r#"House(
+                    name: "Test",
+                    finishes: Finishes(roof: {finish}),
+                    materials: {{ "board": Material(name: "Board", fill: Board(1)) }},
+                    walls: [],
+                    roofs: [Gable(ridge: ((0, 0), (10, 0)), width: 8, eaves: 3, pitch: 28, overhang: 0, {given})],
+                    roof_layers: RoofLayers({layers}),
+                )"#
+            ))
+            .map(|house| match house.roofs[0] {
+                Roof::Gable(gable) => gable.thickness,
+                Roof::Flat(_) => panic!("not a gable roof"),
+            })
+            .map_err(|error| error.to_string())
+        };
+        let layers = r#"gable: [Layer(material: "board", thickness: 0.5)], metal: [Layer(material: "board", thickness: 0.4)]"#;
+        assert_eq!(thickness("RoofTiles", "", layers), Ok(0.5));
+        assert_eq!(thickness("StandingSeam", "", layers), Ok(0.4));
+        assert_eq!(thickness("RoofTiles", "thickness: 0.3", ""), Ok(0.3));
+        let error = thickness("RoofTiles", "", "").unwrap_err();
+        assert!(error.contains("thickness"), "{error}");
     }
 
     fn assert_infill(from: (f32, f32), to: (f32, f32), base: f32, expected: &[(f32, f32)]) {
@@ -645,7 +800,7 @@ mod tests {
             (Vec2::X, 0.2, 0.1),
             (Vec2::NEG_X, 0.2, 0.1),
             (Vec2::Y, 0.2, 0.0),
-            (Vec2::X, 5.0, GABLE.vertical_thickness() / 2.0),
+            (Vec2::X, 5.0, GABLE.vertical_structure() / 2.0),
         ] {
             let raised = GABLE.raised_to_close_wall(wall, thickness);
             let rise = raised.eaves - GABLE.eaves;

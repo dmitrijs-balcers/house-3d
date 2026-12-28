@@ -4,11 +4,12 @@ use crate::{
     house::{House, HouseRoot},
     plan::PlanStyle,
     roof::Roofs,
+    wall_role::WallTypes,
     widget::{self, ButtonColors, label, muted_text},
 };
 use bevy::{prelude::*, ui::UiSystems, ui_widgets::Activate};
 
-const CARD_WIDTH_PIXELS: f32 = 208.0;
+pub(crate) const CARD_WIDTH_PIXELS: f32 = 208.0;
 
 #[derive(Component, Clone, Copy)]
 enum Control {
@@ -20,14 +21,16 @@ enum Control {
 enum Setting {
     Roofs,
     Doors,
+    WallTypes,
     Textures,
 }
 
 impl Setting {
-    fn is_on(self, roofs: Roofs, doors: Doors, style: PlanStyle) -> bool {
+    fn is_on(self, roofs: Roofs, doors: Doors, wall_types: WallTypes, style: PlanStyle) -> bool {
         match self {
             Self::Roofs => roofs == Roofs::Shown,
             Self::Doors => doors == Doors::Open,
+            Self::WallTypes => wall_types == WallTypes::Shown,
             Self::Textures => style == PlanStyle::Textured,
         }
     }
@@ -64,6 +67,7 @@ pub fn plugin(app: &mut App) {
                 move_switches.run_if(
                     resource_changed::<Roofs>
                         .or_else(resource_changed::<Doors>)
+                        .or_else(resource_changed::<WallTypes>)
                         .or_else(resource_changed::<PlanStyle>),
                 ),
             )
@@ -87,6 +91,7 @@ pub(crate) fn spawn(mut commands: Commands) {
                 view_tabs(),
                 switch(View::Orbit, Setting::Roofs, "Roofs", "H"),
                 switch(View::Orbit, Setting::Doors, "Open doors", "O"),
+                switch(View::Orbit, Setting::WallTypes, "Wall types", "W"),
                 switch(View::Plan, Setting::Textures, "Textures", "T"),
                 widget::separator(),
                 hint(View::Orbit, "Orbit", "Right-drag"),
@@ -173,6 +178,7 @@ fn activate(
     mut view: ResMut<View>,
     mut roofs: ResMut<Roofs>,
     mut doors: ResMut<Doors>,
+    mut wall_types: ResMut<WallTypes>,
     mut style: ResMut<PlanStyle>,
 ) {
     let Ok(control) = controls.get(activated.entity) else {
@@ -182,6 +188,7 @@ fn activate(
         Control::Show(shown) => *view = shown,
         Control::Toggle(Setting::Roofs) => *roofs = roofs.toggled(),
         Control::Toggle(Setting::Doors) => *doors = doors.toggled(),
+        Control::Toggle(Setting::WallTypes) => wall_types.toggle(&mut roofs),
         Control::Toggle(Setting::Textures) => *style = style.toggled(),
     }
 }
@@ -221,11 +228,12 @@ fn show_controls_of_view(view: Res<View>, mut parts: Query<(&OnlyIn, &mut Node)>
 fn move_switches(
     roofs: Res<Roofs>,
     doors: Res<Doors>,
+    wall_types: Res<WallTypes>,
     style: Res<PlanStyle>,
     mut tracks: Query<(&SwitchTrack, &mut Node, &mut BackgroundColor)>,
 ) {
     for (track, mut node, mut background) in &mut tracks {
         (node.justify_content, *background) =
-            widget::switch_look(track.0.is_on(*roofs, *doors, *style));
+            widget::switch_look(track.0.is_on(*roofs, *doors, *wall_types, *style));
     }
 }

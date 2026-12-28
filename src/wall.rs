@@ -1,5 +1,6 @@
 use crate::{
     build_up::{self, LayerEntry, Material, MaterialLayer},
+    cutaway::Panel,
     house::{House, HouseRoot},
     opening::{Hole, Opening, Side},
     outline::{Outline, merged},
@@ -13,7 +14,11 @@ use bevy::{
     prelude::*,
 };
 use serde::Deserialize;
-use std::{collections::HashMap, iter};
+use std::{
+    collections::HashMap,
+    f32::consts::{FRAC_PI_2, PI},
+    iter,
+};
 
 const LINING_METERS: f32 = 0.015;
 const SEAM_SPACING_METERS: f32 = 0.45;
@@ -21,8 +26,29 @@ const SEAM_SIZE_METERS: f32 = 0.025;
 // why: touching openings and wall ends rarely match exactly in f32
 const FIT_TOLERANCE_METERS: f32 = 0.001;
 
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum WallRole {
+    Exterior,
+    LoadBearing,
+    Partition,
+    // why: a wall that stands outdoors on both sides, such as a porch wall
+    Outdoor,
+}
+
+impl WallRole {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Exterior => "Exterior wall",
+            Self::LoadBearing => "Load-bearing interior wall",
+            Self::Partition => "Non-load-bearing interior wall",
+            Self::Outdoor => "Outdoor wall",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Wall {
+    pub(crate) role: Option<WallRole>,
     start: Vec2,
     end: Vec2,
     thickness: f32,
@@ -54,6 +80,7 @@ pub(crate) struct WallEntry {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WallType {
+    role: Option<WallRole>,
     thickness: Option<f32>,
     height: Option<f32>,
     surface: Option<Surface>,
@@ -81,7 +108,17 @@ impl WallEntry {
             .thickness
             .or(wall_type.thickness)
             .ok_or_else(|| format!("{place} has no thickness"))?;
+        let surface = self
+            .surface
+            .or(wall_type.surface)
+            .unwrap_or(Surface::Plaster);
+        let mut layers = build_up::resolve_layers(&wall_type.layers, materials, thickness)
+            .map_err(|error| format!("{place} {error}"))?;
+        if surface == Surface::StandingSeam {
+            build_up::clad_in_metal(&mut layers);
+        }
         Ok(Wall {
+            role: wall_type.role,
             start: self.start,
             end: self.end,
             thickness,
@@ -90,14 +127,10 @@ impl WallEntry {
                 .or(wall_type.height)
                 .or(house_height)
                 .ok_or_else(|| format!("{place} has no height"))?,
-            surface: self
-                .surface
-                .or(wall_type.surface)
-                .unwrap_or(Surface::Plaster),
+            surface,
             lining: self.lining,
             lining_surface: self.lining_surface.unwrap_or(Surface::Plaster),
-            layers: build_up::resolve_layers(&wall_type.layers, materials, thickness)
-                .map_err(|error| format!("{place} {error}"))?,
+            layers,
             openings: self.openings,
         })
     }
@@ -136,6 +169,10 @@ pub(crate) struct CheckedOpenings {
 }
 
 impl Wall {
+    pub(crate) fn name(&self) -> &'static str {
+        self.role.map_or("Wall", WallRole::name)
+    }
+
     pub(crate) fn thickness(&self) -> f32 {
         self.thickness
     }
@@ -218,6 +255,44 @@ impl Wall {
         let openings = self.check_openings(roofs).fitting;
         let SolidOutlines { parts, gables } = self.solid_outlines(&openings, roofs);
         parts.iter().chain(&gables).map(Outline::area).sum()
+    }
+
+    pub(crate) fn outer_side(&self) -> Side {
+        self.lining.map_or(Side::Left, Side::opposite)
+    }
+
+    pub(crate) fn side_facing(&self, viewer: Vec3) -> Side {
+        let to_wall = self.transform().compute_affine().inverse();
+        if to_wall.transform_point3(viewer).z < 0.0 {
+            Side::Left
+        } else {
+            Side::Right
+        }
+    }
+
+    pub(crate) fn panel(&self, side: Side, roofs: &[Roof], shown_gables: &[Roof]) -> Panel {
+        let openings = self.check_openings(roofs).fitting;
+        let outlines = self.solid_outlines(&openings, shown_gables);
+        let solids = outlines.parts.into_iter().chain(outlines.gables);
+        let half_thickness = Vec3::NEG_Z * self.thickness / 2.0;
+        let from_left = Transform::from_translation(half_thickness)
+            .with_rotation(Quat::from_rotation_x(-FRAC_PI_2));
+        let (outlines, facing) = match side {
+            Side::Left => (solids.collect(), from_left),
+            // why: seen from the other side, the wall runs the other way
+            Side::Right => (
+                solids.map(|solid| solid.mirrored(self.length())).collect(),
+                Transform::from_xyz(self.length(), 0.0, 0.0)
+                    .with_rotation(Quat::from_rotation_y(PI))
+                    * from_left,
+            ),
+        };
+        Panel {
+            outlines,
+            frame: self.transform() * facing,
+            below: Vec3::NEG_Y,
+            steps_along: Vec2::X,
+        }
     }
 
     fn layers(&self) -> Vec<Layer> {
@@ -475,6 +550,7 @@ mod tests {
 
     fn wall(start: Vec2, end: Vec2) -> Wall {
         Wall {
+            role: None,
             start,
             end,
             thickness: 0.2,

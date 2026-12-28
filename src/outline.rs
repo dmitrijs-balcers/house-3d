@@ -68,6 +68,39 @@ impl Outline {
         Self(self.0.iter().map(|point| point.yx()).collect())
     }
 
+    pub(crate) fn mirrored(&self, width: f32) -> Self {
+        Self(
+            self.0
+                .iter()
+                .map(|point| point.with_x(width - point.x))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn beyond(&self, direction: Vec2, start: f32) -> Option<Self> {
+        let past = |point: Vec2| point.dot(direction) - start;
+        let mut points = Vec::new();
+        let befores = self.0.iter().cycle().skip(self.0.len().saturating_sub(1));
+        for ((from, to), &before) in edges(&self.0).zip(befores) {
+            let (from_past, to_past) = (past(from), past(to));
+            // why: a corner on the cut that leads nowhere past it would leave a spike
+            let borders_the_rest = from_past >= 0.0 && past(before).max(to_past) > 0.0;
+            if from_past > 0.0 || borders_the_rest {
+                points.push(from);
+            }
+            if from_past * to_past < 0.0 {
+                points.push(from.lerp(to, from_past / (from_past - to_past)));
+            }
+        }
+        let rest = Self(points);
+        match rest.check() {
+            Ok(()) => Some(rest),
+            // why: a cut that leaves separate pieces cannot be one outline, so the part stays whole
+            Err(OutlineProblem::TouchesItself) => Some(self.clone()),
+            Err(_) => None,
+        }
+    }
+
     // why: lines at whole multiples of the spacing continue across neighboring outlines
     pub(crate) fn level_lines(&self, spacing: f32) -> Vec<(Vec2, Vec2)> {
         let heights = || self.0.iter().map(|point| point.y);
@@ -315,6 +348,26 @@ mod tests {
         for ((from, to), (left, right, y)) in lines.into_iter().zip(expected) {
             assert!(from.abs_diff_eq(Vec2::new(left, y), TOLERANCE));
             assert!(to.abs_diff_eq(Vec2::new(right, y), TOLERANCE));
+        }
+    }
+
+    #[test]
+    fn beyond_keeps_what_lies_past_the_cut() {
+        for (points, direction, start, expected) in [
+            (RECTANGLE, Vec2::X, 2.0, Some(9.0)),
+            (RECTANGLE, Vec2::NEG_X, -2.0, Some(3.0)),
+            (RECTANGLE, Vec2::X, 1.0, Some(12.0)),
+            (RECTANGLE, Vec2::X, 5.0, None),
+            (L_SHAPE, Vec2::X, 0.5, Some(4.5)),
+            (L_SHAPE, Vec2::X, 1.0, Some(3.0)),
+            (L_SHAPE, Vec2::Y, 1.0, Some(2.0)),
+        ] {
+            let area = outline(points)
+                .beyond(direction, start)
+                .map(|rest| rest.area());
+            let difference = area.unwrap_or_default() - expected.unwrap_or_default();
+            assert_eq!(area.is_some(), expected.is_some(), "{direction} {start}");
+            assert!(difference.abs() < TOLERANCE, "{direction} {start}");
         }
     }
 

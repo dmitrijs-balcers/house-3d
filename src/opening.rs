@@ -83,6 +83,13 @@ pub(crate) enum Side {
 }
 
 impl Side {
+    pub(crate) fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
     pub(crate) fn sign(self) -> f32 {
         match self {
             Self::Left => -1.0,

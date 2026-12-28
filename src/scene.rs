@@ -18,7 +18,7 @@ const LAWN_GLOW_COLOR: Color = Color::srgb(0.42, 0.45, 0.36);
 const SKY_BRIGHTNESS: f32 = 1100.0;
 
 #[derive(Component)]
-struct Lawn;
+pub(crate) struct Lawn;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(SKY_COLOR))

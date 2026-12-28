@@ -2,6 +2,7 @@ mod build_up;
 mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
+mod cutaway;
 mod door;
 mod fence;
 mod fixture;
@@ -24,6 +25,7 @@ mod selection;
 mod slab;
 mod surface;
 mod wall;
+mod wall_role;
 mod widget;
 
 use bevy::{prelude::*, winit::WinitSettings};
@@ -55,11 +57,12 @@ fn main() -> AppExit {
             fixture::plugin,
             (
                 widget::plugin,
-                hud::plugin,
+                (hud::plugin, wall_role::plugin),
                 selection::plugin,
                 picker::plugin,
                 measure::plugin,
                 build_up::plugin,
+                cutaway::plugin,
             ),
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,

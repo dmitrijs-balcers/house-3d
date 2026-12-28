@@ -95,13 +95,17 @@ impl Paintable {
 
     pub(crate) fn describe(self, house: &House) -> Option<Description<'_>> {
         let (name, extent) = match self {
-            Self::Wall(number) => match house.walls.get(number)?.lining {
-                Some(_) => ("Wall", "Outer side"),
-                None => ("Wall", "Both sides"),
-            },
-            Self::Lining(_) => ("Wall", "Inner side"),
+            Self::Wall(number) => {
+                let wall = house.walls.get(number)?;
+                let extent = match wall.lining {
+                    Some(_) => "Outer side",
+                    None => "Both sides",
+                };
+                (wall.name(), extent)
+            }
+            Self::Lining(number) => (house.walls.get(number)?.name(), "Inner side"),
             Self::Floor(number) => (house.rooms.get(number)?.name.as_str(), "Floor"),
-            Self::Slab(_) => ("Slab", "This slab"),
+            Self::Slab(number) => (house.slabs.get(number)?.name.as_str(), "This part"),
             Self::Finish(Finish::Roof) => ("Roof", "All gable roofs"),
             Self::Finish(Finish::FlatRoof) => ("Flat roof", "All flat roofs"),
             Self::Finish(Finish::Trim) => ("Trim", "All gable roof edges"),

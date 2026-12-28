@@ -14,7 +14,8 @@ use bevy::{
     window::{CursorIcon, PrimaryWindow, RequestRedraw, SystemCursorIcon},
 };
 
-const SMALLEST_CARD_PIXELS: Vec2 = Vec2::new(270.0, 130.0);
+// why: the longest name of a wall must fit beside the tabs
+const SMALLEST_CARD_PIXELS: Vec2 = Vec2::new(312.0, 130.0);
 const SMALLEST_THUMBNAIL_PIXELS: f32 = 40.0;
 const LARGEST_THUMBNAIL_PIXELS: f32 = 100.0;
 const THUMBNAIL_STEP_PIXELS: f32 = 10.0;

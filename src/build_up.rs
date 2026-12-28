@@ -1,7 +1,7 @@
 use crate::{
     house::House,
     paintable::{Finish, Paintable},
-    price::UnitPrice,
+    price::{self, Estimate, UnitPrice},
     selection::{Deselect, Selection},
     widget,
 };
@@ -16,12 +16,17 @@ use std::{collections::HashMap, process::Command};
 const LARGEST_MISMATCH_METERS: f32 = 0.0021;
 
 const TIMBER_CONDUCTIVITY: f32 = 0.13;
+const STEEL_CONDUCTIVITY: f32 = 50.0;
 const INNER_SURFACE_RESISTANCE: f32 = 0.13;
 const OUTER_SURFACE_RESISTANCE: f32 = 0.04;
 // why: air behind a ventilated facade is as still as the air in a room
 const VENTILATED_SURFACE_RESISTANCE: f32 = 0.13;
 
-const CARD_WIDTH_PIXELS: f32 = 280.0;
+const STEEL_COLOR: Color = Color::srgb(0.27, 0.275, 0.29);
+pub(crate) const STUD_COLOR: Color = Color::srgb(0.80, 0.62, 0.40);
+
+const CARD_WIDTH_PIXELS: f32 = 380.0;
+const COST_WIDTH_PIXELS: f32 = 60.0;
 const SECTION_HEIGHT_PIXELS: f32 = 28.0;
 const SECTION_GAP_PIXELS: f32 = 1.0;
 const MEMBRANE_PIXELS: f32 = 2.0;
@@ -69,6 +74,16 @@ pub(crate) struct Material {
     fill: Fill,
     link: Option<Link>,
     price: Option<UnitPrice>,
+    color: Option<(f32, f32, f32)>,
+}
+
+impl Material {
+    fn color(&self) -> Color {
+        self.color.map_or_else(
+            || self.fill.color(),
+            |(red, green, blue)| Color::srgb(red, green, blue),
+        )
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -92,7 +107,7 @@ impl Fill {
 
     fn color(self) -> Color {
         match self {
-            Self::Wood(_) => Color::srgb(0.80, 0.62, 0.40),
+            Self::Wood(_) => STUD_COLOR,
             Self::Board(_) => Color::srgb(0.71, 0.71, 0.74),
             Self::Insulation(_) => Color::srgb(0.96, 0.84, 0.45),
             Self::Ventilated => Color::srgb(0.76, 0.88, 0.96),
@@ -108,6 +123,22 @@ struct Studs {
     spacing: f32,
 }
 
+// why: in walls level means horizontal, in roofs along the ridge, and in slabs along plan x
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) enum Run {
+    #[default]
+    Upright,
+    Level,
+    Both,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bars {
+    pub(crate) width: f32,
+    pub(crate) spacing: f32,
+    pub(crate) run: Run,
+}
+
 #[derive(Deserialize)]
 #[serde(rename = "Layer", deny_unknown_fields)]
 pub(crate) struct LayerEntry {
@@ -116,16 +147,23 @@ pub(crate) struct LayerEntry {
     studs: Option<Studs>,
     // why: battens lie apart, so their price per meter needs the distance between them
     spacing: Option<f32>,
+    // why: battens that are as wide as thick need no width
+    width: Option<f32>,
+    #[serde(default)]
+    run: Run,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct MaterialLayer {
     name: String,
     fill: Fill,
+    pub(crate) color: Color,
     link: Option<Link>,
     pub(crate) thickness: f32,
     studs: Option<Studs>,
     pub(crate) spacing: Option<f32>,
+    width: Option<f32>,
+    run: Run,
     pub(crate) price: Option<UnitPrice>,
 }
 
@@ -136,14 +174,16 @@ impl LayerEntry {
         leftover: f32,
     ) -> Result<MaterialLayer, String> {
         let key = &self.material;
+        let material = materials
+            .get(key)
+            .ok_or_else(|| format!("has unknown material \"{key}\""))?;
         let Material {
             name,
             fill,
             link,
             price,
-        } = materials
-            .get(key)
-            .ok_or_else(|| format!("has unknown material \"{key}\""))?;
+            ..
+        } = material;
         if fill
             .conductivity()
             .is_some_and(|conductivity| !is_positive(conductivity))
@@ -173,6 +213,9 @@ impl LayerEntry {
         if self.spacing.is_some_and(|spacing| !is_positive(spacing)) {
             return Err(format!("has a layer of \"{key}\" with a wrong spacing"));
         }
+        if self.width.is_some_and(|width| !is_positive(width)) {
+            return Err(format!("has a layer of \"{key}\" with a wrong width"));
+        }
         if matches!(price, Some(UnitPrice::Length(_))) && self.spacing.is_none() {
             return Err(format!(
                 "has a layer of \"{key}\" with a price per meter but no spacing"
@@ -181,16 +224,37 @@ impl LayerEntry {
         Ok(MaterialLayer {
             name: name.clone(),
             fill: *fill,
+            color: material.color(),
             link: link.clone(),
             thickness: self.thickness.unwrap_or(leftover),
             studs: self.studs,
             spacing: self.spacing,
+            width: self.width,
+            run: self.run,
             price: *price,
         })
     }
 }
 
 impl MaterialLayer {
+    // why: battens and pipes lie apart with nothing between them
+    pub(crate) fn is_sheet(&self) -> bool {
+        self.spacing.is_none()
+    }
+
+    pub(crate) fn bars(&self) -> Option<Bars> {
+        let (width, spacing) = match (self.studs, self.spacing) {
+            (Some(studs), _) => (studs.width, studs.spacing),
+            (None, Some(spacing)) => (self.width.unwrap_or(self.thickness), spacing),
+            (None, None) => return None,
+        };
+        (width > 0.0).then_some(Bars {
+            width,
+            spacing,
+            run: self.run,
+        })
+    }
+
     pub(crate) fn stud_share(&self) -> f32 {
         self.studs.map_or(0.0, |studs| studs.width / studs.spacing)
     }
@@ -241,7 +305,7 @@ pub(crate) fn resolve_layers(
     }
 }
 
-// why: drawn roofs and slabs are simplified, so their layers need not add up to the drawn thickness
+// why: only its layers say how thick a roof or slab is, so none can take what the others leave
 pub(crate) fn resolve_stack(
     place: &str,
     entries: &[LayerEntry],
@@ -255,6 +319,38 @@ pub(crate) fn resolve_stack(
         .map(|entry| entry.resolve(materials, 0.0))
         .collect::<Result<_, _>>()
         .map_err(|error| format!("{place} {error}"))
+}
+
+pub(crate) fn stack_thickness(
+    place: &str,
+    layers: &[MaterialLayer],
+    without_layers: Option<f32>,
+) -> Result<f32, String> {
+    if layers.is_empty() {
+        without_layers.ok_or_else(|| format!("{place} has neither layers nor a thickness"))
+    } else {
+        Ok(total_thickness(layers))
+    }
+}
+
+fn total_thickness(layers: &[MaterialLayer]) -> f32 {
+    layers.iter().map(|layer| layer.thickness).sum()
+}
+
+// why: metal sheets take the place of the boards that a wall type lists as the outermost
+pub(crate) fn clad_in_metal(layers: &mut [MaterialLayer]) {
+    if let Some(outermost) = layers.first_mut() {
+        *outermost = MaterialLayer {
+            name: "Standing seam metal".into(),
+            fill: Fill::Board(STEEL_CONDUCTIVITY),
+            color: STEEL_COLOR,
+            link: None,
+            studs: None,
+            spacing: None,
+            price: None,
+            ..outermost.clone()
+        };
+    }
 }
 
 // why: the lower limit method of ISO 6946, where heat spreads evenly between studs and insulation
@@ -287,6 +383,7 @@ fn millimeters(meters: f32) -> String {
 struct Section<'a> {
     title: &'static str,
     layers: &'a [MaterialLayer],
+    costs: Vec<Estimate>,
     ends: Option<[&'static str; 2]>,
     u_value: Option<f32>,
 }
@@ -311,16 +408,16 @@ impl<'a> Section<'a> {
                 house.flat_layers.as_slice(),
                 Faces::Outdoors,
             ),
-            Paintable::Slab(number) => (
-                "Slab layers",
-                house.slabs.get(number)?.layers.as_slice(),
-                Faces::Outdoors,
-            ),
+            Paintable::Slab(number) => {
+                let slab = house.slabs.get(number)?;
+                ("Layers", slab.layers.as_slice(), Faces::Outdoors)
+            }
             _ => return None,
         };
         (!layers.is_empty()).then(|| Self {
             title,
             layers,
+            costs: price::of_layers(part, house),
             ends: match faces {
                 Faces::OutdoorsAndRoom => Some(["Outside", "Inside"]),
                 Faces::Outdoors => Some(["Top", "Bottom"]),
@@ -341,28 +438,39 @@ enum Faces {
 #[derive(Component)]
 struct LayersCard;
 
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[require(Hovered)]
+pub(crate) struct LayerNumber(pub(crate) usize);
+
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct HoveredLayer(pub(crate) Option<LayerNumber>);
+
 #[derive(Component)]
 struct LayerPart {
-    number: usize,
     idle: Color,
     highlighted: Color,
     faded: Color,
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(open_link).add_systems(
-        PostUpdate,
-        (
-            show_layers
-                .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
-                .after(Deselect)
-                .before(widget::color_buttons)
-                .before(VisibilitySystems::VisibilityPropagate),
-            highlight_layer,
-        )
-            .chain()
-            .before(UiSystems::Prepare),
-    );
+    app.init_resource::<HoveredLayer>()
+        .add_observer(open_link)
+        .add_systems(
+            PostUpdate,
+            (
+                show_layers
+                    .run_if(
+                        resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>),
+                    )
+                    .after(Deselect)
+                    .before(widget::color_buttons)
+                    .before(VisibilitySystems::VisibilityPropagate),
+                find_hovered_layer,
+                highlight_layer,
+            )
+                .chain()
+                .before(UiSystems::Prepare),
+        );
 }
 
 fn open_link(activated: On<Activate>, links: Query<&Link>) -> Result {
@@ -375,14 +483,24 @@ fn open_link(activated: On<Activate>, links: Query<&Link>) -> Result {
     Ok(())
 }
 
-fn highlight_layer(mut parts: Query<(&LayerPart, &Hovered, &mut BackgroundColor)>) {
-    let hovered_number = parts
+pub(crate) fn find_hovered_layer(
+    layers: Query<(&LayerNumber, &Hovered)>,
+    mut hovered_layer: ResMut<HoveredLayer>,
+) {
+    let number = layers
         .iter()
-        .find_map(|(part, hovered, _)| hovered.get().then_some(part.number));
-    for (part, _, mut background) in &mut parts {
-        let color = match hovered_number {
+        .find_map(|(number, hovered)| hovered.get().then_some(*number));
+    hovered_layer.set_if_neq(HoveredLayer(number));
+}
+
+fn highlight_layer(
+    hovered: Res<HoveredLayer>,
+    mut parts: Query<(&LayerPart, &LayerNumber, &mut BackgroundColor)>,
+) {
+    for (part, number, mut background) in &mut parts {
+        let color = match hovered.0 {
             None => part.idle,
-            Some(number) if number == part.number => part.highlighted,
+            Some(hovered) if hovered == *number => part.highlighted,
             Some(_) => part.faded,
         };
         background.set_if_neq(BackgroundColor(color));
@@ -460,15 +578,20 @@ fn fill_with_section(card: &mut ChildSpawnerCommands, section: &Section) {
             Children::spawn(SpawnIter(ends.into_iter().map(widget::muted_text))),
         ));
     }
-    for (number, layer) in section.layers.iter().enumerate() {
+    for (number, (layer, cost)) in section.layers.iter().zip(&section.costs).enumerate() {
         card.spawn(layer_row(number)).with_children(|row| {
             row.spawn(layer_text(layer));
+            row.spawn(cost_text(*cost));
             spawn_link(row, &layer.name, layer.link.as_ref());
         });
     }
     card.spawn(widget::separator());
-    let total = section.layers.iter().map(|layer| layer.thickness).sum();
+    let total = total_thickness(section.layers);
     card.spawn(value_row("Total", &millimeters(total)));
+    let cost: Estimate = section.costs.iter().copied().sum();
+    if cost.euros > 0.0 {
+        card.spawn(value_row("Cost of layers", &cost.text()));
+    }
     if let Some(u_value) = section.u_value {
         let value = format!("{u_value:.2} W/m²K");
         card.spawn(value_row("U-value, estimated", &value));
@@ -511,13 +634,12 @@ fn section_piece(number: usize, layer: &MaterialLayer) -> impl Bundle + use<> {
             ..default()
         }
     };
-    let color = layer.fill.color();
+    let color = layer.color;
     (
         node,
-        Hovered::default(),
+        LayerNumber(number),
         BackgroundColor(color),
         LayerPart {
-            number,
             idle: color,
             highlighted: color,
             faded: color.with_alpha(FADED_OPACITY),
@@ -532,10 +654,9 @@ fn layer_row(number: usize) -> impl Bundle {
             column_gap: px(4),
             ..default()
         }),
-        Hovered::default(),
+        LayerNumber(number),
         BackgroundColor(Color::NONE),
         LayerPart {
-            number,
             idle: Color::NONE,
             highlighted: widget::MUTED_COLOR,
             faded: Color::NONE,
@@ -565,7 +686,7 @@ fn layer_text(layer: &MaterialLayer) -> impl Bundle {
                     border_radius: BorderRadius::all(px(2)),
                     ..default()
                 },
-                BackgroundColor(layer.fill.color()),
+                BackgroundColor(layer.color),
             ),
             (
                 Node {
@@ -579,6 +700,23 @@ fn layer_text(layer: &MaterialLayer) -> impl Bundle {
             ),
             widget::label(&thickness),
         ],
+    )
+}
+
+fn cost_text(cost: Estimate) -> impl Bundle {
+    let text = if cost.euros > 0.0 {
+        cost.text()
+    } else {
+        String::new()
+    };
+    (
+        Node {
+            min_width: px(COST_WIDTH_PIXELS),
+            justify_content: JustifyContent::FlexEnd,
+            flex_shrink: 0.0,
+            ..default()
+        },
+        children![widget::label(&text)],
     )
 }
 

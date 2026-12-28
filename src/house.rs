@@ -6,7 +6,7 @@ use crate::{
     paintable::{Finish, Paintable},
     post::Post,
     price::Prices,
-    roof::Roof,
+    roof::{Roof, RoofEntry},
     room::Room,
     slab::{Slab, SlabEntry, SlabType},
     surface::Surface,
@@ -79,7 +79,7 @@ struct HouseEntry {
     #[serde(default)]
     rooms: Vec<Room>,
     #[serde(default)]
-    roofs: Vec<Roof>,
+    roofs: Vec<RoofEntry>,
     #[serde(default)]
     roof_layers: RoofLayers,
     #[serde(default)]
@@ -136,8 +136,8 @@ impl TryFrom<HouseEntry> for House {
             .into_iter()
             .map(|slab| slab.resolve(&entry.slab_types, &entry.materials))
             .collect::<Result<_, _>>()?;
-        let roof = |layers| build_up::resolve_stack("a roof", layers, &entry.materials);
-        Ok(Self {
+        let roof_stack = |layers| build_up::resolve_stack("a roof", layers, &entry.materials);
+        let mut house = Self {
             name: entry.name,
             ground: entry.ground,
             finishes: entry.finishes,
@@ -145,15 +145,21 @@ impl TryFrom<HouseEntry> for House {
             walls,
             slabs,
             rooms: entry.rooms,
-            roofs: entry.roofs,
-            tile_layers: roof(&entry.roof_layers.gable)?,
-            metal_layers: roof(&entry.roof_layers.metal)?,
-            flat_layers: roof(&entry.roof_layers.flat)?,
+            roofs: Vec::new(),
+            tile_layers: roof_stack(&entry.roof_layers.gable)?,
+            metal_layers: roof_stack(&entry.roof_layers.metal)?,
+            flat_layers: roof_stack(&entry.roof_layers.flat)?,
             window_parts: entry.window_parts,
             posts: entry.posts,
             fences: entry.fences,
             fixtures: entry.fixtures,
-        })
+        };
+        house.roofs = entry
+            .roofs
+            .into_iter()
+            .map(|roof| roof.resolve(house.gable_layers(), &house.flat_layers))
+            .collect::<Result<_, _>>()?;
+        Ok(house)
     }
 }
 
