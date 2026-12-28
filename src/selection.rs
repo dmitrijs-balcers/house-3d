@@ -1,0 +1,167 @@
+use crate::{
+    camera::View,
+    house::{House, HouseRoot},
+    paintable::Paintable,
+    plan::PlanStyle,
+    roof::{self, Roofs},
+};
+use bevy::{
+    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
+    platform::collections::HashMap, prelude::*,
+};
+
+const DESELECT_KEY: KeyCode = KeyCode::Escape;
+const EDGE_COLOR: Color = Color::srgb(0.15, 0.45, 1.0);
+const EDGE_WIDTH_PIXELS: f32 = 3.0;
+// why: edges lie exactly on the faces, which would hide parts of them
+const TOWARDS_CAMERA: f32 = -0.0001;
+const EDGE_MATCHES_PER_METER: f32 = 1000.0;
+const SAME_DIRECTION_COSINE: f32 = 0.999;
+
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct Selection(pub(crate) Option<Paintable>);
+
+#[derive(Component)]
+struct SelectionEdges;
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Deselect;
+
+pub fn plugin(app: &mut App) {
+    app.add_plugins(MeshPickingPlugin)
+        .init_resource::<Selection>()
+        .add_observer(select)
+        .add_systems(Update, deselect.run_if(input_just_pressed(DESELECT_KEY)))
+        .add_systems(
+            PostUpdate,
+            (
+                // why: the selected part may be hidden after these change
+                deselect
+                    .run_if(
+                        resource_changed::<View>
+                            .or_else(resource_changed::<PlanStyle>)
+                            .or_else(resource_changed::<Roofs>),
+                    )
+                    .in_set(Deselect),
+                draw_edges
+                    .run_if(
+                        resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>),
+                    )
+                    .after(roof::show_parts)
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .before(TransformSystems::Propagate),
+            )
+                .chain(),
+        );
+}
+
+fn select(
+    click: On<PointerClick>,
+    parts: Query<&Paintable>,
+    interface: Query<(), With<Node>>,
+    mut selection: ResMut<Selection>,
+) {
+    let clicked = click.original_event_target();
+    let is_bubbling = click.entity != clicked;
+    if is_bubbling || click.button != PointerButton::Primary || interface.contains(clicked) {
+        return;
+    }
+    selection.set_if_neq(Selection(parts.get(clicked).ok().copied()));
+}
+
+fn deselect(mut selection: ResMut<Selection>) {
+    selection.set_if_neq(Selection(None));
+}
+
+fn draw_edges(
+    selection: Res<Selection>,
+    previous: Query<Entity, With<SelectionEdges>>,
+    parts: Query<(&Paintable, &Mesh3d, &Transform, &Visibility)>,
+    root: Single<Entity, With<HouseRoot>>,
+    meshes: Res<Assets<Mesh>>,
+    mut commands: Commands,
+    mut gizmos: ResMut<Assets<GizmoAsset>>,
+) {
+    for edges in &previous {
+        commands.entity(edges).despawn();
+    }
+    let Some(selected) = selection.0 else {
+        return;
+    };
+    let mut lines = GizmoAsset::new();
+    for (part, mesh, transform, visibility) in &parts {
+        if *part != selected || *visibility == Visibility::Hidden {
+            continue;
+        }
+        for (from, to) in meshes.get(&mesh.0).map(sharp_edges).unwrap_or_default() {
+            lines.line(*transform * from, *transform * to, EDGE_COLOR);
+        }
+    }
+    commands.spawn((
+        SelectionEdges,
+        Gizmo {
+            handle: gizmos.add(lines),
+            line_config: GizmoLineConfig {
+                width: EDGE_WIDTH_PIXELS,
+                ..default()
+            },
+            depth_bias: TOWARDS_CAMERA,
+        },
+        ChildOf(*root),
+    ));
+}
+
+struct Edge {
+    ends: (Vec3, Vec3),
+    normal: Vec3,
+    is_flat: bool,
+}
+
+fn sharp_edges(mesh: &Mesh) -> Vec<(Vec3, Vec3)> {
+    let mut edges = HashMap::<[IVec3; 2], Edge>::new();
+    let place = |point: Vec3| (point * EDGE_MATCHES_PER_METER).round().as_ivec3();
+    for triangle in mesh.triangles().into_iter().flatten() {
+        let Ok(normal) = triangle.normal() else {
+            continue;
+        };
+        let [a, b, c] = triangle.vertices;
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            let mut key = [place(from), place(to)];
+            key.sort_by_key(IVec3::to_array);
+            edges
+                .entry(key)
+                .and_modify(|edge| edge.is_flat = edge.normal.dot(*normal) > SAME_DIRECTION_COSINE)
+                .or_insert(Edge {
+                    ends: (from, to),
+                    normal: *normal,
+                    is_flat: false,
+                });
+        }
+    }
+    edges
+        .into_values()
+        .filter(|edge| !edge.is_flat)
+        .map(|edge| edge.ends)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn box_has_twelve_sharp_edges_without_face_diagonals() {
+        let edges = sharp_edges(&Cuboid::new(1.0, 2.0, 3.0).into());
+        assert_eq!(edges.len(), 12);
+        for (from, to) in edges {
+            let along = (to - from).abs();
+            assert!((along.max_element() - along.element_sum()).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn flat_face_has_only_its_border() {
+        let face = Plane3d::default().mesh().size(1.0, 1.0).build();
+        assert_eq!(sharp_edges(&face).len(), 4);
+    }
+}

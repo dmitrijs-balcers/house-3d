@@ -9,11 +9,14 @@ mod loading;
 mod mipmap;
 mod opening;
 mod outline;
+mod paintable;
+mod picker;
 mod plan;
 mod post;
 mod roof;
 mod room;
 mod scene;
+mod selection;
 mod slab;
 mod surface;
 mod wall;
@@ -47,6 +50,7 @@ fn main() -> AppExit {
             (post::plugin, fence::plugin),
             fixture::plugin,
             (widget::plugin, hud::plugin),
+            (selection::plugin, picker::plugin),
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

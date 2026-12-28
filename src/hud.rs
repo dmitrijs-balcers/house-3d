@@ -3,14 +3,9 @@ use crate::{
     house::{House, HouseRoot},
     plan::PlanStyle,
     roof::Roofs,
-    widget::{self, label, text},
+    widget::{self, ButtonColors, label, muted_text},
 };
-use bevy::{
-    picking::hover::Hovered,
-    prelude::*,
-    ui::{Pressed, UiSystems},
-    ui_widgets::Activate,
-};
+use bevy::{prelude::*, ui::UiSystems, ui_widgets::Activate};
 
 const EDGE_PIXELS: f32 = 12.0;
 const CARD_WIDTH_PIXELS: f32 = 208.0;
@@ -62,11 +57,12 @@ pub fn plugin(app: &mut App) {
             // why: after Update, where keys switch the same states as the buttons
             PostUpdate,
             (
-                color_buttons,
-                (show_controls_of_view, color_tab_labels).run_if(resource_changed::<View>),
+                (show_controls_of_view, color_tabs, color_tab_labels)
+                    .run_if(resource_changed::<View>),
                 move_switches
                     .run_if(resource_changed::<Roofs>.or_else(resource_changed::<PlanStyle>)),
             )
+                .before(widget::color_buttons)
                 .before(UiSystems::Prepare),
         );
 }
@@ -103,27 +99,7 @@ fn header() -> impl Bundle {
             row_gap: px(2),
             ..default()
         },
-        children![
-            (
-                HouseName,
-                text(
-                    "",
-                    widget::TITLE_PIXELS,
-                    FontWeight::SEMIBOLD,
-                    widget::TEXT_COLOR
-                )
-            ),
-            (HouseArea, muted_text("")),
-        ],
-    )
-}
-
-fn muted_text(content: &str) -> impl Bundle {
-    text(
-        content,
-        widget::TEXT_PIXELS,
-        FontWeight::NORMAL,
-        widget::MUTED_TEXT_COLOR,
+        children![(HouseName, widget::title("")), (HouseArea, muted_text("")),],
     )
 }
 
@@ -143,7 +119,7 @@ fn view_tabs() -> impl Bundle {
 fn tab(view: View, name: &str) -> impl Bundle {
     (
         Control::Show(view),
-        widget::tab(),
+        widget::tab(ButtonColors::TAB),
         children![(TabLabel(view), label(name))],
     )
 }
@@ -191,27 +167,26 @@ fn activate(
     mut view: ResMut<View>,
     mut roofs: ResMut<Roofs>,
     mut style: ResMut<PlanStyle>,
-) -> Result {
-    match *controls.get(activated.entity)? {
+) {
+    let Ok(control) = controls.get(activated.entity) else {
+        return;
+    };
+    match *control {
         Control::Show(shown) => *view = shown,
         Control::Toggle(Setting::Roofs) => *roofs = roofs.toggled(),
         Control::Toggle(Setting::Textures) => *style = style.toggled(),
     }
-    Ok(())
 }
 
-fn color_buttons(
-    view: Res<View>,
-    mut buttons: Query<(&Control, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
-) {
-    for (control, hovered, pressed, mut background) in &mut buttons {
-        let color = match control {
-            Control::Show(shown) if *shown == *view => widget::CARD_COLOR,
-            _ if pressed => widget::PRESSED_COLOR,
-            Control::Toggle(_) if hovered.get() => widget::HOVERED_COLOR,
-            _ => Color::NONE,
-        };
-        background.set_if_neq(BackgroundColor(color));
+fn color_tabs(view: Res<View>, mut tabs: Query<(&Control, &mut ButtonColors)>) {
+    for (control, mut colors) in &mut tabs {
+        if let Control::Show(shown) = control {
+            *colors = if *shown == *view {
+                ButtonColors::CHOSEN_TAB
+            } else {
+                ButtonColors::TAB
+            };
+        }
     }
 }
 

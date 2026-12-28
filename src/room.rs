@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    paintable::Paintable,
     surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
@@ -15,7 +16,7 @@ pub(crate) struct Room {
     pub(crate) name: String,
     pub(crate) outline: Outline,
     #[serde(default = "usual_floor")]
-    floor: Surface,
+    pub(crate) floor: Surface,
 }
 
 fn usual_floor() -> Surface {
@@ -33,13 +34,14 @@ fn spawn_floors(
     mut meshes: ResMut<Assets<Mesh>>,
     surfaces: Res<Surfaces>,
 ) -> Result {
-    for room in &house.rooms {
+    for (number, room) in house.rooms.iter().enumerate() {
         if let Err(problem) = room.outline.check() {
             warn!("Skipping room {}: {problem:?}", room.name);
             continue;
         }
         info!("{}: {:.1} m²", room.name, room.outline.area());
         commands.spawn((
+            Paintable::Floor(number),
             Mesh3d(meshes.add(room.floor.wrap(room.outline.surface_mesh())?)),
             surfaces.material(room.floor),
             Transform::from_xyz(0.0, FLOOR_HEIGHT_METERS, 0.0),

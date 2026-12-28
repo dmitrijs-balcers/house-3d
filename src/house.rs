@@ -1,6 +1,7 @@
 use crate::{
     fence::Fence,
     fixture::Fixture,
+    paintable::Paintable,
     post::Post,
     roof::Roof,
     room::Room,
@@ -29,7 +30,7 @@ use std::{
 
 const DEFAULT_HOUSE: &str = "houses/askersund.ron";
 const USUAL_GROUND_METERS: f32 = -0.3;
-const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(300);
+const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Resource, Deserialize, Debug)]
 #[serde(try_from = "HouseEntry")]
@@ -146,6 +147,20 @@ pub(crate) struct HouseRoot;
 
 #[derive(Resource)]
 pub(crate) struct HouseFile(PathBuf);
+
+impl HouseFile {
+    pub(crate) fn repaint(&self, part: Paintable, surface: Surface) -> io::Result<()> {
+        let repainted = part
+            .repainted(&fs::read_to_string(&self.0)?, surface)
+            .ok_or_else(|| io::Error::other("the part was not found"))?;
+        let house = parse(&repainted).map_err(io::Error::other)?;
+        // why: a file written in an unexpected way must stay as it is
+        if part.surface(&house) != Some(surface) {
+            return Err(io::Error::other("the surface was not found"));
+        }
+        fs::write(&self.0, repainted)
+    }
+}
 
 #[derive(Resource, Default)]
 struct UnreadChange(Arc<AtomicBool>);

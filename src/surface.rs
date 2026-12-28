@@ -117,6 +117,24 @@ impl Surface {
         Self::Wood,
     ];
 
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Anthracite => "Anthracite",
+            Self::BathroomTiles => "Bathroom tiles",
+            Self::Concrete => "Concrete",
+            Self::Deck => "Deck",
+            Self::Fabric => "Fabric",
+            Self::Grass => "Grass",
+            Self::OakFloor => "Oak floor",
+            Self::Paving => "Paving",
+            Self::Plaster => "Plaster",
+            Self::RoofTiles => "Roof tiles",
+            Self::StandingSeam => "Standing seam",
+            Self::Timber => "Timber",
+            Self::Wood => "Wood",
+        }
+    }
+
     fn texture(self) -> Option<Texture> {
         Some(match self {
             Self::Anthracite | Self::Plaster | Self::StandingSeam => return None,

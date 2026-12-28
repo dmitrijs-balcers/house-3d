@@ -2,6 +2,7 @@ use crate::{
     camera::View,
     house::{Finishes, House, HouseRoot},
     outline::{Outline, OutlineProblem},
+    paintable::{Finish, Paintable},
     surface::{Surface, Surfaces},
 };
 use bevy::{
@@ -87,11 +88,15 @@ impl Roof {
         }
     }
 
-    fn layers(&self, finishes: Finishes) -> Vec<(Surface, Mesh)> {
+    fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
             Self::Flat(flat) => {
-                vec![(finishes.trim, flat.outline.solid_mesh_below(flat.thickness))]
+                vec![(
+                    Finish::Trim,
+                    finishes.trim,
+                    flat.outline.solid_mesh_below(flat.thickness),
+                )]
             }
         }
     }
@@ -245,21 +250,26 @@ impl Gable {
         ])
     }
 
-    fn layers(&self, finishes: Finishes) -> [(Surface, Mesh); 2] {
+    fn layers(&self, finishes: Finishes) -> [(Finish, Surface, Mesh); 2] {
         let length = self.length() + 2.0 * self.overhang;
         let structure = self.vertical_thickness();
         [
-            (finishes.trim, 0.0, structure),
-            (finishes.roof, structure, TILE_THICKNESS_METERS),
+            (Finish::Trim, finishes.trim, 0.0, structure),
+            (
+                Finish::Roof,
+                finishes.roof,
+                structure,
+                TILE_THICKNESS_METERS,
+            ),
         ]
-        .map(|(surface, above_underside, up)| {
+        .map(|(finish, surface, above_underside, up)| {
             let section = self.cross_section(above_underside, up);
             let mesh = section.upright_solid_mesh(length);
             let mesh = match self.end {
                 RidgeEnd::Gable => mesh,
                 RidgeEnd::Valley => cut_to_valley(mesh),
             };
-            (surface, mesh)
+            (finish, surface, mesh)
         })
     }
 
@@ -351,9 +361,10 @@ fn spawn_roofs(
             warn!("Skipping roof {number}: {problem:?}");
             continue;
         }
-        for (surface, mesh) in roof.layers(house.finishes) {
+        for (finish, surface, mesh) in roof.layers(house.finishes) {
             commands.spawn((
                 RoofPart,
+                Paintable::Finish(finish),
                 Mesh3d(meshes.add(surface.wrap(mesh)?)),
                 surfaces.material(surface),
                 roof.transform(),
@@ -369,7 +380,7 @@ fn toggle_roofs(mut roofs: ResMut<Roofs>) {
 }
 
 // why: runs on every update so parts spawned by a reload also follow the current state
-fn show_parts(
+pub(crate) fn show_parts(
     roofs: Res<Roofs>,
     view: Res<View>,
     mut parts: Query<&mut Visibility, With<RoofPart>>,
@@ -529,7 +540,7 @@ mod tests {
             ..GABLE
         };
         let half_length = wing.length() / 2.0 + wing.overhang;
-        for (_, mesh) in wing.layers(Finishes::default()) {
+        for (_, _, mesh) in wing.layers(Finishes::default()) {
             let Some(VertexAttributeValues::Float32x3(positions)) =
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION)
             else {

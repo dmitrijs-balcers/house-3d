@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    paintable::{Finish, Paintable},
     surface::Surfaces,
 };
 use bevy::prelude::*;
@@ -42,6 +43,7 @@ fn spawn_posts(
     for post in &house.posts {
         let size = Vec3::new(post.size, post.top - post.bottom, post.size);
         commands.spawn((
+            Paintable::Finish(Finish::Trim),
             Mesh3d(meshes.add(trim.wrap(Cuboid::from_size(size).into())?)),
             surfaces.material(trim),
             Transform::from_xyz(post.at.x, post.bottom.midpoint(post.top), post.at.y),

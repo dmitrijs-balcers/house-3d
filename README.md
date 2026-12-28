@@ -19,11 +19,15 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
+| Click | Select a wall, floor, slab, roof, door or window frame, and choose its texture in the card at the top right |
+| Escape, or a click elsewhere | Close the texture card |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
 | H | Show or hide the roofs. The plan view always hides them |
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
+
+A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that suit the part, as a list or as icons. Roofs, trim, window frames and doors share one texture each across the house.
 
 The card at the top left shows the house name and total room area. Its controls do the same as P, T and H, and it lists only the controls and mouse gestures that work in the current view.
 
@@ -48,6 +52,9 @@ The card at the top left shows the house name and total room area. Its controls 
 - `src/fence.rs`: terrace fences
 - `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes or glTF models
 - `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
+- `src/selection.rs`: the part selected by a click, and its blue edges
+- `src/picker.rs`: the card that changes the texture of the selected part
+- `src/paintable.rs`: parts whose texture can change, the textures that suit them, and the edit of the house file
 - `src/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
 - `assets/`: textures and models, all CC0, and the Geist font under the OFL. Sources are in `assets/CREDITS.md`
 - `houses/`: one text file per house, including its finishes and the height of the ground. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.

@@ -1,11 +1,16 @@
-use bevy::{picking::hover::Hovered, prelude::*, ui_widgets::Button};
+use bevy::{
+    picking::hover::Hovered,
+    prelude::*,
+    ui::{Pressed, UiSystems},
+    ui_widgets::Button,
+};
 
 const FONT: &[u8] = include_bytes!("../assets/fonts/geist/Geist.ttf");
 
-pub(crate) const CARD_COLOR: Color = Color::WHITE;
+const CARD_COLOR: Color = Color::WHITE;
 const MUTED_COLOR: Color = Color::srgb(0.957, 0.957, 0.961);
-pub(crate) const HOVERED_COLOR: Color = Color::srgb(0.98, 0.98, 0.98);
-pub(crate) const PRESSED_COLOR: Color = BORDER_COLOR;
+const HOVERED_COLOR: Color = Color::srgb(0.98, 0.98, 0.98);
+const PRESSED_COLOR: Color = BORDER_COLOR;
 pub(crate) const TEXT_COLOR: Color = Color::srgb(0.035, 0.035, 0.043);
 pub(crate) const MUTED_TEXT_COLOR: Color = Color::srgb(0.443, 0.443, 0.478);
 const BORDER_COLOR: Color = Color::srgb(0.894, 0.894, 0.906);
@@ -13,10 +18,10 @@ const SWITCH_ON_COLOR: Color = Color::srgb(0.094, 0.094, 0.106);
 const SWITCH_OFF_COLOR: Color = Color::srgb(0.831, 0.831, 0.847);
 const SHADOW_COLOR: Color = Color::srgba(0.0, 0.0, 0.0, 0.12);
 
-pub(crate) const TITLE_PIXELS: f32 = 14.0;
-pub(crate) const TEXT_PIXELS: f32 = 12.0;
-pub(crate) const SMALL_TEXT_PIXELS: f32 = 10.0;
-pub(crate) const CONTROL_HEIGHT_PIXELS: f32 = 26.0;
+const TITLE_PIXELS: f32 = 14.0;
+const TEXT_PIXELS: f32 = 12.0;
+const SMALL_TEXT_PIXELS: f32 = 10.0;
+const CONTROL_HEIGHT_PIXELS: f32 = 26.0;
 const CARD_PADDING_PIXELS: f32 = 12.0;
 const CARD_RADIUS_PIXELS: f32 = 10.0;
 const CONTROL_RADIUS_PIXELS: f32 = 6.0;
@@ -26,9 +31,55 @@ const KEY_PIXELS: f32 = 16.0;
 const SWITCH_WIDTH_PIXELS: f32 = 26.0;
 const THUMB_PIXELS: f32 = 12.0;
 const THUMB_INSET_PIXELS: f32 = 1.0;
+pub(crate) const SMALL_SWATCH_PIXELS: f32 = 18.0;
+pub(crate) const LARGE_SWATCH_PIXELS: f32 = 40.0;
+const ICON_RING_PIXELS: f32 = 2.0;
+const PICTOGRAM_PIXELS: f32 = 14.0;
+const PICTOGRAM_GAP_PIXELS: f32 = 2.0;
+
+#[derive(Component, Clone, Copy, PartialEq)]
+pub(crate) struct ButtonColors {
+    idle: Color,
+    hovered: Color,
+    pressed: Color,
+}
+
+impl ButtonColors {
+    pub(crate) const TAB: Self = Self {
+        idle: Color::NONE,
+        hovered: Color::NONE,
+        pressed: PRESSED_COLOR,
+    };
+    pub(crate) const CHOSEN_TAB: Self = Self::fixed(CARD_COLOR);
+    pub(crate) const ROW: Self = Self {
+        hovered: HOVERED_COLOR,
+        ..Self::TAB
+    };
+    pub(crate) const CHOSEN_ROW: Self = Self::fixed(MUTED_COLOR);
+    pub(crate) const ICON: Self = Self {
+        hovered: BORDER_COLOR,
+        ..Self::TAB
+    };
+    pub(crate) const CHOSEN_ICON: Self = Self::fixed(SWITCH_ON_COLOR);
+
+    const fn fixed(color: Color) -> Self {
+        Self {
+            idle: color,
+            hovered: color,
+            pressed: color,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Pictogram {
+    Lines,
+    Squares,
+}
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, set_default_font);
+    app.add_systems(Startup, set_default_font)
+        .add_systems(PostUpdate, color_buttons.before(UiSystems::Prepare));
 }
 
 fn set_default_font(mut fonts: ResMut<Assets<Font>>) -> Result {
@@ -36,7 +87,22 @@ fn set_default_font(mut fonts: ResMut<Assets<Font>>) -> Result {
     Ok(())
 }
 
-pub(crate) fn text(content: &str, pixels: f32, weight: FontWeight, color: Color) -> impl Bundle {
+pub(crate) fn color_buttons(
+    mut buttons: Query<(&ButtonColors, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
+) {
+    for (colors, hovered, pressed, mut background) in &mut buttons {
+        let color = if pressed {
+            colors.pressed
+        } else if hovered.get() {
+            colors.hovered
+        } else {
+            colors.idle
+        };
+        background.set_if_neq(BackgroundColor(color));
+    }
+}
+
+fn text(content: &str, pixels: f32, weight: FontWeight, color: Color) -> impl Bundle {
     (
         Text::new(content),
         TextFont {
@@ -47,6 +113,14 @@ pub(crate) fn text(content: &str, pixels: f32, weight: FontWeight, color: Color)
         TextLayout::no_wrap(),
         TextColor(color),
     )
+}
+
+pub(crate) fn title(content: &str) -> impl Bundle {
+    text(content, TITLE_PIXELS, FontWeight::SEMIBOLD, TEXT_COLOR)
+}
+
+pub(crate) fn muted_text(content: &str) -> impl Bundle {
+    text(content, TEXT_PIXELS, FontWeight::NORMAL, MUTED_TEXT_COLOR)
 }
 
 pub(crate) fn label(content: &str) -> impl Bundle {
@@ -132,37 +206,140 @@ pub(crate) fn tab_list() -> impl Bundle {
             height: px(CONTROL_HEIGHT_PIXELS),
             padding: UiRect::all(px(TAB_INSET_PIXELS)),
             border_radius: BorderRadius::all(px(CONTROL_RADIUS_PIXELS)),
+            flex_shrink: 0.0,
             ..default()
         },
         BackgroundColor(MUTED_COLOR),
     )
 }
 
-pub(crate) fn tab() -> impl Bundle {
-    button(Node {
-        padding: UiRect::horizontal(px(10)),
-        align_items: AlignItems::Center,
-        border_radius: BorderRadius::all(px(CONTROL_RADIUS_PIXELS - TAB_INSET_PIXELS)),
-        ..default()
-    })
+pub(crate) fn tab(colors: ButtonColors) -> impl Bundle {
+    button(
+        colors,
+        Node {
+            padding: UiRect::horizontal(px(10)),
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(px(CONTROL_RADIUS_PIXELS - TAB_INSET_PIXELS)),
+            ..default()
+        },
+    )
+}
+
+pub(crate) fn pictogram_tab(
+    name: &str,
+    pictogram: Pictogram,
+    colors: ButtonColors,
+    color: Color,
+) -> impl Bundle {
+    (
+        // why: a screen reader cannot read a pictogram
+        AccessibleLabel::new(name),
+        tab(colors),
+        children![drawn(pictogram, color)],
+    )
+}
+
+fn drawn(pictogram: Pictogram, color: Color) -> impl Bundle {
+    let half = (PICTOGRAM_PIXELS - PICTOGRAM_GAP_PIXELS) / 2.0;
+    let (pieces, size) = match pictogram {
+        Pictogram::Lines => (3, Vec2::new(PICTOGRAM_PIXELS, 2.0)),
+        Pictogram::Squares => (4, Vec2::splat(half)),
+    };
+    (
+        Node {
+            width: px(PICTOGRAM_PIXELS),
+            height: px(PICTOGRAM_PIXELS),
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(PICTOGRAM_GAP_PIXELS),
+            align_content: AlignContent::SpaceBetween,
+            ..default()
+        },
+        Children::spawn(SpawnIter((0..pieces).map(move |_| {
+            (
+                Node {
+                    width: px(size.x),
+                    height: px(size.y),
+                    border_radius: BorderRadius::all(px(1)),
+                    ..default()
+                },
+                BackgroundColor(color),
+            )
+        }))),
+    )
 }
 
 pub(crate) fn switch_row() -> impl Bundle {
-    button(Node {
+    button(ButtonColors::ROW, row_reaching_past_text(row()))
+}
+
+pub(crate) fn choice_row(colors: ButtonColors) -> impl Bundle {
+    button(
+        colors,
+        row_reaching_past_text(Node {
+            justify_content: JustifyContent::Start,
+            column_gap: px(8),
+            ..row()
+        }),
+    )
+}
+
+fn row_reaching_past_text(row: Node) -> Node {
+    Node {
         // why: the hover color reaches past the text, which stays in line with the rest of the card
         margin: UiRect::horizontal(px(-SMALL_RADIUS_PIXELS)),
         padding: UiRect::horizontal(px(SMALL_RADIUS_PIXELS)),
         border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
-        ..row()
-    })
+        ..row
+    }
 }
 
-fn button(node: Node) -> impl Bundle {
+pub(crate) fn icon_grid() -> Node {
+    Node {
+        flex_wrap: FlexWrap::Wrap,
+        margin: UiRect::vertical(px(4)),
+        ..default()
+    }
+}
+
+pub(crate) fn choice_icon(colors: ButtonColors) -> impl Bundle {
+    button(
+        colors,
+        Node {
+            padding: UiRect::all(px(ICON_RING_PIXELS)),
+            border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS + ICON_RING_PIXELS)),
+            ..default()
+        },
+    )
+}
+
+pub(crate) fn swatch(pixels: f32, color: Color, texture: Option<Handle<Image>>) -> impl Bundle {
+    (
+        Node {
+            width: px(pixels),
+            height: px(pixels),
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
+            ..default()
+        },
+        BorderColor::all(BORDER_COLOR),
+        texture.map_or_else(
+            || ImageNode::solid_color(color),
+            |texture| {
+                ImageNode::new(texture)
+                    .with_color(color)
+                    .with_mode(NodeImageMode::Stretch)
+            },
+        ),
+    )
+}
+
+fn button(colors: ButtonColors, node: Node) -> impl Bundle {
     (
         Button,
         Hovered::default(),
         node,
-        BackgroundColor(Color::NONE),
+        BackgroundColor(colors.idle),
+        colors,
     )
 }
 

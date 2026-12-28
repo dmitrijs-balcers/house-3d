@@ -1,6 +1,7 @@
 use crate::{
     house::{Finishes, House, HouseRoot},
     outline::Outline,
+    paintable::{Finish, Paintable},
     surface::Surfaces,
 };
 use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
@@ -312,6 +313,7 @@ fn spawn_glass_and_doors(
                 } => {
                     let bars = window_bars(hole, columns, transom);
                     commands.spawn((
+                        Paintable::Finish(Finish::Frames),
                         Mesh3d(meshes.add(frames.wrap(frame(hole, wall.thickness(), bars)?)?)),
                         surfaces.material(frames),
                         wall.transform(),
@@ -319,6 +321,7 @@ fn spawn_glass_and_doors(
                     ));
                     let pane = Outline::new(hole.inset(CASING_WIDTH_METERS).corners().to_vec());
                     commands.spawn((
+                        Paintable::Finish(Finish::Frames),
                         Mesh3d(meshes.add(pane.upright_solid_mesh(GLASS_THICKNESS_METERS))),
                         MeshMaterial3d(glass.clone()),
                         // why: sunlight should reach the rooms
@@ -336,6 +339,7 @@ fn spawn_glass_and_doors(
                     let leaf = Cuboid::from_size(open_leaf_size(bounds));
                     let center = open_leaf_center(bounds, hinge, opens, wall.thickness());
                     commands.spawn((
+                        Paintable::Finish(Finish::Doors),
                         Mesh3d(meshes.add(doors.wrap(leaf.into())?)),
                         surfaces.material(doors),
                         wall.transform() * Transform::from_translation(center),
@@ -349,6 +353,7 @@ fn spawn_glass_and_doors(
                 } => {
                     let leaf = Outline::new(hole.inset(CASING_WIDTH_METERS).corners().to_vec());
                     commands.spawn((
+                        Paintable::Finish(Finish::Entrance),
                         Mesh3d(meshes.add(entrance.wrap(frame(
                             hole,
                             wall.thickness(),
@@ -364,6 +369,7 @@ fn spawn_glass_and_doors(
                         Hinge::End => hole.left + from_edge,
                     };
                     commands.spawn((
+                        Paintable::Finish(Finish::Entrance),
                         Mesh3d(meshes.add(Cuboid::from_size(HANDLE_SIZE))),
                         MeshMaterial3d(steel.clone()),
                         wall.transform() * Transform::from_xyz(x, HANDLE_HEIGHT_METERS, 0.0),

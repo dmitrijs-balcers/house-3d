@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    paintable::Paintable,
     surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
@@ -27,13 +28,18 @@ fn spawn_slabs(
     mut meshes: ResMut<Assets<Mesh>>,
     surfaces: Res<Surfaces>,
 ) -> Result {
-    for (number, slab) in (1..).zip(&house.slabs) {
+    for (number, slab) in house.slabs.iter().enumerate() {
         if let Err(problem) = slab.outline.check() {
-            warn!("Skipping slab {number} ({:?}): {problem:?}", slab.surface);
+            warn!(
+                "Skipping slab {} ({:?}): {problem:?}",
+                number + 1,
+                slab.surface
+            );
             continue;
         }
         let mesh = slab.outline.solid_mesh_below(slab.thickness);
         commands.spawn((
+            Paintable::Slab(number),
             Mesh3d(meshes.add(slab.surface.wrap(mesh)?)),
             surfaces.material(slab.surface),
             Transform::from_xyz(0.0, slab.top, 0.0),

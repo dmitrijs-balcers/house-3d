@@ -2,6 +2,7 @@ use crate::{
     house::{House, HouseRoot},
     opening::{Hole, Opening, Side},
     outline::Outline,
+    paintable::Paintable,
     roof::{Roof, RoofPart},
     surface::{Surface, Surfaces},
 };
@@ -21,8 +22,9 @@ pub(crate) struct Wall {
     end: Vec2,
     thickness: f32,
     height: f32,
-    surface: Surface,
-    lining: Option<Side>,
+    pub(crate) surface: Surface,
+    pub(crate) lining: Option<Side>,
+    pub(crate) lining_surface: Surface,
     openings: Vec<Opening>,
 }
 
@@ -36,8 +38,9 @@ pub(crate) struct WallEntry {
     thickness: Option<f32>,
     height: Option<f32>,
     surface: Option<Surface>,
-    // why: the side that shows the plaster of the room instead of the wall's own surface
+    // why: the side that shows the surface of the room instead of the wall's own surface
     lining: Option<Side>,
+    lining_surface: Option<Surface>,
     #[serde(default)]
     openings: Vec<Opening>,
 }
@@ -80,13 +83,21 @@ impl WallEntry {
                 .or(wall_type.surface)
                 .unwrap_or(Surface::Plaster),
             lining: self.lining,
+            lining_surface: self.lining_surface.unwrap_or(Surface::Plaster),
             openings: self.openings,
         })
     }
 }
 
 #[derive(Clone, Copy)]
+enum LayerSide {
+    Body,
+    Lining,
+}
+
+#[derive(Clone, Copy)]
 struct Layer {
+    side: LayerSide,
     surface: Surface,
     thickness: f32,
     offset: f32,
@@ -171,6 +182,7 @@ impl Wall {
 
     fn layers(&self) -> Vec<Layer> {
         let body = Layer {
+            side: LayerSide::Body,
             surface: self.surface,
             thickness: self.thickness,
             offset: 0.0,
@@ -186,7 +198,8 @@ impl Wall {
                 ..body
             },
             Layer {
-                surface: Surface::Plaster,
+                side: LayerSide::Lining,
+                surface: self.lining_surface,
                 thickness: LINING_METERS,
                 offset: towards_lining * (self.thickness - LINING_METERS) / 2.0,
             },
@@ -347,7 +360,7 @@ fn spawn_walls(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
 ) -> Result {
-    for wall in &house.walls {
+    for (number, wall) in house.walls.iter().enumerate() {
         let checked = wall.check_openings(&house.roofs);
         for (opening, misfit) in checked.rejected {
             warn!(
@@ -362,11 +375,16 @@ fn spawn_walls(
             .collect();
         let parts = solid_parts(wall.face(), holes);
         for layer in wall.layers() {
+            let paintable = match layer.side {
+                LayerSide::Body => Paintable::Wall(number),
+                LayerSide::Lining => Paintable::Lining(number),
+            };
             let mut look = |part: &Outline| -> Result<_, GenerateTangentsError> {
                 let mesh = layer
                     .surface
                     .wrap(part.upright_solid_mesh(layer.thickness))?;
                 Ok((
+                    paintable,
                     Mesh3d(meshes.add(mesh)),
                     surfaces.material(layer.surface),
                     wall.transform() * Transform::from_xyz(0.0, 0.0, layer.offset),
@@ -383,6 +401,7 @@ fn spawn_walls(
         let seam = Vec3::new(SEAM_SIZE_METERS, wall.height, 2.0 * SEAM_SIZE_METERS);
         for middle in wall.seams() {
             commands.spawn((
+                Paintable::Wall(number),
                 Mesh3d(meshes.add(Cuboid::from_size(seam))),
                 surfaces.material(wall.surface),
                 wall.transform() * Transform::from_translation(middle),
@@ -407,6 +426,7 @@ mod tests {
             height: 2.7,
             surface: Surface::Plaster,
             lining: None,
+            lining_surface: Surface::Plaster,
             openings: Vec::new(),
         }
     }
