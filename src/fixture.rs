@@ -275,6 +275,17 @@ fn rounded_block(half_size: Vec3, rounding: f32) -> (Mesh, Vec<Vec3>) {
 }
 
 impl Fixture {
+    pub(crate) fn uses_water(&self) -> bool {
+        matches!(
+            self.kind,
+            FixtureKind::Bathtub
+                | FixtureKind::LaundryTower
+                | FixtureKind::Shower
+                | FixtureKind::Sink
+                | FixtureKind::Toilet
+        )
+    }
+
     pub(crate) fn check(&self) -> Result<(), FixtureProblem> {
         let size = self.size();
         if !size.cmple(Vec2::splat(MAX_SIZE_METERS)).all() {

@@ -1,20 +1,69 @@
 use crate::{
+    build_up::{self, LayerEntry, Material, MaterialLayer},
     house::{House, HouseRoot},
     outline::Outline,
     paintable::Paintable,
+    price::Euros,
     surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
 use serde::Deserialize;
+use std::collections::HashMap;
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize)]
+#[serde(rename = "Slab", deny_unknown_fields)]
+pub(crate) struct SlabEntry {
+    outline: Outline,
+    #[serde(default)]
+    top: f32,
+    thickness: f32,
+    surface: Surface,
+    #[serde(rename = "type")]
+    type_name: Option<String>,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct SlabType {
+    // why: from top to bottom, and with the ground works that the drawn slab does not show
+    layers: Vec<LayerEntry>,
+    edge_meter: Option<Euros>,
+}
+
+#[derive(Debug, Clone)]
 pub(crate) struct Slab {
     pub(crate) outline: Outline,
-    #[serde(default)]
     pub(crate) top: f32,
     thickness: f32,
     pub(crate) surface: Surface,
+    pub(crate) layers: Vec<MaterialLayer>,
+    pub(crate) edge_meter: Option<Euros>,
+}
+
+impl SlabEntry {
+    pub(crate) fn resolve(
+        self,
+        types: &HashMap<String, SlabType>,
+        materials: &HashMap<String, Material>,
+    ) -> Result<Slab, String> {
+        let slab_type = self
+            .type_name
+            .map(|name| {
+                types
+                    .get(&name)
+                    .ok_or_else(|| format!("a slab has unknown type \"{name}\""))
+            })
+            .transpose()?;
+        let layers = slab_type.map_or(&[][..], |slab_type| &slab_type.layers);
+        Ok(Slab {
+            outline: self.outline,
+            top: self.top,
+            thickness: self.thickness,
+            surface: self.surface,
+            layers: build_up::resolve_stack("a slab", layers, materials)?,
+            edge_meter: slab_type.and_then(|slab_type| slab_type.edge_meter),
+        })
+    }
 }
 
 pub fn plugin(app: &mut App) {

@@ -1,7 +1,7 @@
 use crate::{
     house::House,
-    opening::{DoorKind, Opening},
     paintable::{Finish, Paintable},
+    price::{self, Coverage, Estimate},
     roof::Roof,
     selection::{Deselect, Selection},
     widget,
@@ -47,27 +47,9 @@ impl Measure {
                 house.roofs.iter().map(Roof::flat_area).sum(),
             ),
             Paintable::Finish(Finish::Trim | Finish::Posts) => return None,
-            Paintable::Finish(Finish::Frames) => openings(house, "Windows", |opening| {
-                matches!(opening, Opening::Window { .. })
-            }),
-            Paintable::Finish(Finish::Entrance) => openings(house, "Front doors", |opening| {
-                matches!(
-                    opening,
-                    Opening::Door {
-                        kind: DoorKind::Entrance,
-                        ..
-                    }
-                )
-            }),
-            Paintable::Finish(Finish::Doors) => openings(house, "Inside doors", |opening| {
-                matches!(
-                    opening,
-                    Opening::Door {
-                        kind: DoorKind::Interior,
-                        ..
-                    }
-                )
-            }),
+            Paintable::Finish(finish @ Finish::Frames) => openings(house, "Windows", finish),
+            Paintable::Finish(finish @ Finish::Entrance) => openings(house, "Front doors", finish),
+            Paintable::Finish(finish @ Finish::Doors) => openings(house, "Inside doors", finish),
         };
         Some(Self {
             label,
@@ -76,15 +58,10 @@ impl Measure {
     }
 }
 
-fn openings(house: &House, name: &str, is_counted: impl Fn(&Opening) -> bool) -> (String, f32) {
-    let areas: Vec<f32> = house
-        .walls
-        .iter()
-        .flat_map(|wall| wall.check_openings(&house.roofs).fitting)
-        .filter(is_counted)
-        .map(|opening| opening.hole().area())
-        .collect();
-    (format!("{name} ({})", areas.len()), areas.iter().sum())
+fn openings(house: &House, name: &str, finish: Finish) -> (String, f32) {
+    let openings = house.openings(finish);
+    let area = openings.iter().map(|opening| opening.hole().area()).sum();
+    (format!("{name} ({})", openings.len()), area)
 }
 
 pub fn plugin(app: &mut App) {
@@ -110,32 +87,75 @@ fn show_measure(
     for card in &previous {
         commands.entity(card).despawn();
     }
-    let Some(measure) = house
-        .zip(selection.0)
-        .and_then(|(house, part)| Measure::of(part, &house))
-    else {
+    let Some(house) = house else {
         return;
     };
-    commands.spawn((
-        MeasureCard,
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: px(widget::SCREEN_EDGE_PIXELS),
-            right: px(widget::SCREEN_EDGE_PIXELS),
-            ..default()
-        },
-        children![(
-            widget::card(CARD_WIDTH_PIXELS),
-            children![
-                widget::title("Area"),
-                (
-                    widget::row(),
-                    children![
-                        widget::muted_text(&measure.label),
-                        widget::title(&format!("{:.1} m²", measure.square_meters)),
-                    ],
-                ),
-            ],
-        )],
-    ));
+    let groups = match selection.0 {
+        Some(_) => Vec::new(),
+        None => price::of_house(&house),
+    };
+    let measure = selection.0.and_then(|part| Measure::of(part, &house));
+    let estimate = match selection.0 {
+        Some(part) => price::of_part(part, &house),
+        None => Some(groups.iter().map(|(_, estimate)| *estimate).sum())
+            .filter(|total: &Estimate| total.euros > 0.0),
+    };
+    if measure.is_none() && estimate.is_none() {
+        return;
+    }
+    commands
+        .spawn((
+            MeasureCard,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(widget::SCREEN_EDGE_PIXELS),
+                right: px(widget::SCREEN_EDGE_PIXELS),
+                ..default()
+            },
+        ))
+        .with_children(|corner| {
+            corner
+                .spawn(widget::card(CARD_WIDTH_PIXELS))
+                .with_children(|card| {
+                    if let Some(measure) = &measure {
+                        card.spawn(widget::title("Area"));
+                        let area = format!("{:.1} m²", measure.square_meters);
+                        card.spawn(value_row(&measure.label, &area));
+                    }
+                    if measure.is_some() && estimate.is_some() {
+                        card.spawn(widget::separator());
+                    }
+                    if let Some(estimate) = estimate {
+                        fill_with_price(card, &groups, estimate);
+                    }
+                });
+        });
+}
+
+fn fill_with_price(
+    card: &mut ChildSpawnerCommands,
+    groups: &[(&'static str, Estimate)],
+    total: Estimate,
+) {
+    card.spawn(widget::title("Price of materials"));
+    for (name, estimate) in groups.iter().filter(|(_, estimate)| estimate.euros > 0.0) {
+        card.spawn((
+            widget::row(),
+            children![widget::muted_text(name), widget::label(&estimate.text()),],
+        ));
+    }
+    if !groups.is_empty() {
+        card.spawn(widget::separator());
+    }
+    card.spawn(value_row("Total", &total.text()));
+    if total.euros > 0.0 && total.coverage == Coverage::Partial {
+        card.spawn(widget::muted_text("Some parts have no price"));
+    }
+}
+
+fn value_row(name: &str, value: &str) -> impl Bundle {
+    (
+        widget::row(),
+        children![widget::muted_text(name), widget::title(value)],
+    )
 }

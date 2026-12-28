@@ -2,11 +2,13 @@ use crate::{
     build_up::{self, Material, MaterialLayer, Part, RoofLayers},
     fence::Fence,
     fixture::Fixture,
-    paintable::Paintable,
+    opening::{DoorKind, Opening},
+    paintable::{Finish, Paintable},
     post::Post,
+    price::Prices,
     roof::Roof,
     room::Room,
-    slab::Slab,
+    slab::{Slab, SlabEntry, SlabType},
     surface::Surface,
     wall::{Wall, WallEntry, WallType},
 };
@@ -39,11 +41,13 @@ pub(crate) struct House {
     pub(crate) name: String,
     pub(crate) ground: f32,
     pub(crate) finishes: Finishes,
+    pub(crate) prices: Prices,
     pub(crate) walls: Vec<Wall>,
     pub(crate) slabs: Vec<Slab>,
     pub(crate) rooms: Vec<Room>,
     pub(crate) roofs: Vec<Roof>,
-    pub(crate) gable_layers: Vec<MaterialLayer>,
+    tile_layers: Vec<MaterialLayer>,
+    metal_layers: Vec<MaterialLayer>,
     pub(crate) flat_layers: Vec<MaterialLayer>,
     pub(crate) window_parts: Vec<Part>,
     pub(crate) posts: Vec<Post>,
@@ -60,6 +64,8 @@ struct HouseEntry {
     ground: f32,
     #[serde(default)]
     finishes: Finishes,
+    #[serde(default)]
+    prices: Prices,
     wall_height: Option<f32>,
     #[serde(default)]
     materials: HashMap<String, Material>,
@@ -67,7 +73,9 @@ struct HouseEntry {
     wall_types: HashMap<String, WallType>,
     walls: Vec<WallEntry>,
     #[serde(default)]
-    slabs: Vec<Slab>,
+    slab_types: HashMap<String, SlabType>,
+    #[serde(default)]
+    slabs: Vec<SlabEntry>,
     #[serde(default)]
     rooms: Vec<Room>,
     #[serde(default)]
@@ -123,19 +131,24 @@ impl TryFrom<HouseEntry> for House {
             .into_iter()
             .map(|wall| wall.resolve(&entry.wall_types, &entry.materials, entry.wall_height))
             .collect::<Result<_, _>>()?;
+        let slabs = entry
+            .slabs
+            .into_iter()
+            .map(|slab| slab.resolve(&entry.slab_types, &entry.materials))
+            .collect::<Result<_, _>>()?;
+        let roof = |layers| build_up::resolve_stack("a roof", layers, &entry.materials);
         Ok(Self {
             name: entry.name,
             ground: entry.ground,
             finishes: entry.finishes,
+            prices: entry.prices,
             walls,
-            slabs: entry.slabs,
+            slabs,
             rooms: entry.rooms,
             roofs: entry.roofs,
-            gable_layers: build_up::resolve_roof_layers(
-                &entry.roof_layers.gable,
-                &entry.materials,
-            )?,
-            flat_layers: build_up::resolve_roof_layers(&entry.roof_layers.flat, &entry.materials)?,
+            tile_layers: roof(&entry.roof_layers.gable)?,
+            metal_layers: roof(&entry.roof_layers.metal)?,
+            flat_layers: roof(&entry.roof_layers.flat)?,
             window_parts: entry.window_parts,
             posts: entry.posts,
             fences: entry.fences,
@@ -155,6 +168,36 @@ impl House {
 
     pub(crate) fn floor_area(&self) -> f32 {
         self.rooms.iter().map(|room| room.outline.area()).sum()
+    }
+
+    pub(crate) fn gable_layers(&self) -> &[MaterialLayer] {
+        if self.finishes.roof == Surface::StandingSeam && !self.metal_layers.is_empty() {
+            &self.metal_layers
+        } else {
+            &self.tile_layers
+        }
+    }
+
+    pub(crate) fn openings(&self, finish: Finish) -> Vec<Opening> {
+        self.walls
+            .iter()
+            .flat_map(|wall| wall.check_openings(&self.roofs).fitting)
+            .filter(|opening| {
+                let own_finish = match opening {
+                    Opening::Window { .. } => Finish::Frames,
+                    Opening::Door {
+                        kind: DoorKind::Entrance,
+                        ..
+                    } => Finish::Entrance,
+                    Opening::Door {
+                        kind: DoorKind::Interior,
+                        ..
+                    } => Finish::Doors,
+                    Opening::Gap { .. } => return false,
+                };
+                own_finish == finish
+            })
+            .collect()
     }
 
     fn center(&self) -> Vec2 {

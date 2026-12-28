@@ -32,7 +32,9 @@ A chosen texture is saved in the house file at once, and the rest of the file st
 
 The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up. Trim, which is the edges of gable roofs, and posts have no area.
 
-The card at the bottom left shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting the tiles or the edge of a gable roof shows the same layers. Selecting a flat roof shows its layers without a U-value, and selecting window frames or the front door shows the parts they are made of. The card appears only for parts that the house file describes.
+The same card estimates the price of materials: of the whole house when nothing is selected, and of the selected part otherwise. It follows the geometry and the chosen textures by itself, so standing seam metal replaces the price of the boards or tiles it covers. A wall counts whole, with its layers and both surfaces but without its windows and doors, whichever side is selected. Roofs, windows, doors, trim and posts are added up across the house, like their textures. It also counts the foundation down to its geotextile, a glued beam under each ridge, pipes to each fixture that uses water, and assembly materials by floor area. It leaves out work, machines, documents, transport, waste, wiring, heating and ventilation units, and furniture and bathroom fixtures. Parts without a known price are left out and the card says so.
+
+The card at the bottom left shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting the tiles or the edge of a gable roof shows the same layers. Selecting a flat roof or a slab shows its layers without a U-value, and selecting window frames or the front door shows the parts they are made of. The card appears only for parts that the house file describes.
 
 The card at the top left shows the house name and total room area. Its controls do the same as P, T, H and O, and it lists only the controls and mouse gestures that work in the current view.
 
@@ -60,7 +62,8 @@ The card at the top left shows the house name and total room area. Its controls 
 - `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
 - `src/selection.rs`: the part selected by a click, and its blue edges
 - `src/picker.rs`: the card that changes the texture of the selected part
-- `src/measure.rs`: the card with the area of the selected part
+- `src/measure.rs`: the card with the area of the selected part and the price
+- `src/price.rs`: estimates the price of materials for a part and for the whole house
 - `src/build_up.rs`: materials and wall layers, their U-value, and the card that shows them
 - `src/paintable.rs`: parts whose texture can change, the textures that suit them, and the edit of the house file
 - `src/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
@@ -89,7 +92,10 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - Layers run from outside to inside. Membranes have the thickness 0.0.
 - One layer may leave out its thickness and takes what the others leave of the wall. Otherwise the layers must add up to the wall's thickness within 2 mm.
 - `link` must start with `https://`.
-- `roof_layers: RoofLayers(gable: [...], flat: [...])` lists the layers of the roofs in the same way. Each one needs a thickness, and they may add up to more than the drawn roof.
+- `price` of a material is `Area(...)`, `Volume(...)` or `Length(...)`, in euros per m², m³ or m. A layer whose material is priced by length needs a `spacing`, the distance between its battens in meters.
+- `prices: Prices(...)` holds the other prices in euros: `stud_cubic_meter`, `window_square_meter`, `entrance_door`, `inside_door`, `trim_meter`, `ridge_beam_meter`, `ridge_cap_meter`, `mouse_barrier_meter`, `post_meter`, `fence_meter`, `water_point`, `assembly_square_meter`, and `surface_square_meter: { Plaster: 2.0 }` with one entry per texture. Each one is optional.
+- `roof_layers: RoofLayers(gable: [...], flat: [...])` lists the layers of the roofs in the same way. `metal: [...]` replaces `gable` when the roof has the `StandingSeam` texture. Each one needs a thickness, and they may add up to more than the drawn roof.
+- `slab_types: { "foundation": SlabType(edge_meter: 60, layers: [...]) }` lists the layers of slabs from top to bottom, and the price of their edge in euros per meter. A slab uses one with `type: "foundation"`.
 - `window_parts: [Part(name: "...", link: "...")]` lists the parts of windows and front doors.
 
 ## Development

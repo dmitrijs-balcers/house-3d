@@ -1,6 +1,7 @@
 use crate::{
     house::House,
     paintable::{Finish, Paintable},
+    price::UnitPrice,
     selection::{Deselect, Selection},
     widget,
 };
@@ -56,6 +57,8 @@ pub(crate) struct Part {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct RoofLayers {
     pub(crate) gable: Vec<LayerEntry>,
+    // why: metal sheets lie on boards and underlay, not on the battens that tiles need
+    pub(crate) metal: Vec<LayerEntry>,
     pub(crate) flat: Vec<LayerEntry>,
 }
 
@@ -65,6 +68,7 @@ pub(crate) struct Material {
     name: String,
     fill: Fill,
     link: Option<Link>,
+    price: Option<UnitPrice>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -110,6 +114,8 @@ pub(crate) struct LayerEntry {
     material: String,
     thickness: Option<f32>,
     studs: Option<Studs>,
+    // why: battens lie apart, so their price per meter needs the distance between them
+    spacing: Option<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -117,8 +123,10 @@ pub(crate) struct MaterialLayer {
     name: String,
     fill: Fill,
     link: Option<Link>,
-    thickness: f32,
+    pub(crate) thickness: f32,
     studs: Option<Studs>,
+    pub(crate) spacing: Option<f32>,
+    pub(crate) price: Option<UnitPrice>,
 }
 
 impl LayerEntry {
@@ -128,7 +136,12 @@ impl LayerEntry {
         leftover: f32,
     ) -> Result<MaterialLayer, String> {
         let key = &self.material;
-        let Material { name, fill, link } = materials
+        let Material {
+            name,
+            fill,
+            link,
+            price,
+        } = materials
             .get(key)
             .ok_or_else(|| format!("has unknown material \"{key}\""))?;
         if fill
@@ -157,23 +170,36 @@ impl LayerEntry {
                 "has a layer of \"{key}\" with studs that do not fit their spacing"
             ));
         }
+        if self.spacing.is_some_and(|spacing| !is_positive(spacing)) {
+            return Err(format!("has a layer of \"{key}\" with a wrong spacing"));
+        }
+        if matches!(price, Some(UnitPrice::Length(_))) && self.spacing.is_none() {
+            return Err(format!(
+                "has a layer of \"{key}\" with a price per meter but no spacing"
+            ));
+        }
         Ok(MaterialLayer {
             name: name.clone(),
             fill: *fill,
             link: link.clone(),
             thickness: self.thickness.unwrap_or(leftover),
             studs: self.studs,
+            spacing: self.spacing,
+            price: *price,
         })
     }
 }
 
 impl MaterialLayer {
+    pub(crate) fn stud_share(&self) -> f32 {
+        self.studs.map_or(0.0, |studs| studs.width / studs.spacing)
+    }
+
     fn resistance(&self) -> f32 {
         let Some(conductivity) = self.fill.conductivity() else {
             return 0.0;
         };
-        let timber_share = self.studs.map_or(0.0, |studs| studs.width / studs.spacing);
-        self.thickness / conductivity.lerp(TIMBER_CONDUCTIVITY, timber_share)
+        self.thickness / conductivity.lerp(TIMBER_CONDUCTIVITY, self.stud_share())
     }
 }
 
@@ -215,19 +241,20 @@ pub(crate) fn resolve_layers(
     }
 }
 
-// why: a drawn roof shows only its edge, so its layers need not add up to the drawn thickness
-pub(crate) fn resolve_roof_layers(
+// why: drawn roofs and slabs are simplified, so their layers need not add up to the drawn thickness
+pub(crate) fn resolve_stack(
+    place: &str,
     entries: &[LayerEntry],
     materials: &HashMap<String, Material>,
 ) -> Result<Vec<MaterialLayer>, String> {
     if entries.iter().any(|entry| entry.thickness.is_none()) {
-        return Err("a roof has a layer without a thickness".into());
+        return Err(format!("{place} has a layer without a thickness"));
     }
     entries
         .iter()
         .map(|entry| entry.resolve(materials, 0.0))
         .collect::<Result<_, _>>()
-        .map_err(|error| format!("a roof {error}"))
+        .map_err(|error| format!("{place} {error}"))
 }
 
 // why: the lower limit method of ISO 6946, where heat spreads evenly between studs and insulation
@@ -245,6 +272,12 @@ fn u_value(layers: &[MaterialLayer]) -> f32 {
         .map(MaterialLayer::resistance)
         .sum();
     1.0 / (INNER_SURFACE_RESISTANCE + sheltered + outer_surface)
+}
+
+fn is_insulated(layers: &[MaterialLayer]) -> bool {
+    layers
+        .iter()
+        .any(|layer| matches!(layer.fill, Fill::Insulation(_)))
 }
 
 fn millimeters(meters: f32) -> String {
@@ -268,14 +301,21 @@ impl<'a> Section<'a> {
                 } else {
                     Faces::Rooms
                 };
-                ("Layers", &wall.layers, faces)
+                ("Layers", wall.layers.as_slice(), faces)
             }
             Paintable::Finish(Finish::Roof | Finish::Trim) => {
-                ("Layers", &house.gable_layers, Faces::OutdoorsAndRoom)
+                ("Layers", house.gable_layers(), Faces::OutdoorsAndRoom)
             }
-            Paintable::Finish(Finish::FlatRoof) => {
-                ("Flat roof layers", &house.flat_layers, Faces::Outdoors)
-            }
+            Paintable::Finish(Finish::FlatRoof) => (
+                "Flat roof layers",
+                house.flat_layers.as_slice(),
+                Faces::Outdoors,
+            ),
+            Paintable::Slab(number) => (
+                "Slab layers",
+                house.slabs.get(number)?.layers.as_slice(),
+                Faces::Outdoors,
+            ),
             _ => return None,
         };
         (!layers.is_empty()).then(|| Self {
@@ -286,7 +326,8 @@ impl<'a> Section<'a> {
                 Faces::Outdoors => Some(["Top", "Bottom"]),
                 Faces::Rooms => None,
             },
-            u_value: matches!(faces, Faces::OutdoorsAndRoom).then(|| u_value(layers)),
+            u_value: (matches!(faces, Faces::OutdoorsAndRoom) && is_insulated(layers))
+                .then(|| u_value(layers)),
         })
     }
 }
@@ -657,7 +698,7 @@ mod tests {
         let outer: Vec<_> = house
             .walls
             .iter()
-            .filter(|wall| wall.lining.is_some() && !wall.layers.is_empty())
+            .filter(|wall| wall.lining.is_some() && is_insulated(&wall.layers))
             .collect();
         assert!(!outer.is_empty());
         for wall in outer {

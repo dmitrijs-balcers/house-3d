@@ -111,6 +111,20 @@ impl Roof {
         }
     }
 
+    pub(crate) fn ridge_length(&self) -> f32 {
+        match self {
+            Self::Gable(gable) if gable.check().is_ok() => gable.length(),
+            _ => 0.0,
+        }
+    }
+
+    pub(crate) fn trim_length(&self) -> f32 {
+        match self {
+            Self::Gable(gable) if gable.check().is_ok() => gable.trim_length(),
+            _ => 0.0,
+        }
+    }
+
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes).to_vec(),
@@ -293,6 +307,16 @@ impl Gable {
             RidgeEnd::Valley => whole - 2.0 * half_width.powi(2),
         };
         seen_from_above / self.pitch.to_radians().cos()
+    }
+
+    fn trim_length(&self) -> f32 {
+        let half_width = self.width / 2.0 + self.overhang;
+        let sloped_edge = half_width / self.pitch.to_radians().cos();
+        let (gable_ends, eaves) = match self.end {
+            RidgeEnd::Gable => (2.0, self.length_with_overhangs()),
+            RidgeEnd::Valley => (1.0, self.length_with_overhangs() - half_width),
+        };
+        2.0 * (gable_ends * sloped_edge + eaves)
     }
 
     fn cross_section(&self, above_underside: f32, up: f32) -> Outline {
@@ -515,6 +539,18 @@ mod tests {
         ] {
             let area = Gable { end, ..GABLE }.tiled_area();
             assert!((area - seen_from_above * slope).abs() < 1e-3, "{area}");
+        }
+    }
+
+    #[test]
+    fn trim_runs_along_the_eaves_and_open_gable_ends() {
+        let sloped_edge = 4.5 * 2.0_f32.sqrt();
+        for (end, expected) in [
+            (RidgeEnd::Gable, 4.0 * sloped_edge + 2.0 * 11.0),
+            (RidgeEnd::Valley, 2.0 * sloped_edge + 2.0 * 6.5),
+        ] {
+            let length = Gable { end, ..GABLE }.trim_length();
+            assert!((length - expected).abs() < 1e-3, "{length}");
         }
     }
 

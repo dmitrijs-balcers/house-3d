@@ -16,6 +16,7 @@ mod paintable;
 mod picker;
 mod plan;
 mod post;
+mod price;
 mod roof;
 mod room;
 mod scene;

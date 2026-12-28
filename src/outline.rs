@@ -42,6 +42,10 @@ impl Outline {
         signed_area(&self.0).abs()
     }
 
+    pub(crate) fn perimeter(&self) -> f32 {
+        self.sides().map(|(from, to)| from.distance(to)).sum()
+    }
+
     pub(crate) fn check(&self) -> Result<(), OutlineProblem> {
         if self.0.len() < 3 {
             Err(OutlineProblem::TooFewPoints)

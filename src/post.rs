@@ -17,6 +17,10 @@ pub(crate) struct Post {
 }
 
 impl Post {
+    pub(crate) fn height(&self) -> f32 {
+        self.top - self.bottom
+    }
+
     pub(crate) fn footprint(&self) -> Outline {
         let half = self.size / 2.0;
         Outline::new(vec![
@@ -41,7 +45,7 @@ fn spawn_posts(
 ) -> Result {
     let surface = house.finishes.posts;
     for post in &house.posts {
-        let size = Vec3::new(post.size, post.top - post.bottom, post.size);
+        let size = Vec3::new(post.size, post.height(), post.size);
         commands.spawn((
             Paintable::Finish(Finish::Posts),
             Mesh3d(meshes.add(surface.wrap(Cuboid::from_size(size).into())?)),

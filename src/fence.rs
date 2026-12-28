@@ -17,6 +17,10 @@ pub(crate) struct Fence {
 }
 
 impl Fence {
+    pub(crate) fn length(&self) -> f32 {
+        self.start.distance(self.end)
+    }
+
     pub(crate) fn footprint(&self) -> Outline {
         let to_face = (self.end - self.start).normalize_or_zero().perp() * THICKNESS_METERS / 2.0;
         Outline::new(vec![
@@ -40,11 +44,7 @@ fn spawn_fences(
     mut meshes: ResMut<Assets<Mesh>>,
 ) -> Result {
     for fence in &house.fences {
-        let size = Vec3::new(
-            fence.start.distance(fence.end),
-            fence.height,
-            THICKNESS_METERS,
-        );
+        let size = Vec3::new(fence.length(), fence.height, THICKNESS_METERS);
         let middle = fence.start.midpoint(fence.end);
         // why: plan y becomes world z, which reverses the direction of a turn around Y
         let turn = -(fence.end - fence.start).to_angle();

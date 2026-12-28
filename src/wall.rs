@@ -187,7 +187,7 @@ impl Wall {
     fn face(&self) -> Rect {
         Rect {
             min: Vec2::ZERO,
-            max: Vec2::new(self.start.distance(self.end), self.height),
+            max: Vec2::new(self.length(), self.height),
         }
     }
 
@@ -208,6 +208,10 @@ impl Wall {
                 .collect(),
             parts: solid_parts(self.face(), holes),
         }
+    }
+
+    pub(crate) fn length(&self) -> f32 {
+        self.start.distance(self.end)
     }
 
     pub(crate) fn side_area(&self, roofs: &[Roof]) -> f32 {
