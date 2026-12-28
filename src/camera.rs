@@ -29,7 +29,7 @@ pub(crate) enum View {
 }
 
 impl View {
-    fn toggled(self) -> Self {
+    pub(crate) fn toggled(self) -> Self {
         match self {
             Self::Orbit => Self::Plan,
             Self::Plan => Self::Orbit,

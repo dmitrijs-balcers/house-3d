@@ -2,6 +2,7 @@ mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
 mod house;
+mod hud;
 mod opening;
 mod outline;
 mod plan;
@@ -36,6 +37,7 @@ fn main() -> AppExit {
             plan::plugin,
             roof::plugin,
             post::plugin,
+            hud::plugin,
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

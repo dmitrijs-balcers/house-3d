@@ -258,21 +258,21 @@ fn clip(
 }
 
 #[derive(Resource, Default, Clone, Copy)]
-enum Roofs {
+pub(crate) enum Roofs {
     #[default]
     Shown,
     Hidden,
 }
 
 impl Roofs {
-    fn toggled(self) -> Self {
+    pub(crate) fn toggled(self) -> Self {
         match self {
             Self::Shown => Self::Hidden,
             Self::Hidden => Self::Shown,
         }
     }
 
-    fn visibility_in(self, view: View) -> Visibility {
+    pub(crate) fn visibility_in(self, view: View) -> Visibility {
         match (self, view) {
             (Self::Shown, View::Orbit) => Visibility::Inherited,
             _ => Visibility::Hidden,

@@ -25,6 +25,8 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 
 The house also reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
+The buttons at the bottom right do the same as P, H and R. The name and total room area are at the top left.
+
 ## Code
 
 - `src/main.rs`: window and app setup
@@ -40,6 +42,7 @@ The house also reloads by itself when its file is saved. If the file has a mista
 - `src/plan.rs`: room labels and outer dimensions in plan view
 - `src/roof.rs`: gable and flat roofs, and the walls raised under them
 - `src/post.rs`: posts
+- `src/hud.rs`: house name, mouse hints and buttons over the view
 - `houses/`: one text file per house. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.

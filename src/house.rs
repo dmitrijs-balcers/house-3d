@@ -32,7 +32,7 @@ const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(300);
 #[derive(Resource, Deserialize, Debug)]
 #[serde(try_from = "HouseEntry")]
 pub(crate) struct House {
-    name: String,
+    pub(crate) name: String,
     pub(crate) walls: Vec<Wall>,
     pub(crate) slabs: Vec<Slab>,
     pub(crate) rooms: Vec<Room>,
@@ -87,6 +87,10 @@ impl House {
             .map(|(min, max)| Rect { min, max })
     }
 
+    pub(crate) fn floor_area(&self) -> f32 {
+        self.rooms.iter().map(|room| room.outline.area()).sum()
+    }
+
     fn center(&self) -> Vec2 {
         self.bounds().map_or(Vec2::ZERO, |bounds| bounds.center())
     }
@@ -96,7 +100,7 @@ impl House {
 pub(crate) struct HouseRoot;
 
 #[derive(Resource)]
-struct HouseFile(PathBuf);
+pub(crate) struct HouseFile(PathBuf);
 
 #[derive(Resource, Default)]
 struct UnreadChange(Arc<AtomicBool>);
@@ -156,7 +160,7 @@ fn file_changed(change: Res<UnreadChange>) -> bool {
     change.0.swap(false, Ordering::AcqRel)
 }
 
-fn load(mut commands: Commands, file: Res<HouseFile>) {
+pub(crate) fn load(mut commands: Commands, file: Res<HouseFile>) {
     match read(&file.0) {
         Ok(house) => commands.insert_resource(house),
         Err(error) => error!("Cannot open {}: {error}", file.0.display()),
