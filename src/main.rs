@@ -4,8 +4,12 @@ mod camera;
 mod code_reload;
 mod cutaway;
 mod door;
+mod equipment;
 mod fence;
 mod fixture;
+mod floor_heating;
+mod heat_pump;
+mod heat_pump_model;
 mod house;
 mod hud;
 mod loading;
@@ -24,6 +28,7 @@ mod scene;
 mod selection;
 mod slab;
 mod surface;
+mod tube;
 mod wall;
 mod wall_role;
 mod widget;
@@ -54,7 +59,7 @@ fn main() -> AppExit {
             plan::plugin,
             roof::plugin,
             (post::plugin, fence::plugin),
-            fixture::plugin,
+            (fixture::plugin, heat_pump::plugin, floor_heating::plugin),
             (
                 widget::plugin,
                 (hud::plugin, wall_role::plugin),

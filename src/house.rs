@@ -2,6 +2,7 @@ use crate::{
     build_up::{self, Material, MaterialLayer, Part, RoofLayers},
     fence::Fence,
     fixture::Fixture,
+    heat_pump::HeatPump,
     opening::{DoorKind, Opening},
     paintable::{Finish, Paintable},
     post::Post,
@@ -53,6 +54,7 @@ pub(crate) struct House {
     pub(crate) posts: Vec<Post>,
     pub(crate) fences: Vec<Fence>,
     pub(crate) fixtures: Vec<Fixture>,
+    pub(crate) heat_pump: Option<HeatPump>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +92,7 @@ struct HouseEntry {
     fences: Vec<Fence>,
     #[serde(default)]
     fixtures: Vec<Fixture>,
+    heat_pump: Option<HeatPump>,
 }
 
 fn usual_ground() -> f32 {
@@ -153,6 +156,7 @@ impl TryFrom<HouseEntry> for House {
             posts: entry.posts,
             fences: entry.fences,
             fixtures: entry.fixtures,
+            heat_pump: entry.heat_pump,
         };
         house.roofs = entry
             .roofs

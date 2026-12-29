@@ -120,6 +120,12 @@ impl Outline {
             .collect()
     }
 
+    pub(crate) fn extent_at(&self, y: f32) -> Option<(f32, f32)> {
+        spans_inside(&self.0, y)
+            .into_iter()
+            .reduce(|(left, _), (_, right)| (left, right))
+    }
+
     pub(crate) fn label_point(&self) -> Option<Vec2> {
         self.widest_strip().map(|strip| strip.center())
     }

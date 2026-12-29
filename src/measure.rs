@@ -46,7 +46,7 @@ impl Measure {
                 "Flat roofs".into(),
                 house.roofs.iter().map(Roof::flat_area).sum(),
             ),
-            Paintable::Finish(Finish::Trim | Finish::Posts) => return None,
+            Paintable::Finish(Finish::Trim | Finish::Posts) | Paintable::HeatPump => return None,
             Paintable::Finish(finish @ Finish::Frames) => openings(house, "Windows", finish),
             Paintable::Finish(finish @ Finish::Entrance) => openings(house, "Front doors", finish),
             Paintable::Finish(finish @ Finish::Doors) => openings(house, "Inside doors", finish),

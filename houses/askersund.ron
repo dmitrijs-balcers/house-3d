@@ -51,7 +51,7 @@ House(
         "concrete": Material(name: "Concrete C30/37", fill: Board(2.0), color: (0.66, 0.66, 0.65), price: Volume(112)),
         // why: two layers of 10 mm bars on every 0.2 m both ways, with 10% for laps
         "rebar": Material(name: "Rebar D10, two layers", fill: Membrane, color: (0.45, 0.26, 0.18), price: Area(14.8)),
-        "heating_pipe": Material(name: "Underfloor heating pipe Uponor 16", fill: Membrane, color: (0.85, 0.25, 0.20), price: Length(1.5)),
+        "heating_pipe": Material(name: "Underfloor heating pipe Uponor 16", fill: HeatingPipe, price: Length(1.5)),
         "eps": Material(name: "Insulation EPS 100", fill: Insulation(0.036), color: (0.95, 0.95, 0.98), price: Volume(79)),
         // why: stone and sand are priced at the quarry, without transport
         "fine_stone": Material(name: "Crushed stone 2-8", fill: Board(2.0), color: (0.55, 0.54, 0.52), price: Volume(31)),
@@ -175,10 +175,11 @@ House(
         ]),
     ],
     slab_types: {
-        // why: the manufacturer gives 150 to 300 mm of concrete, so 200 is an assumption, as is the 0.2 between pipes
+        // why: the manufacturer gives 150 to 300 mm of concrete, so 200 is an assumption, as are the 0.2 between pipes and the 60 mm above them
         "foundation": SlabType(name: "Foundation", edge_meter: 60, layers: [
+            Layer(material: "concrete", thickness: 0.06),
             Layer(material: "heating_pipe", thickness: 0.0, spacing: 0.2, width: 0.016),
-            Layer(material: "concrete", thickness: 0.2),
+            Layer(material: "concrete", thickness: 0.14),
             Layer(material: "rebar", thickness: 0.0, spacing: 0.2, width: 0.01, run: Both),
             Layer(material: "eps", thickness: 0.25),
             Layer(material: "fine_stone", thickness: 0.05),
@@ -309,7 +310,6 @@ House(
         Fixture(kind: Wardrobe, at: (9.19, 8.76), size: (2.3, 0.6)),
         Fixture(kind: Wardrobe, at: (9.19, 11.24), size: (2.3, 0.6), rotation: 180),
         Fixture(kind: VentilationUnit, at: (3.145, 10.428), rotation: 270),
-        Fixture(kind: HeatPump, at: (3.265, 11.18), rotation: 270),
         Fixture(kind: Counter, at: (4.71, 10.353), size: (2.56, 0.6)),
         Fixture(kind: Sink, at: (4.07, 10.353), size: (0.55, 0.5)),
         Fixture(kind: LaundryTower, at: (6.31, 10.353)),
@@ -347,4 +347,49 @@ House(
         Fixture(kind: CoffeeTable, at: (0.47, 17.18), rotation: 90),
         Fixture(kind: Plant, at: (2.12, 17.5)),
     ],
+    // why: figures are from https://www.aircon.panasonic.eu/CY_en/model/kit-wxc09k3e8-wh-sxc09k3e8-wh-uxz09ke8-kit-wxc09k9e8-wh-sxc09k9e8-wh-uxz09ke8/ for the outdoor unit, and from the shop and Panasonic's K generation manual for the tank
+    heat_pump: HeatPump(
+        name: "Panasonic Aquarea T-CAP K 9 kW",
+        link: "https://www.topsantehnika.lv/store/item/heat-pumps/heat-pumps-panasonic-airwater/air-to-water-heat-pump-panasonic-aquarea-t-cap-wh-adc0912k9e8an--wh-uxz09ke/",
+        // why: a shop's reduced price in December 2026 for both units, while its usual price is 12915. The manifold and pipes are not in it
+        price: 8590,
+        indoor: Placement(at: (3.186, 11.1405), rotation: 270),
+        // why: 0.3 m behind it lets air in, and it stands between the bedroom window and the terrace
+        outdoor: Placement(at: (2.06, 10.4), rotation: 90),
+        manifold: Placement(at: (4.8, 11.48), rotation: 180),
+        // why: corners between both ends, as x and y on the plan and the height above the floor
+        pipes: [
+            Pipe(line: HeatingSupply, corners: [(2.948, 11.365, 2.17), (2.948, 11.455, 2.17), (4.36, 11.455, 2.17), (4.36, 11.455, 0.95)]),
+            Pipe(line: HeatingReturn, corners: [(2.948, 11.291, 2.3), (2.948, 11.495, 2.3), (5.24, 11.495, 2.3), (5.24, 11.495, 0.68)]),
+            Pipe(line: RefrigerantGas, corners: [(2.948, 11.225, 1.95), (2.47, 11.225, 1.95), (2.47, 11.225, 0.14), (2.09, 11.225, 0.14)]),
+            Pipe(line: RefrigerantLiquid, corners: [(2.948, 11.165, 1.9), (2.47, 11.165, 1.9), (2.47, 11.165, 0.22), (2.09, 11.165, 0.22)]),
+            Pipe(line: ColdWater, corners: [(2.944, 10.95, 1.84), (2.944, 10.1, 1.84), (2.944, 10.1, 0.0)]),
+            Pipe(line: HotWater, corners: [(2.944, 10.9, 1.78), (2.944, 10.16, 1.78), (2.944, 10.16, 0.0)]),
+        ],
+        details: [
+            Details(title: "Performance", rows: [
+                ("Heat at +7 °C, water 35 °C", "9.0 kW, COP 5.03"),
+                ("Heat at +2 °C, water 35 °C", "9.0 kW, COP 3.69"),
+                ("Heat at -7 °C, water 35 °C", "9.0 kW, COP 3.00"),
+                ("SCOP, water 35 / 55 °C", "4.96 / 3.57"),
+                ("Full power down to", "-20 °C"),
+                ("Works down to", "-28 °C"),
+                ("Warmest heating water", "60 °C"),
+            ]),
+            Details(title: "Indoor unit WH-ADC0912K9E8", rows: [
+                ("Hot water tank", "185 L, stainless steel"),
+                ("Electric backup heater", "9 kW"),
+                ("Height, width, depth", "1642 × 599 × 602 mm"),
+                ("Heating / water connections", "R 1¼\" / R ¾\""),
+            ]),
+            Details(title: "Outdoor unit WH-UXZ09KE8", rows: [
+                ("Height, width, depth", "1340 × 900 × 320 mm"),
+                ("Weight", "90 kg"),
+                ("Sound power", "65 dB(A)"),
+                ("Power supply", "400 V, 3 phases"),
+                ("Refrigerant", "R32, 1.6 kg"),
+                ("Gas / liquid pipe", "1/2\" / 1/4\""),
+            ]),
+        ],
+    ),
 )

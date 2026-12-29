@@ -36,7 +36,7 @@ const LINK_START: &str = "https://";
 
 #[derive(Component, Deserialize, Debug, Clone)]
 #[serde(try_from = "String")]
-struct Link(String);
+pub(crate) struct Link(String);
 
 impl TryFrom<String> for Link {
     type Error = String;
@@ -93,15 +93,21 @@ enum Fill {
     Insulation(f32),
     Ventilated,
     Membrane,
+    HeatingPipe,
 }
 
 impl Fill {
+    // why: a membrane is too thin to count, and pipes lie inside the concrete around them
+    fn adds_thickness(self) -> bool {
+        !matches!(self, Self::Membrane | Self::HeatingPipe)
+    }
+
     fn conductivity(self) -> Option<f32> {
         match self {
             Self::Wood(conductivity)
             | Self::Board(conductivity)
             | Self::Insulation(conductivity) => Some(conductivity),
-            Self::Ventilated | Self::Membrane => None,
+            Self::Ventilated | Self::Membrane | Self::HeatingPipe => None,
         }
     }
 
@@ -112,6 +118,7 @@ impl Fill {
             Self::Insulation(_) => Color::srgb(0.96, 0.84, 0.45),
             Self::Ventilated => Color::srgb(0.76, 0.88, 0.96),
             Self::Membrane => Color::srgb(0.20, 0.20, 0.23),
+            Self::HeatingPipe => Color::srgb(0.85, 0.25, 0.20),
         }
     }
 }
@@ -198,9 +205,9 @@ impl LayerEntry {
         {
             return Err(format!("has a layer of \"{key}\" with a wrong thickness"));
         }
-        if *fill == Fill::Membrane && self.thickness != Some(0.0) {
+        if !fill.adds_thickness() && self.thickness != Some(0.0) {
             return Err(format!(
-                "has a membrane \"{key}\" whose thickness is not 0.0"
+                "has a membrane or pipe \"{key}\" whose thickness is not 0.0"
             ));
         }
         if self.studs.is_some_and(|studs| {
@@ -331,6 +338,13 @@ pub(crate) fn stack_thickness(
     } else {
         Ok(total_thickness(layers))
     }
+}
+
+pub(crate) fn heating_pipe_depth(layers: &[MaterialLayer]) -> Option<f32> {
+    let pipes = layers
+        .iter()
+        .position(|layer| layer.fill == Fill::HeatingPipe)?;
+    layers.get(..pipes).map(total_thickness)
 }
 
 fn total_thickness(layers: &[MaterialLayer]) -> f32 {
@@ -598,7 +612,7 @@ fn fill_with_section(card: &mut ChildSpawnerCommands, section: &Section) {
     }
 }
 
-fn spawn_link(row: &mut ChildSpawnerCommands, name: &str, link: Option<&Link>) {
+pub(crate) fn spawn_link(row: &mut ChildSpawnerCommands, name: &str, link: Option<&Link>) {
     if let Some(link) = link {
         row.spawn((
             link.clone(),
@@ -620,17 +634,17 @@ fn section_strip() -> Node {
 }
 
 fn section_piece(number: usize, layer: &MaterialLayer) -> impl Bundle + use<> {
-    let node = if layer.fill == Fill::Membrane {
-        Node {
-            width: px(MEMBRANE_PIXELS),
-            flex_shrink: 0.0,
-            ..default()
-        }
-    } else {
+    let node = if layer.fill.adds_thickness() {
         Node {
             flex_basis: px(0),
             // why: shares that add up to less than 1, as meters do, would not fill the strip
             flex_grow: layer.thickness * 1000.0,
+            ..default()
+        }
+    } else {
+        Node {
+            width: px(MEMBRANE_PIXELS),
+            flex_shrink: 0.0,
             ..default()
         }
     };
@@ -665,10 +679,10 @@ fn layer_row(number: usize) -> impl Bundle {
 }
 
 fn layer_text(layer: &MaterialLayer) -> impl Bundle {
-    let thickness = if layer.fill == Fill::Membrane {
-        String::new()
-    } else {
+    let thickness = if layer.fill.adds_thickness() {
         millimeters(layer.thickness)
+    } else {
+        String::new()
     };
     (
         Node {
@@ -720,7 +734,7 @@ fn cost_text(cost: Estimate) -> impl Bundle {
     )
 }
 
-fn value_row(name: &str, value: &str) -> impl Bundle {
+pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
     (
         spread_row(),
         children![widget::muted_text(name), widget::label(value)],

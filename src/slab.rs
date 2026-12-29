@@ -38,7 +38,7 @@ pub(crate) struct Slab {
     pub(crate) name: String,
     pub(crate) outline: Outline,
     pub(crate) top: f32,
-    thickness: f32,
+    pub(crate) thickness: f32,
     pub(crate) surface: Surface,
     pub(crate) layers: Vec<MaterialLayer>,
     pub(crate) edge_meter: Option<Euros>,
@@ -75,6 +75,10 @@ impl SlabEntry {
 }
 
 impl Slab {
+    pub(crate) fn heating_pipe_depth(&self) -> Option<f32> {
+        build_up::heating_pipe_depth(&self.layers)
+    }
+
     pub(crate) fn panel(&self) -> Panel {
         let sides = [&self.outline, &self.outline.transposed()]
             .map(|outline| outline.widest_strip().map_or(0.0, |strip| strip.width()));

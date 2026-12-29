@@ -1,6 +1,7 @@
 use crate::{
     camera::View,
     fixture::Fixture,
+    heat_pump::HeatPump,
     house::{House, HouseRoot},
     opening::Opening,
     outline::Outline,
@@ -179,6 +180,9 @@ impl Drawing {
         }
         for fixture in house.fixtures.iter().filter(|f| f.check().is_ok()) {
             drawing.fixture(fixture)?;
+        }
+        for (level, footprint) in house.heat_pump.iter().flat_map(HeatPump::footprints) {
+            drawing.shape(Shade::Paper, level, &footprint)?;
         }
         for wall in &house.walls {
             drawing.wall(wall, &house.roofs)?;

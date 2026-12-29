@@ -123,7 +123,7 @@ impl<'a> Cutaway<'a> {
                 panels: house.roofs.iter().filter_map(Roof::flat_panel).collect(),
                 layers: numbered(&house.flat_layers),
             },
-            Paintable::Floor(_) | Paintable::Finish(_) => return None,
+            Paintable::Floor(_) | Paintable::Finish(_) | Paintable::HeatPump => return None,
         };
         (!cutaway.layers.is_empty()).then_some(cutaway)
     }
@@ -143,13 +143,23 @@ fn takes_place_of(selected: Paintable, part: Paintable) -> bool {
     }
 }
 
+// why: these show the inside of the selected part and go away with the selection
+#[derive(Component, Default)]
+pub(crate) struct Revealed;
+
 #[derive(Component)]
+#[require(Revealed)]
 pub(crate) struct LayerBlock {
     idle: Handle<StandardMaterial>,
 }
 
 #[derive(Component)]
-struct Replaced;
+pub(crate) struct Replaced;
+
+// why: roof parts get their visibility anew on every update, so layers hide the parts instead
+pub(crate) fn replaced() -> impl Bundle {
+    (Replaced, RenderLayers::none())
+}
 
 #[derive(Resource)]
 struct HoveredMaterial(Handle<StandardMaterial>);
@@ -186,14 +196,14 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn restore(
-    blocks: Query<Entity, With<LayerBlock>>,
+pub(crate) fn restore(
+    revealed: Query<Entity, With<Revealed>>,
     replaced: Query<Entity, With<Replaced>>,
     mut hidden: Query<&mut Visibility, Or<(With<HouseRoot>, With<Lawn>)>>,
     mut commands: Commands,
 ) {
-    for block in &blocks {
-        commands.entity(block).despawn();
+    for inside in &revealed {
+        commands.entity(inside).despawn();
     }
     for part in &replaced {
         commands.entity(part).remove::<(Replaced, RenderLayers)>();
@@ -210,7 +220,7 @@ fn open(
     view: Res<View>,
     camera: Single<&Transform, With<Camera3d>>,
     root: Single<(Entity, &Transform), With<HouseRoot>>,
-    parts: Query<(Entity, &Paintable), Without<LayerBlock>>,
+    parts: Query<(Entity, &Paintable), Without<Revealed>>,
     mut surroundings: Query<&mut Visibility, Or<(With<HouseRoot>, With<Lawn>)>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -235,10 +245,7 @@ fn open(
     }
     for (entity, &part) in &parts {
         if takes_place_of(selected, part) {
-            // why: roof parts get their visibility anew on every update
-            commands
-                .entity(entity)
-                .insert((Replaced, RenderLayers::none()));
+            commands.entity(entity).insert(replaced());
         }
     }
     let stud_material = materials.add(dull(STUD_COLOR));

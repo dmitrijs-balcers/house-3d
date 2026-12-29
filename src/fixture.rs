@@ -49,7 +49,6 @@ enum FixtureKind {
     Counter,
     Dresser,
     Fridge,
-    HeatPump,
     Hob,
     LaundryTower,
     LoungeChair,
@@ -223,6 +222,11 @@ impl Part {
     }
 }
 
+pub(crate) fn rounded_box(size: Vec3, rounding: f32) -> Mesh {
+    let (mesh, rounded_normals) = rounded_block(size / 2.0, rounding);
+    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, rounded_normals)
+}
+
 fn rounded_block(half_size: Vec3, rounding: f32) -> (Mesh, Vec<Vec3>) {
     const SIDES: [(Vec3, Vec3); 6] = [
         (Vec3::X, Vec3::Y),
@@ -365,7 +369,6 @@ impl Fixture {
             FixtureKind::Counter => counter(footprint),
             FixtureKind::Dresser => dresser(footprint),
             FixtureKind::Fridge => fridge(footprint),
-            FixtureKind::HeatPump => heat_pump(footprint),
             FixtureKind::Hob => hob(footprint),
             FixtureKind::LaundryTower => laundry_tower(footprint),
             FixtureKind::LoungeChair => lounge_chair(footprint),
@@ -419,7 +422,6 @@ impl FixtureKind {
             Self::CoffeeTable => (0.6, 1.202),
             Self::Counter | Self::Fridge | Self::LaundryTower => (0.6, 0.6),
             Self::Dresser => (1.5, 0.5),
-            Self::HeatPump => (0.7, 0.8),
             Self::Hob => (0.58, 0.5),
             Self::LoungeChair => (0.75, 0.8),
             Self::MediaUnit => (1.7, 0.4),
@@ -630,15 +632,6 @@ fn fridge(footprint: Rect) -> Vec<Part> {
     let doors = [(PLINTH_HEIGHT_METERS, 0.7), (0.71, HEIGHT_METERS)];
     parts.extend(front_panels(front, footprint.width(), &doors, WHITE));
     parts
-}
-
-fn heat_pump(footprint: Rect) -> Vec<Part> {
-    let (body, front) = split_front(footprint, PANEL_METERS);
-    let display = centered(front.center(), Vec2::new(0.25, front.height()));
-    vec![
-        Part::new(body, 0.0, 1.8, WHITE),
-        Part::new(display, 1.35, 1.5, BLACK_GLASS),
-    ]
 }
 
 fn hob(footprint: Rect) -> Vec<Part> {
@@ -1003,14 +996,13 @@ mod tests {
 
     const TOLERANCE_METERS: f32 = 1e-4;
 
-    const PART_KINDS: [FixtureKind; 19] = [
+    const PART_KINDS: [FixtureKind; 18] = [
         FixtureKind::Bathtub,
         FixtureKind::Bed,
         FixtureKind::Chair,
         FixtureKind::Counter,
         FixtureKind::Dresser,
         FixtureKind::Fridge,
-        FixtureKind::HeatPump,
         FixtureKind::Hob,
         FixtureKind::LaundryTower,
         FixtureKind::LoungeChair,

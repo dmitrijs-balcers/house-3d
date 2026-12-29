@@ -188,6 +188,7 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         Paintable::Finish(Finish::Doors) => {
             each(prices.inside_door, &house.openings(Finish::Doors))
         }
+        Paintable::HeatPump => house.heat_pump.as_ref()?.price.into(),
     })
 }
 
@@ -230,6 +231,10 @@ pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
             [finishes(&[Finish::Posts]), fences].into_iter().sum(),
         ),
         ("Pipes", water_points),
+        (
+            "Heat pump",
+            of_part(Paintable::HeatPump, house).into_iter().sum(),
+        ),
         ("Assembly materials", assembly),
     ]
 }

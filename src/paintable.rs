@@ -9,6 +9,7 @@ pub(crate) enum Paintable {
     Floor(usize),
     Slab(usize),
     Finish(Finish),
+    HeatPump,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +66,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => Some(finishes.frames),
             Self::Finish(Finish::Entrance) => Some(finishes.entrance),
             Self::Finish(Finish::Doors) => Some(finishes.doors),
+            Self::HeatPump => None,
         }
     }
 
@@ -78,7 +80,7 @@ impl Paintable {
                 _ => OUTER_WALLS,
             },
             Self::Lining(_) => INNER_WALLS,
-            Self::Floor(_) | Self::Slab(_) => NO_ALTERNATIVES,
+            Self::Floor(_) | Self::Slab(_) | Self::HeatPump => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
             Self::Finish(Finish::FlatRoof) => FLAT_ROOFS,
             Self::Finish(Finish::Trim | Finish::Posts | Finish::Frames | Finish::Entrance) => {
@@ -113,6 +115,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => ("Window frames", "All windows"),
             Self::Finish(Finish::Entrance) => ("Front door", "All front doors"),
             Self::Finish(Finish::Doors) => ("Doors", "All inside doors"),
+            Self::HeatPump => return None,
         };
         Some(Description { name, extent })
     }
@@ -127,6 +130,7 @@ impl Paintable {
             Self::Lining(number) => ("walls", number, "lining_surface"),
             Self::Floor(number) => ("rooms", number, "floor"),
             Self::Slab(number) => ("slabs", number, "surface"),
+            Self::HeatPump => return None,
             Self::Finish(finish) => {
                 let field = finish.field();
                 return if let Some(finishes) = value_of(&code, house.clone(), "finishes") {

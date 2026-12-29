@@ -19,7 +19,7 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
-| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the card at the top right, and see its layers in the 3D view |
+| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the card at the top right, and see its layers in the 3D view. Click the heat pump, its pipes or the manifold to see its details |
 | Escape, or a click elsewhere | Close the texture card |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
@@ -33,13 +33,15 @@ A chosen texture is saved in the house file at once, and the rest of the file st
 
 The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up. Trim, which is the edges of gable roofs, and posts have no area.
 
-The same card estimates the price of materials: of the whole house when nothing is selected, and of the selected part otherwise. It follows the geometry and the chosen textures by itself, so standing seam metal replaces the price of the boards or tiles it covers. A wall counts whole, with its layers and both surfaces but without its windows and doors, whichever side is selected. Roofs, windows, doors, trim and posts are added up across the house, like their textures. It also counts the foundation down to its geotextile, a glued beam under each ridge, pipes to each fixture that uses water, and assembly materials by floor area. It leaves out work, machines, documents, transport, waste, wiring, heating and ventilation units, and furniture and bathroom fixtures. Parts without a known price are left out and the card says so.
+The same card estimates the price of materials: of the whole house when nothing is selected, and of the selected part otherwise. It follows the geometry and the chosen textures by itself, so standing seam metal replaces the price of the boards or tiles it covers. A wall counts whole, with its layers and both surfaces but without its windows and doors, whichever side is selected. Roofs, windows, doors, trim and posts are added up across the house, like their textures. It also counts the foundation down to its geotextile, a glued beam under each ridge, pipes to each fixture that uses water, and assembly materials by floor area. The heat pump counts with its price in the house file, without its manifold and pipes. It leaves out work, machines, documents, transport, waste, wiring, ventilation units, and furniture and bathroom fixtures. Parts without a known price are left out and the card says so.
 
 The card at the bottom left shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness and the cost of each across the whole part. A layer without a known price shows no cost. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting the tiles or the edge of a gable roof shows the same layers. Selecting a flat roof or a slab shows its layers without a U-value, and selecting window frames or the front door shows the parts they are made of. The card appears only for parts that the house file describes.
 
 In the 3D view a selected wall, roof or slab opens up: its layers end in steps from the clicked side to the far one, each as thick as in the house file, with studs, battens, rebar and pipes at their real width and spacing. Membranes are drawn 3 mm thick, as real ones are too thin to see. Hovering a layer there highlights it in the card, and the other way round. A slab is shown alone, without the house and the lawn that cover it. The foundation is selected by its edge under the outer walls.
 
 Roofs and slabs are drawn as thick as their layers together, so a foundation reaches below the lawn, and gable roofs get thicker or thinner with the chosen texture. Gable roofs grow upwards from the ceiling, which keeps the height of the rooms, and flat roofs grow downwards from their top.
+
+A click on the heat pump shows its performance, sizes and connections at the top right, and shows the floor heating inside the foundation: warm pipes in red and cooler ones in blue, from the manifold through each room and back. The floors are hidden and the concrete above the pipes is clear meanwhile. The pipes lie as deep as the `HeatingPipe` layer of the slab, and are drawn thicker than real ones. The loops follow the rooms by themselves, about 0.2 m apart and at most about 100 m long without the way to the room, which is an assumption and not a heating design.
 
 The card at the top left shows the house name and total room area. Its controls do the same as P, T, H, O and W, and it lists only the controls and mouse gestures that work in the current view.
 
@@ -68,6 +70,11 @@ While the walls are colored by type, a card beside it explains the colors: exter
 - `src/post.rs`: posts
 - `src/fence.rs`: terrace fences
 - `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes or glTF models
+- `src/heat_pump.rs`: the heat pump of the house file, its pipes and the card with its details
+- `src/heat_pump_model.rs`: the shapes of the indoor and outdoor unit and their connections
+- `src/floor_heating.rs`: the manifold, and the pipe loops of each room
+- `src/equipment.rs`: metal, plastic and foam pieces such as valves and nuts, merged into one mesh per material
+- `src/tube.rs`: pipes with rounded bends
 - `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
 - `src/selection.rs`: the part selected by a click, and its blue edges
 - `src/picker.rs`: the card that changes the texture of the selected part
@@ -97,9 +104,9 @@ A house file can describe what its walls, roofs and windows are made of. All of 
         ]),
     },
 
-- `fill` is `Wood`, `Board` or `Insulation` with a conductivity in W/(m K), or `Ventilated` or `Membrane`.
+- `fill` is `Wood`, `Board` or `Insulation` with a conductivity in W/(m K), or `Ventilated`, `Membrane` or `HeatingPipe`.
 - `role` of a wall type is `Exterior`, `LoadBearing`, `Partition` for an interior wall that carries no load, or `Outdoor` for a wall outdoors on both sides, such as a porch wall.
-- Layers run from outside to inside. Membranes have the thickness 0.0.
+- Layers run from outside to inside. Membranes and heating pipes have the thickness 0.0.
 - One layer may leave out its thickness and takes what the others leave of the wall. Otherwise the layers must add up to the wall's thickness within 2 mm.
 - `link` must start with `https://`.
 - `price` of a material is `Area(...)`, `Volume(...)` or `Length(...)`, in euros per m², m³ or m. A layer whose material is priced by length needs a `spacing`, the distance between its battens in meters.
@@ -109,6 +116,14 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - `roof_layers: RoofLayers(gable: [...], flat: [...])` lists the layers of the roofs in the same way. `metal: [...]` replaces `gable` when the roof has the `StandingSeam` texture. Each layer needs a thickness, and together they give the thickness of the roof. A roof needs its own `thickness` only when no layers are listed for it.
 - `slab_types: { "foundation": SlabType(name: "Foundation", edge_meter: 60, layers: [...]) }` names the slabs, lists the layers of slabs from top to bottom, and the price of their edge in euros per meter. A slab uses one with `type: "foundation"` and is as thick as its layers. A slab without layers needs a `thickness`.
 - `window_parts: [Part(name: "...", link: "...")]` lists the parts of windows and front doors.
+
+### Heat pump
+
+`heat_pump: HeatPump(...)` is optional. Its units have the shape of the Panasonic Aquarea T-CAP K 9 kW with a 185 L tank.
+
+- `indoor`, `outdoor` and `manifold` are `Placement(at: (x, y), rotation: 270)`, turned like fixtures. The outdoor unit stands on the lawn.
+- `pipes: [Pipe(line: HeatingSupply, corners: [(x, y, height), ...])]` lists the corners between the connections, which are found by themselves. `line` is `HeatingSupply`, `HeatingReturn`, `RefrigerantGas`, `RefrigerantLiquid`, `ColdWater` or `HotWater`. The last two end at their last corner.
+- `details: [Details(title: "...", rows: [("Weight", "90 kg")])]` is the text of its card. `name`, `link` and `price` in euros are shown too.
 
 ## Development
 
