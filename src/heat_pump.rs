@@ -1,22 +1,22 @@
 use crate::{
-    build_up::{self, Link},
-    equipment::{Equipment, Finish},
+    details::{self, Details},
+    equipment::{self, Equipment, Finish},
     floor_heating::{FloorHeating, MANIFOLD_DEPTH_METERS},
     heat_pump_model::{
         self as model, Connection, GAS_VALVE, INDOOR_METERS, LIQUID_VALVE, OUTDOOR_METERS,
         STAND_METERS,
     },
     house::{House, HouseRoot},
+    link::Link,
     outline::Outline,
     paintable::Paintable,
+    placement::Placement,
     price::Euros,
-    selection::{Deselect, Selection, WithoutEdges},
+    reveal::{Reveal, Revealed},
+    selection::{Selection, WithoutEdges},
     tube, widget,
 };
-use bevy::{
-    camera::visibility::VisibilitySystems, mesh::MeshMergeError, platform::collections::HashMap,
-    prelude::*, ui::UiSystems, window::RequestRedraw,
-};
+use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::iter;
 
@@ -37,31 +37,6 @@ pub(crate) struct HeatPump {
     details: Vec<Details>,
 }
 
-#[derive(Deserialize, Debug, Clone, Copy)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Placement {
-    pub(crate) at: Vec2,
-    // why: in degrees clockwise on the plan, where 0 puts the back towards the top of the drawing
-    rotation: f32,
-}
-
-impl Placement {
-    pub(crate) fn transform(&self, height: f32) -> Transform {
-        // why: plan y becomes world z, which reverses the direction of a turn around Y
-        let turn = Quat::from_rotation_y(-self.rotation.to_radians());
-        Transform::from_xyz(self.at.x, height, self.at.y).with_rotation(turn)
-    }
-
-    fn footprint(&self, size: Vec2) -> Outline {
-        let place = self.transform(0.0);
-        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| {
-            let corner = Vec3::new(x * size.x, 0.0, z * size.y) / 2.0;
-            place.transform_point(corner).xz()
-        });
-        Outline::new(corners.to_vec())
-    }
-}
-
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 struct Pipe {
@@ -80,7 +55,7 @@ enum Line {
 }
 
 struct Look {
-    pipe: (Finish, f32),
+    pipe_radius: f32,
     insulation: (Finish, f32),
     valve_handle: Option<Finish>,
 }
@@ -99,17 +74,17 @@ impl Line {
 
     fn look(self) -> Look {
         let heating = |handle| Look {
-            pipe: (Finish::Copper, 0.0175),
+            pipe_radius: 0.0175,
             insulation: (Finish::Foam, 0.03),
             valve_handle: Some(handle),
         };
         let water = |handle| Look {
-            pipe: (Finish::Copper, 0.011),
+            pipe_radius: 0.011,
             insulation: (Finish::Foam, 0.017),
             valve_handle: Some(handle),
         };
-        let refrigerant = |radius, insulated| Look {
-            pipe: (Finish::Copper, radius),
+        let refrigerant = |pipe_radius, insulated| Look {
+            pipe_radius,
             insulation: (Finish::WhiteFoam, insulated),
             valve_handle: None,
         };
@@ -122,13 +97,6 @@ impl Line {
             Self::HotWater => water(Finish::RedPlastic),
         }
     }
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
-struct Details {
-    title: String,
-    rows: Vec<(String, String)>,
 }
 
 impl HeatPump {
@@ -180,16 +148,16 @@ fn pipework(paths: &[(Line, Vec<Vec3>)]) -> Result<Equipment, MeshMergeError> {
             continue;
         };
         let look = line.look();
-        let (finish, radius) = look.pipe;
+        let radius = look.pipe_radius;
         let up = (after_start - start).normalize_or(Vec3::Y);
         let to_valve = look.valve_handle.map_or(0.0, |_| radius * 2.5);
         if let Some(handle) = look.valve_handle {
-            pipework.ball_valve(handle, start + up * to_valve, up, Vec3::X, radius)?;
+            pipework.ball_valve(handle, start + up * to_valve, up, radius)?;
         }
         let covered_start = start.move_towards(after_start, BARE_END_METERS + to_valve);
         let covered_end = end.move_towards(before_end, BARE_END_METERS);
-        pipework.rod(finish, [start, covered_start], radius)?;
-        pipework.rod(finish, [covered_end, end], radius)?;
+        pipework.rod(Finish::Copper, [start, covered_start], radius)?;
+        pipework.rod(Finish::Copper, [covered_end, end], radius)?;
 
         let corners = path.iter().skip(1).take(path.len().saturating_sub(2));
         let covered: Vec<Vec3> = iter::once(covered_start)
@@ -203,15 +171,8 @@ fn pipework(paths: &[(Line, Vec<Vec3>)]) -> Result<Equipment, MeshMergeError> {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(spawn_heat_pump).add_systems(
-        PostUpdate,
-        show_details
-            .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
-            .after(Deselect)
-            .before(widget::color_buttons)
-            .before(VisibilitySystems::VisibilityPropagate)
-            .before(UiSystems::Prepare),
-    );
+    app.add_observer(spawn_heat_pump)
+        .add_systems(PostUpdate, show_details.in_set(Reveal));
 }
 
 fn spawn_heat_pump(
@@ -232,26 +193,19 @@ fn spawn_heat_pump(
         .collect();
     let indoor = heat_pump.indoor.transform(0.0);
     let outdoor = heat_pump.outdoor_place(house.ground);
-    let mut finishes = HashMap::new();
-    for (equipment, place) in [
+    let models = [
         (model::indoor_unit()?, indoor),
         (model::outdoor_unit()?, outdoor),
         (heating.manifold_model()?, heat_pump.manifold.transform(0.0)),
         (pipework(&paths)?, Transform::IDENTITY),
-    ] {
-        for (finish, mesh) in equipment.meshes {
-            let material = finishes
-                .entry(finish)
-                .or_insert_with(|| materials.add(finish.material()));
-            commands.spawn((
-                Paintable::HeatPump,
-                WithoutEdges,
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(material.clone()),
-                place,
-                ChildOf(root.entity),
-            ));
-        }
+    ];
+    for piece in equipment::pieces(models, &mut meshes, &mut materials) {
+        commands.spawn((
+            Paintable::HeatPump,
+            WithoutEdges,
+            piece,
+            ChildOf(root.entity),
+        ));
     }
     let manifold_size = Vec3::new(heating.width() + 0.06, 0.45, MANIFOLD_DEPTH_METERS);
     // why: blue edges around every grille bar and nut would cover the units, so plain boxes carry them
@@ -271,21 +225,7 @@ fn spawn_heat_pump(
     Ok(())
 }
 
-#[derive(Component)]
-struct DetailsCard;
-
-fn show_details(
-    selection: Res<Selection>,
-    house: Option<Res<House>>,
-    previous: Query<Entity, With<DetailsCard>>,
-    mut commands: Commands,
-    mut redraw: MessageWriter<RequestRedraw>,
-) {
-    // why: the backgrounds of a new card appear one frame late, and the app sleeps until input arrives
-    redraw.write(RequestRedraw);
-    for card in &previous {
-        commands.entity(card).despawn();
-    }
+fn show_details(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
     if selection.0 != Some(Paintable::HeatPump) {
         return;
     }
@@ -296,47 +236,41 @@ fn show_details(
         return;
     };
     let heating = FloorHeating::of(&house, &heat_pump.manifold);
-    commands
-        .spawn((
-            DetailsCard,
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(widget::SCREEN_EDGE_PIXELS),
-                right: px(widget::SCREEN_EDGE_PIXELS),
-                ..default()
-            },
-        ))
-        .with_children(|corner| {
-            corner
-                .spawn(widget::card(CARD_WIDTH_PIXELS))
-                .with_children(|card| {
-                    card.spawn(widget::row()).with_children(|row| {
-                        row.spawn(widget::title(&heat_pump.name));
-                        build_up::spawn_link(row, &heat_pump.name, heat_pump.link.as_ref());
-                    });
-                    for details in &heat_pump.details {
-                        card.spawn(widget::separator());
-                        card.spawn(widget::label(&details.title));
-                        for (name, value) in &details.rows {
-                            card.spawn(build_up::value_row(name, value));
-                        }
-                    }
-                    card.spawn(widget::separator());
-                    card.spawn(widget::label("In this house"));
-                    let floor = format!(
-                        "{} loops, ≈ {:.0} m of pipe",
-                        heating.loop_count(),
-                        heating.pipe_length()
-                    );
-                    card.spawn(build_up::value_row("Floor heating", &floor));
-                    let area = format!("{:.0} m²", house.floor_area());
-                    card.spawn(build_up::value_row("Heated floor", &area));
-                    if let Some(length) = heat_pump.refrigerant_length(house.ground, &heating) {
-                        let length = format!("{length:.1} m");
-                        card.spawn(build_up::value_row("Pipes between the units", &length));
-                    }
-                });
-        });
+    widget::spawn_card(
+        &mut commands,
+        Revealed,
+        Node {
+            top: px(widget::SCREEN_EDGE_PIXELS),
+            right: px(widget::SCREEN_EDGE_PIXELS),
+            ..default()
+        },
+        CARD_WIDTH_PIXELS,
+        |card| fill_with_details(card, heat_pump, &house, &heating),
+    );
+}
+
+fn fill_with_details(
+    card: &mut ChildSpawnerCommands,
+    heat_pump: &HeatPump,
+    house: &House,
+    heating: &FloorHeating,
+) {
+    details::spawn_title(card, &heat_pump.name, heat_pump.link.as_ref());
+    details::spawn_groups(card, &heat_pump.details);
+    card.spawn(widget::separator());
+    card.spawn(widget::label("In this house"));
+    let floor = format!(
+        "{} loops, ≈ {:.0} m of pipe",
+        heating.loop_count(),
+        heating.pipe_length()
+    );
+    card.spawn(widget::value_row("Floor heating", &floor));
+    let area = format!("{:.0} m²", house.floor_area());
+    card.spawn(widget::value_row("Heated floor", &area));
+    if let Some(length) = heat_pump.refrigerant_length(house.ground, heating) {
+        let length = format!("{length:.1} m");
+        card.spawn(widget::value_row("Pipes between the units", &length));
+    }
 }
 
 #[cfg(test)]
@@ -346,7 +280,7 @@ mod tests {
 
     #[test]
     fn askersund_pipes_run_square_from_connection_to_connection() {
-        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = house::askersund();
         let heat_pump = house.heat_pump.as_ref().unwrap();
         let heating = FloorHeating::of(&house, &heat_pump.manifold);
         for pipe in &heat_pump.pipes {
@@ -361,7 +295,7 @@ mod tests {
 
     #[test]
     fn askersund_units_are_as_far_apart_as_the_maker_allows() {
-        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = house::askersund();
         let heat_pump = house.heat_pump.as_ref().unwrap();
         let heating = FloorHeating::of(&house, &heat_pump.manifold);
         let length = heat_pump.refrigerant_length(house.ground, &heating);

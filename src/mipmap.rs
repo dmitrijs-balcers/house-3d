@@ -41,7 +41,9 @@ fn add_mipmaps(mut events: MessageReader<AssetEvent<Image>>, mut images: ResMut<
 fn mip_chain(full_size: Vec<u8>, size: Extent3d) -> (u32, Vec<u8>) {
     let (mut width, mut height) = (size.width as usize, size.height as usize);
     let mut levels = 1;
-    let mut chain = full_size.clone();
+    // why: all smaller levels together take a third of the full size
+    let mut chain = Vec::with_capacity(full_size.len() * 4 / 3 + CHANNELS);
+    chain.extend_from_slice(&full_size);
     let mut level = full_size;
     while width.max(height) > 1 {
         level = halved(&level, width, height);

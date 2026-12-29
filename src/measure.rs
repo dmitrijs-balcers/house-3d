@@ -2,18 +2,14 @@ use crate::{
     house::House,
     paintable::{Finish, Paintable},
     price::{self, Coverage, Estimate},
+    reveal::{Reveal, Revealed},
     roof::Roof,
-    selection::{Deselect, Selection},
+    selection::Selection,
     widget,
 };
-use bevy::{
-    camera::visibility::VisibilitySystems, prelude::*, ui::UiSystems, window::RequestRedraw,
-};
+use bevy::prelude::*;
 
 const CARD_WIDTH_PIXELS: f32 = 208.0;
-
-#[derive(Component)]
-struct MeasureCard;
 
 #[derive(Debug, PartialEq)]
 struct Measure {
@@ -46,7 +42,9 @@ impl Measure {
                 "Flat roofs".into(),
                 house.roofs.iter().map(Roof::flat_area).sum(),
             ),
-            Paintable::Finish(Finish::Trim | Finish::Posts) | Paintable::HeatPump => return None,
+            Paintable::Finish(Finish::Trim | Finish::Posts)
+            | Paintable::HeatPump
+            | Paintable::Ventilation => return None,
             Paintable::Finish(finish @ Finish::Frames) => openings(house, "Windows", finish),
             Paintable::Finish(finish @ Finish::Entrance) => openings(house, "Front doors", finish),
             Paintable::Finish(finish @ Finish::Doors) => openings(house, "Inside doors", finish),
@@ -65,28 +63,10 @@ fn openings(house: &House, name: &str, finish: Finish) -> (String, f32) {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(
-        PostUpdate,
-        show_measure
-            .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
-            .after(Deselect)
-            .before(VisibilitySystems::VisibilityPropagate)
-            .before(UiSystems::Prepare),
-    );
+    app.add_systems(PostUpdate, show_measure.in_set(Reveal));
 }
 
-fn show_measure(
-    selection: Res<Selection>,
-    house: Option<Res<House>>,
-    previous: Query<Entity, With<MeasureCard>>,
-    mut commands: Commands,
-    mut redraw: MessageWriter<RequestRedraw>,
-) {
-    // why: the backgrounds of a new card appear one frame late, and the app sleeps until input arrives
-    redraw.write(RequestRedraw);
-    for card in &previous {
-        commands.entity(card).despawn();
-    }
+fn show_measure(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
     let Some(house) = house else {
         return;
     };
@@ -103,33 +83,29 @@ fn show_measure(
     if measure.is_none() && estimate.is_none() {
         return;
     }
-    commands
-        .spawn((
-            MeasureCard,
-            Node {
-                position_type: PositionType::Absolute,
-                bottom: px(widget::SCREEN_EDGE_PIXELS),
-                right: px(widget::SCREEN_EDGE_PIXELS),
-                ..default()
-            },
-        ))
-        .with_children(|corner| {
-            corner
-                .spawn(widget::card(CARD_WIDTH_PIXELS))
-                .with_children(|card| {
-                    if let Some(measure) = &measure {
-                        card.spawn(widget::title("Area"));
-                        let area = format!("{:.1} m²", measure.square_meters);
-                        card.spawn(value_row(&measure.label, &area));
-                    }
-                    if measure.is_some() && estimate.is_some() {
-                        card.spawn(widget::separator());
-                    }
-                    if let Some(estimate) = estimate {
-                        fill_with_price(card, &groups, estimate);
-                    }
-                });
-        });
+    widget::spawn_card(
+        &mut commands,
+        Revealed,
+        Node {
+            bottom: px(widget::SCREEN_EDGE_PIXELS),
+            right: px(widget::SCREEN_EDGE_PIXELS),
+            ..default()
+        },
+        CARD_WIDTH_PIXELS,
+        |card| {
+            if let Some(measure) = &measure {
+                card.spawn(widget::title("Area"));
+                let area = format!("{:.1} m²", measure.square_meters);
+                card.spawn(value_row(&measure.label, &area));
+            }
+            if measure.is_some() && estimate.is_some() {
+                card.spawn(widget::separator());
+            }
+            if let Some(estimate) = estimate {
+                fill_with_price(card, &groups, estimate);
+            }
+        },
+    );
 }
 
 fn fill_with_price(
@@ -139,10 +115,7 @@ fn fill_with_price(
 ) {
     card.spawn(widget::title("Price of materials"));
     for (name, estimate) in groups.iter().filter(|(_, estimate)| estimate.euros > 0.0) {
-        card.spawn((
-            widget::row(),
-            children![widget::muted_text(name), widget::label(&estimate.text()),],
-        ));
+        card.spawn(widget::tall_value_row(name, &estimate.text()));
     }
     if !groups.is_empty() {
         card.spawn(widget::separator());

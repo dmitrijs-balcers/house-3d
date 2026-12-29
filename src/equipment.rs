@@ -1,4 +1,4 @@
-use crate::{fixture::rounded_box, tube::Tube};
+use crate::{rounded::rounded_box, tube::Tube};
 use bevy::{
     mesh::MeshMergeError,
     platform::collections::{HashMap, hash_map::Entry},
@@ -27,7 +27,7 @@ pub(crate) enum Finish {
 }
 
 impl Finish {
-    pub(crate) fn material(self) -> StandardMaterial {
+    fn material(self) -> StandardMaterial {
         let (base_color, perceptual_roughness, metallic) = match self {
             Self::AnthraciteShell => (Color::srgb(0.17, 0.175, 0.185), 0.5, 0.0),
             Self::WhiteShell => (Color::srgb(0.93, 0.93, 0.92), 0.35, 0.0),
@@ -64,7 +64,29 @@ impl Finish {
 // why: one mesh per finish draws hundreds of small pieces at the cost of a few
 #[derive(Default)]
 pub(crate) struct Equipment {
-    pub(crate) meshes: HashMap<Finish, Mesh>,
+    meshes: HashMap<Finish, Mesh>,
+}
+
+pub(crate) fn pieces(
+    models: impl IntoIterator<Item = (Equipment, Transform)>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Vec<impl Bundle> {
+    let mut finishes = HashMap::new();
+    let mut pieces = Vec::new();
+    for (equipment, place) in models {
+        for (finish, mesh) in equipment.meshes {
+            let material: &Handle<StandardMaterial> = finishes
+                .entry(finish)
+                .or_insert_with(|| materials.add(finish.material()));
+            pieces.push((
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(material.clone()),
+                place,
+            ));
+        }
+    }
+    pieces
 }
 
 impl Equipment {
@@ -158,9 +180,9 @@ impl Equipment {
         handle: Finish,
         middle: Vec3,
         along: Vec3,
-        towards_hand: Vec3,
         pipe_radius: f32,
     ) -> Result<(), MeshMergeError> {
+        const TOWARDS_HAND: Vec3 = Vec3::X;
         let half_length = along * pipe_radius * 1.6;
         let nut = along * pipe_radius * 0.6;
         self.rod(
@@ -171,11 +193,11 @@ impl Equipment {
         for end in [middle - half_length, middle + half_length] {
             self.hex_nut(Finish::Brass, [end - nut, end + nut], pipe_radius * 1.6)?;
         }
-        let stem = middle + towards_hand * pipe_radius * 2.0;
+        let stem = middle + TOWARDS_HAND * pipe_radius * 2.0;
         self.rod(Finish::Brass, [middle, stem], pipe_radius * 0.4)?;
         let lever = along.abs() * pipe_radius * 4.0
-            + towards_hand.abs() * 0.006
-            + along.cross(towards_hand).abs() * 0.014;
+            + TOWARDS_HAND.abs() * 0.006
+            + along.cross(TOWARDS_HAND).abs() * 0.014;
         self.rounded(handle, stem + along * pipe_radius * 1.4, lever, 0.003)
     }
 }

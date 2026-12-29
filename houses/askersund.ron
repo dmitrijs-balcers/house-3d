@@ -309,7 +309,6 @@ House(
         Fixture(kind: Shower, at: (9.925, 6.92)),
         Fixture(kind: Wardrobe, at: (9.19, 8.76), size: (2.3, 0.6)),
         Fixture(kind: Wardrobe, at: (9.19, 11.24), size: (2.3, 0.6), rotation: 180),
-        Fixture(kind: VentilationUnit, at: (3.145, 10.428), rotation: 270),
         Fixture(kind: Counter, at: (4.71, 10.353), size: (2.56, 0.6)),
         Fixture(kind: Sink, at: (4.07, 10.353), size: (0.55, 0.5)),
         Fixture(kind: LaundryTower, at: (6.31, 10.353)),
@@ -363,8 +362,8 @@ House(
             Pipe(line: HeatingReturn, corners: [(2.948, 11.291, 2.3), (2.948, 11.495, 2.3), (5.24, 11.495, 2.3), (5.24, 11.495, 0.68)]),
             Pipe(line: RefrigerantGas, corners: [(2.948, 11.225, 1.95), (2.47, 11.225, 1.95), (2.47, 11.225, 0.14), (2.09, 11.225, 0.14)]),
             Pipe(line: RefrigerantLiquid, corners: [(2.948, 11.165, 1.9), (2.47, 11.165, 1.9), (2.47, 11.165, 0.22), (2.09, 11.165, 0.22)]),
-            Pipe(line: ColdWater, corners: [(2.944, 10.95, 1.84), (2.944, 10.1, 1.84), (2.944, 10.1, 0.0)]),
-            Pipe(line: HotWater, corners: [(2.944, 10.9, 1.78), (2.944, 10.16, 1.78), (2.944, 10.16, 0.0)]),
+            Pipe(line: ColdWater, corners: [(2.944, 10.95, 1.84), (2.944, 10.77, 1.84), (2.944, 10.77, 0.0)]),
+            Pipe(line: HotWater, corners: [(2.944, 10.9, 1.78), (2.944, 10.71, 1.78), (2.944, 10.71, 0.0)]),
         ],
         details: [
             Details(title: "Performance", rows: [
@@ -389,6 +388,68 @@ House(
                 ("Power supply", "400 V, 3 phases"),
                 ("Refrigerant", "R32, 1.6 kg"),
                 ("Gas / liquid pipe", "1/2\" / 1/4\""),
+            ]),
+        ],
+    ),
+    // why: figures are from https://www.komfovent.com/en/references/Domekt_R_350_V_C8_EN.pdf, and a rotor needs neither a preheater nor a drain in frost
+    ventilation: Ventilation(
+        name: "Komfovent Domekt R 350 V C8",
+        link: "https://www.rekuperatoriucentras.lt/rotacinis-rekuperatorius-komfovent-domekt-r-350-v-kopija",
+        // why: seen on 29 December 2026 with VAT. The unit is from a Lithuanian shop, and the rest from Czech and Polish ones, as Baltic shops did not show theirs
+        prices: VentilationPrices(
+            // why: 1990 for the unit and 100 for the C6.2 panel, which is sold separately
+            unit: 2090,
+            main_duct_meter: 37,
+            silencer: 110,
+            // why: with 35 for its 160 mm connector
+            distribution_box: 220,
+            duct_meter: 3.2,
+            // why: a valve of 6 and its plenum of 20
+            valve: 26,
+            // why: a wall hood, as no price of a roof hood was found, so the roof one costs more
+            outdoor_hood: 32,
+        ),
+        // why: on the outer wall, as the maker advises against thin walls beside bedrooms and living rooms
+        unit: Placement(at: (3.1125, 10.36), rotation: 270),
+        height: 1.35,
+        // why: corners as x and y on the plan and the height above the floor
+        outdoor: [(2.981, 10.558, 2.3), (2.52, 10.558, 2.3)],
+        exhaust: [(3.21, 10.558, 2.86), (3.21, 11.2, 2.86), (4.7, 11.2, 2.86)],
+        supply: [(2.981, 10.162, 2.45), (5.25, 10.162, 2.45)],
+        extract: [(3.21, 10.162, 2.13), (3.6, 10.162, 2.13), (3.6, 10.75, 2.13), (3.6, 10.75, 2.45), (5.55, 10.75, 2.45)],
+        // why: 15 m³/h per person follows the Latvian LBN 231-15, kitchen and bathrooms its former annex 3, and the rest is an assumption that balances both sides. A 75 mm duct carries 30 m³/h quietly
+        valves: [
+            Valve(room: "Bedroom 1", air: Supply, at: (0.75, 1.9), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Bedroom 2", air: Supply, at: (4.6, 1.0), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Bedroom 3", air: Supply, at: (8.8, 1.4), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Bedroom 4", air: Supply, at: (1.0, 5.9), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Bedroom 5", air: Supply, at: (3.5, 8.3), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Supply, at: (3.9, 11.771), mount: Wall, cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Supply, at: (6.0, 11.771), mount: Wall, cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Extract, at: (9.3, 11.771), mount: Wall, cubic_meters_per_hour: 60, ducts: 2),
+            Valve(room: "Bathroom 1", air: Extract, at: (9.6, 5.3), cubic_meters_per_hour: 50, ducts: 2),
+            Valve(room: "Bathroom 2", air: Extract, at: (9.2, 7.2), cubic_meters_per_hour: 50, ducts: 2),
+            Valve(room: "Technical room", air: Extract, at: (6.3, 10.95), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Closet", air: Extract, at: (4.95, 6.3), cubic_meters_per_hour: 20, ducts: 1),
+        ],
+        details: [
+            Details(title: "Performance", rows: [
+                ("Heat recovery at 240 m³/h", "89 %"),
+                ("Outdoors -23 °C, air to rooms", "17 °C before its heater"),
+                ("Largest airflow", "346 m³/h"),
+                ("Fans at 240 m³/h", "38 W"),
+                ("Built-in air heater", "0.5 kW"),
+                ("Energy class", "A+"),
+            ]),
+            Details(title: "Unit", rows: [
+                ("Height, width, depth", "512 × 598 × 495 mm"),
+                ("Weight", "45 kg"),
+                ("Heat exchanger", "Rotor, no drain"),
+                ("Sound power of the casing", "36 dB(A)"),
+                ("Filters, supply / extract", "ePM1 60 % / ePM10 50 %"),
+                ("Connections", "4 × 160 mm"),
+                ("Free space in front", "600 mm"),
+                ("Power supply", "230 V, 5.3 A"),
             ]),
         ],
     ),

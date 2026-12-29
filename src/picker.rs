@@ -128,11 +128,7 @@ fn show_picker(
     mut commands: Commands,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    // why: the backgrounds of a new card appear one frame late, and the app sleeps until input arrives
-    redraw.write(RequestRedraw);
-    for picker in &previous {
-        commands.entity(picker).despawn();
-    }
+    widget::clear(&previous, &mut commands, &mut redraw);
     let Some((house, part)) = house.zip(selection.0) else {
         return;
     };

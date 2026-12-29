@@ -1,6 +1,7 @@
 use crate::{
     house::{House, HouseRoot},
-    outline::Outline,
+    outline::{Outline, strip_corners},
+    placement::on_plan,
     surface::{Surface, Surfaces},
 };
 use bevy::prelude::*;
@@ -22,13 +23,7 @@ impl Fence {
     }
 
     pub(crate) fn footprint(&self) -> Outline {
-        let to_face = (self.end - self.start).normalize_or_zero().perp() * THICKNESS_METERS / 2.0;
-        Outline::new(vec![
-            self.start + to_face,
-            self.end + to_face,
-            self.end - to_face,
-            self.start - to_face,
-        ])
+        Outline::new(strip_corners(self.start, self.end, THICKNESS_METERS).to_vec())
     }
 }
 
@@ -46,13 +41,11 @@ fn spawn_fences(
     for fence in &house.fences {
         let size = Vec3::new(fence.length(), fence.height, THICKNESS_METERS);
         let middle = fence.start.midpoint(fence.end);
-        // why: plan y becomes world z, which reverses the direction of a turn around Y
-        let turn = -(fence.end - fence.start).to_angle();
+        let direction = (fence.end - fence.start).to_angle();
         commands.spawn((
             Mesh3d(meshes.add(Surface::Timber.wrap(Cuboid::from_size(size).into())?)),
             surfaces.material(Surface::Timber),
-            Transform::from_xyz(middle.x, fence.height / 2.0, middle.y)
-                .with_rotation(Quat::from_rotation_y(turn)),
+            on_plan(middle, fence.height / 2.0, direction),
             ChildOf(root.entity),
         ));
     }

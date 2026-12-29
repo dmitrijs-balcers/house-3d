@@ -1,4 +1,5 @@
 use bevy::{
+    asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     mesh::{GenerateTangentsError, VertexAttributeValues},
     platform::collections::HashMap,
@@ -7,7 +8,7 @@ use bevy::{
 use serde::Deserialize;
 
 const ANTHRACITE: Color = Color::srgb(0.21, 0.215, 0.23);
-const STANDING_SEAM: Color = Color::srgb(0.27, 0.275, 0.29);
+pub(crate) const STANDING_SEAM_COLOR: Color = Color::srgb(0.27, 0.275, 0.29);
 const PLASTER: Color = Color::srgb(0.9, 0.89, 0.87);
 // why: Bevy's default sheen turns lawn and roof white when seen against the sun
 const DULL: f32 = 0.2;
@@ -96,6 +97,8 @@ fn load_repeating(assets: &AssetServer, folder: &str, map: &str, is_srgb: bool) 
                 ..default()
             };
             sampler.set_anisotropic_filter(ANISOTROPY);
+            // why: only the GPU reads the pixels, and a copy of all textures would take hundreds of MB
+            settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
             settings.is_srgb = is_srgb;
             settings.sampler = ImageSampler::Descriptor(sampler);
         })
@@ -185,7 +188,7 @@ impl Surface {
 
     fn material(self, assets: &AssetServer) -> StandardMaterial {
         let (base_color, perceptual_roughness) = match self {
-            Self::StandingSeam => (STANDING_SEAM, 0.6),
+            Self::StandingSeam => (STANDING_SEAM_COLOR, 0.6),
             Self::Plaster => (PLASTER, 0.9),
             _ => (ANTHRACITE, 0.75),
         };

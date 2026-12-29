@@ -1,11 +1,11 @@
 use crate::{
     door::{DoorHinge, Openness},
     house::{Finishes, House, HouseRoot},
-    outline::Outline,
+    outline::{Outline, merged},
     paintable::{Finish, Paintable},
     surface::Surfaces,
 };
-use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
+use bevy::{light::NotShadowCaster, prelude::*};
 use serde::Deserialize;
 use std::f32::consts::FRAC_PI_2;
 
@@ -102,7 +102,7 @@ impl Side {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DoorSwing {
     pub(crate) hinge: Vec2,
-    pub(crate) closed: Vec2,
+    closed: Vec2,
     pub(crate) open: Vec2,
 }
 
@@ -267,14 +267,6 @@ fn sash(hole: Hole, filling: Vec<Outline>) -> impl Iterator<Item = Mesh> {
         .map(|part| part.upright_solid_mesh(FRAME_DEPTH_METERS))
 }
 
-fn merged(mut parts: impl Iterator<Item = Mesh>) -> Result<Mesh, MeshMergeError> {
-    let mut whole = parts
-        .next()
-        .unwrap_or_else(|| Cuboid::default().mesh().build());
-    parts.try_for_each(|part| whole.merge(&part))?;
-    Ok(whole)
-}
-
 fn window_bars(hole: Hole, columns: u8, transom: Option<f32>) -> Vec<Outline> {
     let clear = hole.inset(CASING_WIDTH_METERS + FRAME_WIDTH_METERS);
     clear
@@ -359,7 +351,9 @@ fn spawn_glass_and_doors(
                     columns, transom, ..
                 } => {
                     let sash = sash(hole, window_bars(hole, columns, transom));
-                    let frame = merged(casing(hole, wall.thickness()).chain(sash))?;
+                    let Some(frame) = merged(casing(hole, wall.thickness()).chain(sash))? else {
+                        continue;
+                    };
                     commands.spawn((
                         Paintable::Finish(Finish::Frames),
                         Mesh3d(meshes.add(frames.wrap(frame)?)),
@@ -402,7 +396,9 @@ fn spawn_glass_and_doors(
                     opens,
                     ..
                 } => {
-                    let casing = merged(casing(hole, wall.thickness()))?;
+                    let Some(casing) = merged(casing(hole, wall.thickness()))? else {
+                        continue;
+                    };
                     commands.spawn((
                         Paintable::Finish(Finish::Entrance),
                         Mesh3d(meshes.add(entrance.wrap(casing)?)),
@@ -412,7 +408,9 @@ fn spawn_glass_and_doors(
                     ));
                     let leaf_hole = hole.inset(CASING_WIDTH_METERS);
                     let panel = Outline::new(leaf_hole.corners().to_vec());
-                    let leaf = merged(sash(hole, vec![panel]))?;
+                    let Some(leaf) = merged(sash(hole, vec![panel]))? else {
+                        continue;
+                    };
                     let pivot = pivot(leaf_hole.bounds(), hinge, opens, FRAME_DEPTH_METERS);
                     let door = DoorHinge::new(wall.transform(), pivot, hinge, opens);
                     commands.spawn((

@@ -1,8 +1,9 @@
 use crate::{
-    build_up::{self, Material, MaterialLayer, Part, RoofLayers},
+    build_up::Part,
     fence::Fence,
     fixture::Fixture,
     heat_pump::HeatPump,
+    layer::{self, Material, MaterialLayer, RoofLayers},
     opening::{DoorKind, Opening},
     paintable::{Finish, Paintable},
     post::Post,
@@ -11,6 +12,7 @@ use crate::{
     room::Room,
     slab::{Slab, SlabEntry, SlabType},
     surface::Surface,
+    ventilation::Ventilation,
     wall::{Wall, WallEntry, WallType},
 };
 use bevy::{
@@ -55,6 +57,7 @@ pub(crate) struct House {
     pub(crate) fences: Vec<Fence>,
     pub(crate) fixtures: Vec<Fixture>,
     pub(crate) heat_pump: Option<HeatPump>,
+    pub(crate) ventilation: Option<Ventilation>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +96,7 @@ struct HouseEntry {
     #[serde(default)]
     fixtures: Vec<Fixture>,
     heat_pump: Option<HeatPump>,
+    ventilation: Option<Ventilation>,
 }
 
 fn usual_ground() -> f32 {
@@ -129,17 +133,25 @@ impl TryFrom<HouseEntry> for House {
     type Error = String;
 
     fn try_from(entry: HouseEntry) -> Result<Self, String> {
+        let metal_price = entry.prices.surface_price(Surface::StandingSeam);
         let walls = entry
             .walls
             .into_iter()
-            .map(|wall| wall.resolve(&entry.wall_types, &entry.materials, entry.wall_height))
+            .map(|wall| {
+                wall.resolve(
+                    &entry.wall_types,
+                    &entry.materials,
+                    entry.wall_height,
+                    metal_price,
+                )
+            })
             .collect::<Result<_, _>>()?;
         let slabs = entry
             .slabs
             .into_iter()
             .map(|slab| slab.resolve(&entry.slab_types, &entry.materials))
             .collect::<Result<_, _>>()?;
-        let roof_stack = |layers| build_up::resolve_stack("a roof", layers, &entry.materials);
+        let roof_stack = |layers| layer::resolve_stack("a roof", layers, &entry.materials);
         let mut house = Self {
             name: entry.name,
             ground: entry.ground,
@@ -157,6 +169,7 @@ impl TryFrom<HouseEntry> for House {
             fences: entry.fences,
             fixtures: entry.fixtures,
             heat_pump: entry.heat_pump,
+            ventilation: entry.ventilation,
         };
         house.roofs = entry
             .roofs
@@ -302,6 +315,11 @@ fn load(mut commands: Commands, file: Res<HouseFile>) {
 
 fn read(path: &Path) -> io::Result<House> {
     parse(&fs::read_to_string(path)?).map_err(io::Error::other)
+}
+
+#[cfg(test)]
+pub(crate) fn askersund() -> House {
+    parse(include_str!("../houses/askersund.ron")).unwrap()
 }
 
 pub(crate) fn parse(text: &str) -> SpannedResult<House> {

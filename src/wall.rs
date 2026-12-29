@@ -1,10 +1,12 @@
 use crate::{
-    build_up::{self, LayerEntry, Material, MaterialLayer},
     cutaway::Panel,
     house::{House, HouseRoot},
+    layer::{self, LayerEntry, Material, MaterialLayer},
     opening::{Hole, Opening, Side},
-    outline::{Outline, merged},
+    outline::{Outline, merged, strip_corners},
     paintable::Paintable,
+    placement::on_plan,
+    price::Euros,
     roof::{Roof, RoofPart},
     selection::WithoutEdges,
     surface::{Surface, Surfaces},
@@ -95,6 +97,7 @@ impl WallEntry {
         types: &HashMap<String, WallType>,
         materials: &HashMap<String, Material>,
         house_height: Option<f32>,
+        metal_price: Option<Euros>,
     ) -> Result<Wall, String> {
         let place = format!("the wall from {} to {}", self.start, self.end);
         let untyped = WallType::default();
@@ -112,10 +115,10 @@ impl WallEntry {
             .surface
             .or(wall_type.surface)
             .unwrap_or(Surface::Plaster);
-        let mut layers = build_up::resolve_layers(&wall_type.layers, materials, thickness)
+        let mut layers = layer::resolve_layers(&wall_type.layers, materials, thickness)
             .map_err(|error| format!("{place} {error}"))?;
         if surface == Surface::StandingSeam {
-            build_up::clad_in_metal(&mut layers);
+            layer::clad_in_metal(&mut layers, metal_price);
         }
         Ok(Wall {
             role: wall_type.role,
@@ -137,14 +140,8 @@ impl WallEntry {
 }
 
 #[derive(Clone, Copy)]
-enum LayerSide {
-    Body,
-    Lining,
-}
-
-#[derive(Clone, Copy)]
 struct Layer {
-    side: LayerSide,
+    part: Paintable,
     surface: Surface,
     thickness: f32,
     offset: f32,
@@ -178,13 +175,7 @@ impl Wall {
     }
 
     pub(crate) fn footprint(&self) -> [Vec2; 4] {
-        let to_face = (self.end - self.start).normalize_or_zero().perp() * self.thickness / 2.0;
-        [
-            self.start + to_face,
-            self.end + to_face,
-            self.end - to_face,
-            self.start - to_face,
-        ]
+        strip_corners(self.start, self.end, self.thickness)
     }
 
     pub(crate) fn plan_point(&self, along: f32, to_right: f32) -> Vec2 {
@@ -203,8 +194,7 @@ impl Wall {
     }
 
     pub(crate) fn solid_footprints(&self, openings: &[Opening]) -> Vec<Outline> {
-        let mut holes: Vec<Hole> = openings.iter().map(Opening::hole).collect();
-        holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+        let holes = sorted_holes(openings);
         let starts = iter::once(0.0).chain(holes.iter().map(|hole| hole.right));
         let ends = holes.iter().map(|hole| hole.left);
         starts
@@ -215,10 +205,7 @@ impl Wall {
     }
 
     pub(crate) fn transform(&self) -> Transform {
-        // why: plan y becomes world z, which reverses the direction of a turn around Y
-        let turn = -(self.end - self.start).to_angle();
-        Transform::from_xyz(self.start.x, 0.0, self.start.y)
-            .with_rotation(Quat::from_rotation_y(turn))
+        on_plan(self.start, 0.0, (self.end - self.start).to_angle())
     }
 
     fn face(&self) -> Rect {
@@ -237,13 +224,13 @@ impl Wall {
     }
 
     fn solid_outlines(&self, openings: &[Opening], roofs: &[Roof]) -> SolidOutlines {
-        let holes: Vec<Hole> = openings.iter().map(Opening::hole).collect();
+        let holes = sorted_holes(openings);
         SolidOutlines {
             gables: self
                 .gables(roofs)
-                .map(|gable| cut_from_below(&gable, holes.clone()))
+                .map(|gable| cut_from_below(&gable, &holes))
                 .collect(),
-            parts: solid_parts(self.face(), holes),
+            parts: solid_parts(self.face(), &holes),
         }
     }
 
@@ -295,9 +282,9 @@ impl Wall {
         }
     }
 
-    fn layers(&self) -> Vec<Layer> {
+    fn layers(&self, number: usize) -> Vec<Layer> {
         let body = Layer {
-            side: LayerSide::Body,
+            part: Paintable::Wall(number),
             surface: self.surface,
             thickness: self.thickness,
             offset: 0.0,
@@ -313,7 +300,7 @@ impl Wall {
                 ..body
             },
             Layer {
-                side: LayerSide::Lining,
+                part: Paintable::Lining(number),
                 surface: self.lining_surface,
                 thickness: LINING_METERS,
                 offset: towards_lining * (self.thickness - LINING_METERS) / 2.0,
@@ -363,12 +350,7 @@ impl Wall {
 }
 
 fn seams(solid: &Outline) -> Vec<(Vec2, Vec2)> {
-    solid
-        .transposed()
-        .level_lines(SEAM_SPACING_METERS)
-        .into_iter()
-        .map(|(bottom, top)| (bottom.yx(), top.yx()))
-        .collect()
+    solid.upright_lines(SEAM_SPACING_METERS)
 }
 
 fn fits_inside(hole: Rect, face: Rect) -> bool {
@@ -403,8 +385,13 @@ fn fits_under_gable(hole: Hole, face: Rect, gables: &[Outline]) -> bool {
     fits_inside(below, face) && gables.iter().any(covers)
 }
 
-fn solid_parts(face: Rect, mut holes: Vec<Hole>) -> Vec<Outline> {
+fn sorted_holes(openings: &[Opening]) -> Vec<Hole> {
+    let mut holes: Vec<Hole> = openings.iter().map(Opening::hole).collect();
     holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+    holes
+}
+
+fn solid_parts(face: Rect, sorted_holes: &[Hole]) -> Vec<Outline> {
     let block = |left, right, bottom, left_top, right_top| {
         Outline::new(vec![
             Vec2::new(left, bottom),
@@ -416,8 +403,8 @@ fn solid_parts(face: Rect, mut holes: Vec<Hole>) -> Vec<Outline> {
     let Rect { min, max } = face;
     let mut parts = Vec::new();
     let mut solid_from = min.x;
-    for hole in holes {
-        let Hole { left, right, .. } = hole;
+    for hole in sorted_holes {
+        let &Hole { left, right, .. } = hole;
         if left - solid_from > FIT_TOLERANCE_METERS {
             parts.push(block(solid_from, left, min.y, max.y, max.y));
         }
@@ -440,12 +427,11 @@ fn solid_parts(face: Rect, mut holes: Vec<Hole>) -> Vec<Outline> {
     parts
 }
 
-fn cut_from_below(gable: &Outline, mut holes: Vec<Hole>) -> Outline {
-    holes.sort_by(|a, b| a.left.total_cmp(&b.left));
+fn cut_from_below(gable: &Outline, sorted_holes: &[Hole]) -> Outline {
     // why: a gable's first two points are its level bottom edge
     let (bottom, slopes) = gable.points().split_at(gable.points().len().min(2));
     let base = bottom.first().map_or(0.0, |point| point.y);
-    let notches = holes
+    let notches = sorted_holes
         .iter()
         .filter(|hole| {
             hole.lowest_top() > base
@@ -492,17 +478,13 @@ fn spawn_walls(
             );
         }
         let SolidOutlines { parts, gables } = wall.solid_outlines(&checked.fitting, &house.roofs);
-        for layer in wall.layers() {
-            let paintable = match layer.side {
-                LayerSide::Body => Paintable::Wall(number),
-                LayerSide::Lining => Paintable::Lining(number),
-            };
+        for layer in wall.layers(number) {
             let mut look = |part: &Outline| -> Result<_, GenerateTangentsError> {
                 let mesh = layer
                     .surface
                     .wrap(part.upright_solid_mesh(layer.thickness))?;
                 Ok((
-                    paintable,
+                    layer.part,
                     Mesh3d(meshes.add(mesh)),
                     surfaces.material(layer.surface),
                     wall.transform() * Transform::from_xyz(0.0, 0.0, layer.offset),
@@ -638,8 +620,8 @@ mod tests {
         let checked = wall.check_openings(&[]);
         assert!(checked.rejected.is_empty(), "{:?}", checked.rejected);
 
-        let holes: Vec<Hole> = checked.fitting.iter().map(Opening::hole).collect();
-        let parts = solid_parts(wall.face(), holes.clone());
+        let holes = sorted_holes(&checked.fitting);
+        let parts = solid_parts(wall.face(), &holes);
         assert_eq!(parts.len(), expected_parts, "{parts:?}");
 
         let pieces: Vec<Rect> = parts
@@ -684,7 +666,7 @@ mod tests {
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str::<WallEntry>(&format!("Wall(start: (0, 0), end: (5, 0), {fields})"))
             .unwrap()
-            .resolve(&types, &HashMap::new(), Some(2.7))
+            .resolve(&types, &HashMap::new(), Some(2.7), None)
     }
 
     #[test]
@@ -816,8 +798,7 @@ mod tests {
     #[test]
     fn sloped_window_leaves_a_sloped_part_above_it() {
         let wall = five_meter_wall(vec![sloped_window(2.0, 2.4)]);
-        let holes = vec![wall.openings[0].hole()];
-        let solid: f32 = solid_parts(wall.face(), holes)
+        let solid: f32 = solid_parts(wall.face(), &sorted_holes(&wall.openings))
             .iter()
             .map(Outline::area)
             .sum();
@@ -839,7 +820,7 @@ mod tests {
             std::slice::from_ref(&gable)
         ));
 
-        let cut = cut_from_below(&gable, vec![window(3.0, 0.5).hole(), tall.hole()]);
+        let cut = cut_from_below(&gable, &sorted_holes(&[window(3.0, 0.5), tall]));
         assert_eq!(cut.check(), Ok(()));
         assert!((gable.area() - cut.area() - 0.45).abs() < TOLERANCE_METERS);
     }
@@ -856,7 +837,7 @@ mod tests {
 
     #[test]
     fn seams_leave_out_windows_and_follow_the_gable() {
-        let house = crate::house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = crate::house::askersund();
         let mut highest: f32 = 0.0;
         for wall in &house.walls {
             let openings = wall.check_openings(&house.roofs).fitting;

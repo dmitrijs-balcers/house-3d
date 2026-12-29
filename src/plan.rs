@@ -184,6 +184,10 @@ impl Drawing {
         for (level, footprint) in house.heat_pump.iter().flat_map(HeatPump::footprints) {
             drawing.shape(Shade::Paper, level, &footprint)?;
         }
+        if let Some(ventilation) = &house.ventilation {
+            let (level, footprint) = ventilation.footprint();
+            drawing.shape(Shade::Paper, level, &footprint)?;
+        }
         for wall in &house.walls {
             drawing.wall(wall, &house.roofs)?;
         }
@@ -218,8 +222,7 @@ impl Drawing {
             _ => Vec::new(),
         };
         if slab.surface == Surface::Paving {
-            let upright = slab.outline.transposed().level_lines(PAVING_STONE_METERS);
-            hatch.extend(upright.iter().map(|(from, to)| (from.yx(), to.yx())));
+            hatch.extend(slab.outline.upright_lines(PAVING_STONE_METERS));
         }
         for (from, to) in hatch {
             self.line(Pen::Hatch, slab.top, from, to);

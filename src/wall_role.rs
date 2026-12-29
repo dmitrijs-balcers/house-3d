@@ -197,52 +197,44 @@ fn show_legend(
     mut commands: Commands,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    // why: the backgrounds of a new card appear one frame late, and the app sleeps until input arrives
-    redraw.write(RequestRedraw);
-    for legend in &previous {
-        commands.entity(legend).despawn();
+    widget::clear(&previous, &mut commands, &mut redraw);
+    if !wall_types.are_visible_in(*view) {
+        return;
     }
     let summaries: Vec<_> = WallRole::ALL
         .into_iter()
         .filter_map(|role| RoleSummary::of(role, &house))
         .collect();
-    if summaries.is_empty() || !wall_types.are_visible_in(*view) {
+    if summaries.is_empty() {
         return;
     }
-    commands
-        .spawn((
-            Legend,
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(widget::SCREEN_EDGE_PIXELS),
-                left: px(widget::SCREEN_EDGE_PIXELS + hud::CARD_WIDTH_PIXELS + CARD_GAP_PIXELS),
-                ..default()
-            },
-        ))
-        .with_children(|corner| {
-            corner
-                .spawn(widget::card(CARD_WIDTH_PIXELS))
-                .with_children(|card| {
-                    card.spawn(widget::title("Wall types"));
-                    for summary in &summaries {
-                        card.spawn(widget::separator());
-                        card.spawn(name_row(summary.role));
-                        card.spawn((
-                            widget::row(),
-                            children![
-                                widget::muted_text(&summary.size_text()),
-                                widget::label(&summary.price.text()),
-                            ],
-                        ));
-                    }
-                    if summaries
-                        .iter()
-                        .any(|summary| summary.price.coverage == Coverage::Partial)
-                    {
-                        card.spawn(widget::muted_text("Some parts have no price"));
-                    }
-                });
-        });
+    widget::spawn_card(
+        &mut commands,
+        Legend,
+        Node {
+            top: px(widget::SCREEN_EDGE_PIXELS),
+            left: px(widget::SCREEN_EDGE_PIXELS + hud::CARD_WIDTH_PIXELS + CARD_GAP_PIXELS),
+            ..default()
+        },
+        CARD_WIDTH_PIXELS,
+        |card| {
+            card.spawn(widget::title("Wall types"));
+            for summary in &summaries {
+                card.spawn(widget::separator());
+                card.spawn(name_row(summary.role));
+                card.spawn(widget::tall_value_row(
+                    &summary.size_text(),
+                    &summary.price.text(),
+                ));
+            }
+            if summaries
+                .iter()
+                .any(|summary| summary.price.coverage == Coverage::Partial)
+            {
+                card.spawn(widget::muted_text("Some parts have no price"));
+            }
+        },
+    );
 }
 
 fn name_row(role: WallRole) -> impl Bundle {
@@ -269,7 +261,7 @@ mod tests {
 
     #[test]
     fn askersund_walls_are_summed_up_by_role() {
-        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = house::askersund();
         let summaries = WallRole::ALL.map(|role| RoleSummary::of(role, &house).unwrap());
         assert_eq!(
             summaries.each_ref().map(RoleSummary::size_text),

@@ -1,4 +1,4 @@
-use crate::{house::House, surface::Surface};
+use crate::{house::House, layer::MaterialLayer, surface::Surface};
 use bevy::prelude::*;
 use std::ops::Range;
 
@@ -10,6 +10,7 @@ pub(crate) enum Paintable {
     Slab(usize),
     Finish(Finish),
     HeatPump,
+    Ventilation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,7 +67,24 @@ impl Paintable {
             Self::Finish(Finish::Frames) => Some(finishes.frames),
             Self::Finish(Finish::Entrance) => Some(finishes.entrance),
             Self::Finish(Finish::Doors) => Some(finishes.doors),
-            Self::HeatPump => None,
+            Self::HeatPump | Self::Ventilation => None,
+        }
+    }
+
+    // why: from outside to inside, and from top to bottom
+    pub(crate) fn layers(self, house: &House) -> &[MaterialLayer] {
+        match self {
+            Self::Wall(number) | Self::Lining(number) => house
+                .walls
+                .get(number)
+                .map_or(&[], |wall| wall.layers.as_slice()),
+            Self::Slab(number) => house
+                .slabs
+                .get(number)
+                .map_or(&[], |slab| slab.layers.as_slice()),
+            Self::Finish(Finish::Roof | Finish::Trim) => house.gable_layers(),
+            Self::Finish(Finish::FlatRoof) => &house.flat_layers,
+            Self::Finish(_) | Self::Floor(_) | Self::HeatPump | Self::Ventilation => &[],
         }
     }
 
@@ -80,7 +98,7 @@ impl Paintable {
                 _ => OUTER_WALLS,
             },
             Self::Lining(_) => INNER_WALLS,
-            Self::Floor(_) | Self::Slab(_) | Self::HeatPump => NO_ALTERNATIVES,
+            Self::Floor(_) | Self::Slab(_) | Self::HeatPump | Self::Ventilation => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
             Self::Finish(Finish::FlatRoof) => FLAT_ROOFS,
             Self::Finish(Finish::Trim | Finish::Posts | Finish::Frames | Finish::Entrance) => {
@@ -115,7 +133,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => ("Window frames", "All windows"),
             Self::Finish(Finish::Entrance) => ("Front door", "All front doors"),
             Self::Finish(Finish::Doors) => ("Doors", "All inside doors"),
-            Self::HeatPump => return None,
+            Self::HeatPump | Self::Ventilation => return None,
         };
         Some(Description { name, extent })
     }
@@ -130,7 +148,7 @@ impl Paintable {
             Self::Lining(number) => ("walls", number, "lining_surface"),
             Self::Floor(number) => ("rooms", number, "floor"),
             Self::Slab(number) => ("slabs", number, "surface"),
-            Self::HeatPump => return None,
+            Self::HeatPump | Self::Ventilation => return None,
             Self::Finish(finish) => {
                 let field = finish.field();
                 return if let Some(finishes) = value_of(&code, house.clone(), "finishes") {
@@ -312,7 +330,7 @@ mod tests {
 
     #[test]
     fn walls_offer_the_finishes_of_their_side_of_the_house() {
-        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = house::askersund();
         for (number, wall) in house.walls.iter().enumerate() {
             let is_indoors = wall.lining.is_none() && wall.surface == Surface::Plaster;
             let choices = Paintable::Wall(number).choices(&house);

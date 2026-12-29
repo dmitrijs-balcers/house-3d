@@ -3,6 +3,7 @@ use bevy::{
     prelude::*,
     ui::{Pressed, UiSystems},
     ui_widgets::{Button, ControlOrientation, ScrollArea, Scrollbar, ScrollbarThumb},
+    window::RequestRedraw,
 };
 
 const FONT: &[u8] = include_bytes!("../assets/fonts/geist/Geist.ttf");
@@ -202,6 +203,49 @@ pub(crate) fn row() -> Node {
     }
 }
 
+pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
+    (spread_row(), children![muted_text(name), label(value)])
+}
+
+pub(crate) fn tall_value_row(name: &str, value: &str) -> impl Bundle {
+    (row(), children![muted_text(name), label(value)])
+}
+
+pub(crate) fn spread_row() -> Node {
+    Node {
+        justify_content: JustifyContent::SpaceBetween,
+        ..default()
+    }
+}
+
+pub(crate) fn clear<T: Component>(
+    shown: &Query<Entity, With<T>>,
+    commands: &mut Commands,
+    redraw: &mut MessageWriter<RequestRedraw>,
+) {
+    // why: the backgrounds of a new card appear one frame late, and the app sleeps until input arrives
+    redraw.write(RequestRedraw);
+    for entity in shown {
+        commands.entity(entity).despawn();
+    }
+}
+
+pub(crate) fn spawn_card(
+    commands: &mut Commands,
+    marker: impl Component,
+    corner: Node,
+    width: f32,
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    let place = Node {
+        position_type: PositionType::Absolute,
+        ..corner
+    };
+    commands.spawn((marker, place)).with_children(|corner| {
+        corner.spawn(card(width)).with_children(fill);
+    });
+}
+
 pub(crate) fn key_label(content: &str, key: &str) -> impl Bundle {
     (
         Node {
@@ -215,7 +259,15 @@ pub(crate) fn key_label(content: &str, key: &str) -> impl Bundle {
 
 pub(crate) fn key_cap(key: &str) -> impl Bundle {
     (
-        badge_node(),
+        Node {
+            height: px(KEY_PIXELS),
+            min_width: px(KEY_PIXELS),
+            padding: UiRect::horizontal(px(4)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
+            ..default()
+        },
         BackgroundColor(MUTED_COLOR),
         children![text(
             key,
@@ -224,18 +276,6 @@ pub(crate) fn key_cap(key: &str) -> impl Bundle {
             MUTED_TEXT_COLOR
         )],
     )
-}
-
-fn badge_node() -> Node {
-    Node {
-        height: px(KEY_PIXELS),
-        min_width: px(KEY_PIXELS),
-        padding: UiRect::horizontal(px(4)),
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::Center,
-        border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
-        ..default()
-    }
 }
 
 pub(crate) fn tab_list() -> impl Bundle {

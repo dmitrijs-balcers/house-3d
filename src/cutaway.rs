@@ -1,18 +1,16 @@
 use crate::{
-    build_up::{Bars, HoveredLayer, LayerNumber, MaterialLayer, Run, STUD_COLOR},
+    build_up::{HoveredLayer, LayerNumber},
     camera::View,
     house::{House, HouseRoot},
+    layer::{Bars, MaterialLayer, Run, STUD_COLOR},
     outline::{Outline, merged},
     paintable::{Finish, Paintable},
+    reveal::{self, Reveal, Revealed},
     roof::{Roof, Roofs},
     scene::Lawn,
-    selection::{Deselect, Selection, WithoutEdges},
+    selection::Selection,
 };
-use bevy::{
-    camera::visibility::{RenderLayers, VisibilitySystems},
-    mesh::MeshMergeError,
-    prelude::*,
-};
+use bevy::{camera::visibility::VisibilitySystems, mesh::MeshMergeError, prelude::*};
 use std::iter;
 
 const HOVERED_COLOR: Color = Color::srgb(0.25, 0.55, 1.0);
@@ -83,13 +81,14 @@ struct Cutaway<'a> {
 
 impl<'a> Cutaway<'a> {
     fn of(part: Paintable, house: &'a House, roofs: Roofs, viewer: Vec3) -> Option<Self> {
-        let numbered =
-            |layers: &'a [MaterialLayer]| (0..).map(LayerNumber).zip(layers).collect::<Vec<_>>();
-        let cutaway = match part {
+        let mut layers: Vec<_> = (0..).map(LayerNumber).zip(part.layers(house)).collect();
+        if layers.is_empty() {
+            return None;
+        }
+        let panels = match part {
             Paintable::Wall(number) | Paintable::Lining(number) => {
                 let wall = house.walls.get(number)?;
                 let side = wall.side_facing(viewer);
-                let mut layers = numbered(&wall.layers);
                 if side != wall.outer_side() {
                     layers.reverse();
                 }
@@ -97,35 +96,15 @@ impl<'a> Cutaway<'a> {
                     Roofs::Shown => house.roofs.as_slice(),
                     Roofs::Hidden => &[],
                 };
-                Self {
-                    panels: vec![wall.panel(side, &house.roofs, gables)],
-                    layers,
-                }
+                vec![wall.panel(side, &house.roofs, gables)]
             }
-            Paintable::Slab(number) => {
-                let slab = house.slabs.get(number)?;
-                Self {
-                    panels: vec![slab.panel()],
-                    layers: numbered(&slab.layers),
-                }
+            Paintable::Slab(number) => vec![house.slabs.get(number)?.panel()],
+            Paintable::Finish(Finish::FlatRoof) => {
+                house.roofs.iter().filter_map(Roof::flat_panel).collect()
             }
-            Paintable::Finish(Finish::Roof | Finish::Trim) => {
-                let layers = house.gable_layers();
-                let thickness = layers.iter().map(|layer| layer.thickness).sum();
-                Self {
-                    panels: (house.roofs.iter())
-                        .flat_map(|roof| roof.slope_panels(thickness))
-                        .collect(),
-                    layers: numbered(layers),
-                }
-            }
-            Paintable::Finish(Finish::FlatRoof) => Self {
-                panels: house.roofs.iter().filter_map(Roof::flat_panel).collect(),
-                layers: numbered(&house.flat_layers),
-            },
-            Paintable::Floor(_) | Paintable::Finish(_) | Paintable::HeatPump => return None,
+            _ => house.roofs.iter().flat_map(Roof::slope_panels).collect(),
         };
-        (!cutaway.layers.is_empty()).then_some(cutaway)
+        Some(Self { panels, layers })
     }
 }
 
@@ -143,22 +122,10 @@ fn takes_place_of(selected: Paintable, part: Paintable) -> bool {
     }
 }
 
-// why: these show the inside of the selected part and go away with the selection
-#[derive(Component, Default)]
-pub(crate) struct Revealed;
-
 #[derive(Component)]
 #[require(Revealed)]
 pub(crate) struct LayerBlock {
     idle: Handle<StandardMaterial>,
-}
-
-#[derive(Component)]
-pub(crate) struct Replaced;
-
-// why: roof parts get their visibility anew on every update, so layers hide the parts instead
-pub(crate) fn replaced() -> impl Bundle {
-    (Replaced, RenderLayers::none())
 }
 
 #[derive(Resource)]
@@ -184,33 +151,12 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<HoveredMaterial>().add_systems(
         PostUpdate,
         (
-            (restore, open)
-                .chain()
-                .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
-                .after(Deselect)
-                .before(TransformSystems::Propagate),
+            open.in_set(Reveal),
             color_hovered.run_if(resource_changed::<HoveredLayer>),
         )
             .chain()
             .before(VisibilitySystems::VisibilityPropagate),
     );
-}
-
-pub(crate) fn restore(
-    revealed: Query<Entity, With<Revealed>>,
-    replaced: Query<Entity, With<Replaced>>,
-    mut hidden: Query<&mut Visibility, Or<(With<HouseRoot>, With<Lawn>)>>,
-    mut commands: Commands,
-) {
-    for inside in &revealed {
-        commands.entity(inside).despawn();
-    }
-    for part in &replaced {
-        commands.entity(part).remove::<(Replaced, RenderLayers)>();
-    }
-    for mut visibility in &mut hidden {
-        visibility.set_if_neq(Visibility::Inherited);
-    }
 }
 
 fn open(
@@ -245,7 +191,7 @@ fn open(
     }
     for (entity, &part) in &parts {
         if takes_place_of(selected, part) {
-            commands.entity(entity).insert(replaced());
+            commands.entity(entity).insert(reveal::replaced());
         }
     }
     let stud_material = materials.add(dull(STUD_COLOR));
@@ -272,7 +218,6 @@ fn open(
                     },
                     *number,
                     selected,
-                    WithoutEdges,
                     // why: the layers of a slab show while the rest of the house is hidden
                     Visibility::Visible,
                     Mesh3d(meshes.add(mesh)),
@@ -375,10 +320,6 @@ mod tests {
 
     const FROM_ABOVE: Vec3 = Vec3::new(30.0, 20.0, 30.0);
 
-    fn askersund() -> House {
-        house::parse(include_str!("../houses/askersund.ron")).unwrap()
-    }
-
     fn cutaways(house: &House, viewer: Vec3) -> Vec<Cutaway<'_>> {
         let walls = (0..house.walls.len()).map(Paintable::Wall);
         let slabs = (0..house.slabs.len()).map(Paintable::Slab);
@@ -396,7 +337,7 @@ mod tests {
 
     #[test]
     fn every_deeper_layer_shows_more_and_the_deepest_is_whole() {
-        let house = askersund();
+        let house = house::askersund();
         for viewer in [FROM_ABOVE, -FROM_ABOVE.with_y(-20.0)] {
             for cutaway in cutaways(&house, viewer) {
                 for panel in &cutaway.panels {
@@ -415,7 +356,7 @@ mod tests {
 
     #[test]
     fn wall_layers_fill_the_wall_from_the_side_of_the_viewer() {
-        let house = askersund();
+        let house = house::askersund();
         for wall in &house.walls {
             for viewer in [FROM_ABOVE, -FROM_ABOVE] {
                 let side = wall.side_facing(viewer);
@@ -433,14 +374,13 @@ mod tests {
 
     #[test]
     fn slopes_meet_at_the_ridge_at_every_depth() {
-        let house = askersund();
-        let thickness = 0.5;
+        let house = house::askersund();
         for roof in &house.roofs {
-            let panels = roof.slope_panels(thickness);
+            let panels = roof.slope_panels();
             let [left, right] = panels.as_slice() else {
                 continue;
             };
-            for depth in [0.0, 0.2, thickness] {
+            for depth in [0.0, 0.2, 0.5] {
                 let ridge = |panel: &Panel| panel.frame.transform_point(panel.below * depth);
                 assert!(ridge(left).abs_diff_eq(ridge(right), 1e-3));
             }

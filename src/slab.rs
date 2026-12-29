@@ -1,7 +1,7 @@
 use crate::{
-    build_up::{self, LayerEntry, Material, MaterialLayer},
     cutaway::Panel,
     house::{House, HouseRoot},
+    layer::{self, LayerEntry, Material, MaterialLayer},
     outline::Outline,
     paintable::Paintable,
     price::Euros,
@@ -59,14 +59,14 @@ impl SlabEntry {
             })
             .transpose()?;
         let layers = slab_type.map_or(&[][..], |slab_type| &slab_type.layers);
-        let layers = build_up::resolve_stack("a slab", layers, materials)?;
+        let layers = layer::resolve_stack("a slab", layers, materials)?;
         Ok(Slab {
             name: slab_type
                 .and_then(|slab_type| slab_type.name.clone())
                 .unwrap_or_else(|| "Slab".into()),
             outline: self.outline,
             top: self.top,
-            thickness: build_up::stack_thickness("a slab", &layers, self.thickness)?,
+            thickness: layer::stack_thickness("a slab", &layers, self.thickness)?,
             surface: self.surface,
             layers,
             edge_meter: slab_type.and_then(|slab_type| slab_type.edge_meter),
@@ -76,7 +76,7 @@ impl SlabEntry {
 
 impl Slab {
     pub(crate) fn heating_pipe_depth(&self) -> Option<f32> {
-        build_up::heating_pipe_depth(&self.layers)
+        layer::heating_pipe_depth(&self.layers)
     }
 
     pub(crate) fn panel(&self) -> Panel {

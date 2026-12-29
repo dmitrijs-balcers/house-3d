@@ -3,6 +3,7 @@ mod camera;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
 mod cutaway;
+mod details;
 mod door;
 mod equipment;
 mod fence;
@@ -12,6 +13,8 @@ mod heat_pump;
 mod heat_pump_model;
 mod house;
 mod hud;
+mod layer;
+mod link;
 mod loading;
 mod measure;
 mod mipmap;
@@ -19,16 +22,21 @@ mod opening;
 mod outline;
 mod paintable;
 mod picker;
+mod placement;
 mod plan;
 mod post;
 mod price;
+mod reveal;
 mod roof;
 mod room;
+mod rounded;
 mod scene;
 mod selection;
 mod slab;
 mod surface;
 mod tube;
+mod ventilation;
+mod ventilation_model;
 mod wall;
 mod wall_role;
 mod widget;
@@ -59,11 +67,16 @@ fn main() -> AppExit {
             plan::plugin,
             roof::plugin,
             (post::plugin, fence::plugin),
-            (fixture::plugin, heat_pump::plugin, floor_heating::plugin),
             (
-                widget::plugin,
+                fixture::plugin,
+                heat_pump::plugin,
+                floor_heating::plugin,
+                ventilation::plugin,
+            ),
+            (
+                (widget::plugin, link::plugin),
                 (hud::plugin, wall_role::plugin),
-                selection::plugin,
+                (selection::plugin, reveal::plugin),
                 picker::plugin,
                 measure::plugin,
                 build_up::plugin,

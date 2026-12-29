@@ -74,7 +74,7 @@ fn deselect(mut selection: ResMut<Selection>) {
 }
 
 // why: outlining every seam would cover the texture being chosen
-#[derive(Component)]
+#[derive(Component, Default)]
 pub(crate) struct WithoutEdges;
 
 fn draw_edges(

@@ -1,6 +1,6 @@
 use crate::{
-    build_up::MaterialLayer,
     house::House,
+    layer::MaterialLayer,
     opening::Opening,
     paintable::{Finish, Paintable},
     roof::Roof,
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::{
     collections::HashMap,
     iter::{self, Sum},
-    ops::Mul,
+    ops::{Add, Mul},
 };
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -59,8 +59,12 @@ pub(crate) struct Prices {
 }
 
 impl Prices {
+    pub(crate) fn surface_price(&self, surface: Surface) -> Option<Euros> {
+        self.surface_square_meter.get(&surface).copied()
+    }
+
     fn surface(&self, surface: Surface) -> Estimate {
-        self.surface_square_meter.get(&surface).copied().into()
+        self.surface_price(surface).into()
     }
 }
 
@@ -111,20 +115,28 @@ impl Mul<f32> for Estimate {
     }
 }
 
+impl Add for Estimate {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            euros: self.euros + other.euros,
+            coverage: if other.coverage == Coverage::Partial {
+                Coverage::Partial
+            } else {
+                self.coverage
+            },
+        }
+    }
+}
+
 impl Sum for Estimate {
     fn sum<I: Iterator<Item = Self>>(estimates: I) -> Self {
         let nothing = Self {
             euros: 0.0,
             coverage: Coverage::Complete,
         };
-        estimates.fold(nothing, |total, next| Self {
-            euros: total.euros + next.euros,
-            coverage: if next.coverage == Coverage::Partial {
-                Coverage::Partial
-            } else {
-                total.coverage
-            },
-        })
+        estimates.fold(nothing, Self::add)
     }
 }
 
@@ -153,20 +165,14 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         Paintable::Slab(number) => of_slab(part, house.slabs.get(number)?, house),
         Paintable::Finish(Finish::Roof) => {
             let ridges: f32 = house.roofs.iter().map(Roof::ridge_length).sum();
-            [
-                of_all_layers(part, house),
-                Estimate::from(prices.ridge_beam_meter) * ridges,
-                Estimate::from(prices.ridge_cap_meter) * ridges,
-            ]
-            .into_iter()
-            .sum()
+            of_all_layers(part, house)
+                + Estimate::from(prices.ridge_beam_meter) * ridges
+                + Estimate::from(prices.ridge_cap_meter) * ridges
         }
         Paintable::Finish(Finish::FlatRoof) => {
             let area: f32 = house.roofs.iter().map(Roof::flat_area).sum();
             let painted_ceiling = prices.surface(Surface::Timber) * area;
-            [of_all_layers(part, house), painted_ceiling]
-                .into_iter()
-                .sum()
+            of_all_layers(part, house) + painted_ceiling
         }
         Paintable::Finish(Finish::Trim) => {
             let length: f32 = house.roofs.iter().map(Roof::trim_length).sum();
@@ -189,6 +195,7 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
             each(prices.inside_door, &house.openings(Finish::Doors))
         }
         Paintable::HeatPump => house.heat_pump.as_ref()?.price.into(),
+        Paintable::Ventilation => house.ventilation.as_ref()?.price(house),
     })
 }
 
@@ -204,7 +211,7 @@ pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
             .filter_map(|number| of_part(part(number), house))
             .sum()
     };
-    let fences = house
+    let fences: Estimate = house
         .fences
         .iter()
         .map(|fence| Estimate::from(house.prices.fence_meter) * fence.length())
@@ -226,14 +233,15 @@ pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
         ("Doors", finishes(&[Finish::Entrance, Finish::Doors])),
         ("Floors", numbered(house.rooms.len(), Paintable::Floor)),
         ("Slabs", numbered(house.slabs.len(), Paintable::Slab)),
-        (
-            "Posts and fences",
-            [finishes(&[Finish::Posts]), fences].into_iter().sum(),
-        ),
+        ("Posts and fences", finishes(&[Finish::Posts]) + fences),
         ("Pipes", water_points),
         (
             "Heat pump",
             of_part(Paintable::HeatPump, house).into_iter().sum(),
+        ),
+        (
+            "Ventilation",
+            of_part(Paintable::Ventilation, house).into_iter().sum(),
         ),
         ("Assembly materials", assembly),
     ]
@@ -265,13 +273,8 @@ fn of_wall(part: Paintable, wall: &Wall, house: &House) -> Estimate {
     let mouse_barrier = wall
         .lining
         .map(|_| Estimate::from(prices.mouse_barrier_meter) * wall.length());
-    [
-        of_all_layers(part, house),
-        surfaces * wall.side_area(&house.roofs),
-    ]
-    .into_iter()
-    .chain(mouse_barrier)
-    .sum()
+    let sides = of_all_layers(part, house) + surfaces * wall.side_area(&house.roofs);
+    iter::once(sides).chain(mouse_barrier).sum()
 }
 
 fn of_all_layers(part: Paintable, house: &House) -> Estimate {
@@ -283,45 +286,25 @@ fn of_all_layers(part: Paintable, house: &House) -> Estimate {
 }
 
 pub(crate) fn of_layers(part: Paintable, house: &House) -> Vec<Estimate> {
-    let prices = &house.prices;
-    let Some((layers, square_meters)) = layers_and_area(part, house) else {
+    let Some(square_meters) = layered_area(part, house) else {
         return Vec::new();
     };
-    let mut per_square_meter: Vec<Estimate> =
-        layers.iter().map(|layer| of_layer(layer, prices)).collect();
-    if let (Some(outermost), Paintable::Wall(number) | Paintable::Lining(number)) =
-        (per_square_meter.first_mut(), part)
-        && house
-            .walls
-            .get(number)
-            .is_some_and(|wall| wall.surface == Surface::StandingSeam)
-    {
-        *outermost = prices.surface(Surface::StandingSeam);
-    }
-    per_square_meter
-        .into_iter()
-        .map(|estimate| estimate * square_meters)
+    part.layers(house)
+        .iter()
+        .map(|layer| of_layer(layer, &house.prices) * square_meters)
         .collect()
 }
 
-fn layers_and_area(part: Paintable, house: &House) -> Option<(&[MaterialLayer], f32)> {
+fn layered_area(part: Paintable, house: &House) -> Option<f32> {
     Some(match part {
         Paintable::Wall(number) | Paintable::Lining(number) => {
-            let wall = house.walls.get(number)?;
-            (&wall.layers, wall.side_area(&house.roofs))
+            house.walls.get(number)?.side_area(&house.roofs)
         }
-        Paintable::Slab(number) => {
-            let slab = house.slabs.get(number)?;
-            (&slab.layers, slab.outline.area())
+        Paintable::Slab(number) => house.slabs.get(number)?.outline.area(),
+        Paintable::Finish(Finish::Roof | Finish::Trim) => {
+            house.roofs.iter().map(Roof::tiled_area).sum()
         }
-        Paintable::Finish(Finish::Roof | Finish::Trim) => (
-            house.gable_layers(),
-            house.roofs.iter().map(Roof::tiled_area).sum(),
-        ),
-        Paintable::Finish(Finish::FlatRoof) => (
-            &house.flat_layers,
-            house.roofs.iter().map(Roof::flat_area).sum(),
-        ),
+        Paintable::Finish(Finish::FlatRoof) => house.roofs.iter().map(Roof::flat_area).sum(),
         _ => return None,
     })
 }
@@ -338,10 +321,7 @@ fn of_layer(layer: &MaterialLayer, prices: &Prices) -> Estimate {
     };
     let studs = (stud_share > 0.0)
         .then(|| Estimate::from(prices.stud_cubic_meter) * (stud_share * layer.thickness));
-    [material * (1.0 - stud_share)]
-        .into_iter()
-        .chain(studs)
-        .sum()
+    iter::once(material * (1.0 - stud_share)).chain(studs).sum()
 }
 
 #[cfg(test)]
@@ -463,7 +443,7 @@ mod tests {
             assert_close(layers(slab, &house) + 14.0 * 30.0, euros(slab, &house));
         }
 
-        let askersund = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let askersund = house::askersund();
         let roof = Paintable::Finish(Finish::Roof);
         let ridges: f32 = askersund.roofs.iter().map(Roof::ridge_length).sum();
         let beams_and_caps = (61.0 + 33.0) * ridges;

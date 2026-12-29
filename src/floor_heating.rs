@@ -1,17 +1,15 @@
 use crate::{
-    cutaway::{self, Revealed},
     equipment::{Equipment, Finish},
-    heat_pump::Placement,
     house::{House, HouseRoot},
     outline::{Outline, merged},
     paintable::Paintable,
-    selection::{Deselect, Selection, WithoutEdges},
+    placement::Placement,
+    reveal::{self, Reveal, Revealed},
+    selection::Selection,
     surface::Surfaces,
     tube::{self, Tube},
 };
-use bevy::{
-    camera::visibility::VisibilitySystems, light::NotShadowCaster, mesh::MeshMergeError, prelude::*,
-};
+use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
 
 const PIPE_SPACING_METERS: f32 = 0.2;
 const WALL_GAP_METERS: f32 = 0.1;
@@ -196,8 +194,7 @@ impl FloorHeating {
 }
 
 fn room_loops(outline: &Outline, manifold_y: f32) -> Vec<Vec<Vec2>> {
-    let heights = || outline.points().iter().map(|point| point.y);
-    let Some((low, high)) = heights().reduce(f32::min).zip(heights().reduce(f32::max)) else {
+    let Some((low, high)) = outline.height_range() else {
         return Vec::new();
     };
     let pipe_length = outline.area() / PIPE_SPACING_METERS;
@@ -261,15 +258,7 @@ fn serpentine(outline: &Outline, [low, high]: [f32; 2], manifold_y: f32) -> Opti
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(
-        PostUpdate,
-        show_circuits
-            .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
-            .after(Deselect)
-            .after(cutaway::restore)
-            .before(VisibilitySystems::VisibilityPropagate)
-            .before(TransformSystems::Propagate),
-    );
+    app.add_systems(PostUpdate, show_circuits.in_set(Reveal));
 }
 
 fn show_circuits(
@@ -300,7 +289,7 @@ fn show_circuits(
             _ => false,
         };
         if covers_pipes {
-            commands.entity(entity).insert(cutaway::replaced());
+            commands.entity(entity).insert(reveal::replaced());
         }
     }
     let clear_concrete = materials.add(StandardMaterial {
@@ -320,7 +309,6 @@ fn show_circuits(
         commands.spawn((
             Revealed,
             Paintable::Slab(number),
-            WithoutEdges,
             Mesh3d(meshes.add(slab.surface.wrap(below_pipes)?)),
             surfaces.material(slab.surface),
             Transform::from_xyz(0.0, slab.top - depth, 0.0),
@@ -329,7 +317,6 @@ fn show_circuits(
         commands.spawn((
             Revealed,
             Paintable::Slab(number),
-            WithoutEdges,
             // why: the shadow of clear concrete would darken the pipes in it
             NotShadowCaster,
             Mesh3d(meshes.add(slab.outline.solid_mesh_below(depth))),
@@ -348,18 +335,14 @@ fn show_circuits(
     let returns = circuits.iter().map(|[_, back]| back);
     let mut show = |mesh: Option<Mesh>, color: Color| {
         if let Some(mesh) = mesh {
-            commands.spawn((
-                Revealed,
+            let pipes = reveal::in_color(
                 Paintable::HeatPump,
-                WithoutEdges,
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(materials.add(StandardMaterial {
-                    base_color: color,
-                    perceptual_roughness: 0.6,
-                    ..default()
-                })),
-                ChildOf(*root),
-            ));
+                color,
+                mesh,
+                &mut meshes,
+                &mut materials,
+            );
+            commands.spawn((pipes, ChildOf(*root)));
         }
     };
     show(merged(supplies.map(|path| pipe.mesh(path)))?, SUPPLY_COLOR);
@@ -374,7 +357,7 @@ mod tests {
 
     #[test]
     fn loops_stay_in_their_room_and_within_the_length_limit() {
-        let house = house::parse(include_str!("../houses/askersund.ron")).unwrap();
+        let house = house::askersund();
         for room in &house.rooms {
             let loops = room_loops(&room.outline, 11.5);
             assert!(!loops.is_empty(), "{}", room.name);

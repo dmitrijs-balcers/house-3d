@@ -103,9 +103,7 @@ impl Outline {
 
     // why: lines at whole multiples of the spacing continue across neighboring outlines
     pub(crate) fn level_lines(&self, spacing: f32) -> Vec<(Vec2, Vec2)> {
-        let heights = || self.0.iter().map(|point| point.y);
-        let (Some(low), Some(high)) = (heights().reduce(f32::min), heights().reduce(f32::max))
-        else {
+        let Some((low, high)) = self.height_range() else {
             return Vec::new();
         };
         let first = (low / spacing).ceil() * spacing;
@@ -118,6 +116,19 @@ impl Outline {
                     .map(move |(left, right)| (Vec2::new(left, y), Vec2::new(right, y)))
             })
             .collect()
+    }
+
+    pub(crate) fn upright_lines(&self, spacing: f32) -> Vec<(Vec2, Vec2)> {
+        self.transposed()
+            .level_lines(spacing)
+            .into_iter()
+            .map(|(from, to)| (from.yx(), to.yx()))
+            .collect()
+    }
+
+    pub(crate) fn height_range(&self) -> Option<(f32, f32)> {
+        let heights = || self.0.iter().map(|point| point.y);
+        heights().reduce(f32::min).zip(heights().reduce(f32::max))
     }
 
     pub(crate) fn extent_at(&self, y: f32) -> Option<(f32, f32)> {
@@ -162,6 +173,16 @@ impl Outline {
             .rotated_by(facing_up())
             .translated_by(Vec3::NEG_Z * thickness / 2.0)
     }
+}
+
+pub(crate) fn strip_corners(start: Vec2, end: Vec2, thickness: f32) -> [Vec2; 4] {
+    let to_face = (end - start).normalize_or_zero().perp() * thickness / 2.0;
+    [
+        start + to_face,
+        end + to_face,
+        end - to_face,
+        start - to_face,
+    ]
 }
 
 pub(crate) fn merged(

@@ -1,13 +1,13 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
+    placement::on_plan,
+    rounded::rounded_block,
     surface::{Surface, Surfaces},
 };
 use bevy::{
-    asset::RenderAssetUsages,
-    mesh::{GenerateTangentsError, Indices, PrimitiveTopology},
-    platform::collections::HashMap,
-    prelude::*,
+    asset::RenderAssetUsages, gltf::GltfLoaderSettings, mesh::GenerateTangentsError,
+    platform::collections::HashMap, prelude::*,
 };
 use serde::Deserialize;
 use std::{
@@ -61,7 +61,6 @@ enum FixtureKind {
     Table,
     Television,
     Toilet,
-    VentilationUnit,
     Wardrobe,
 }
 
@@ -222,62 +221,6 @@ impl Part {
     }
 }
 
-pub(crate) fn rounded_box(size: Vec3, rounding: f32) -> Mesh {
-    let (mesh, rounded_normals) = rounded_block(size / 2.0, rounding);
-    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, rounded_normals)
-}
-
-fn rounded_block(half_size: Vec3, rounding: f32) -> (Mesh, Vec<Vec3>) {
-    const SIDES: [(Vec3, Vec3); 6] = [
-        (Vec3::X, Vec3::Y),
-        (Vec3::NEG_X, Vec3::Y),
-        (Vec3::Y, Vec3::Z),
-        (Vec3::NEG_Y, Vec3::Z),
-        (Vec3::Z, Vec3::X),
-        (Vec3::NEG_Z, Vec3::X),
-    ];
-    const LINES: u32 = 6;
-    let radius = rounding.min(half_size.min_element());
-    let core = half_size - radius;
-    let lines = |axis: Vec3| {
-        let half = half_size.dot(axis.abs());
-        let flat = half - radius;
-        let bend = half - radius / 2.0;
-        [-half, -bend, -flat, flat, bend, half].map(|distance| axis * distance)
-    };
-    let mut positions = Vec::new();
-    let mut flat_normals = Vec::new();
-    let mut rounded_normals = Vec::new();
-    let mut indices = Vec::new();
-    for (side, (normal, across)) in (0_u32..).zip(SIDES) {
-        for up in lines(normal.cross(across)) {
-            for along in lines(across) {
-                let on_box = normal * half_size + up + along;
-                let inner = on_box.clamp(-core, core);
-                let outward = (on_box - inner).normalize_or(normal);
-                positions.push(inner + outward * radius);
-                flat_normals.push(normal);
-                rounded_normals.push(outward);
-            }
-        }
-        for row in 0..LINES - 1 {
-            for column in 0..LINES - 1 {
-                let corner = (side * LINES + row) * LINES + column;
-                let above = corner + LINES;
-                indices.extend([corner, corner + 1, above + 1, corner, above + 1, above]);
-            }
-        }
-    }
-    let mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, flat_normals)
-    .with_inserted_indices(Indices::U32(indices));
-    (mesh, rounded_normals)
-}
-
 impl Fixture {
     pub(crate) fn uses_water(&self) -> bool {
         matches!(
@@ -317,9 +260,7 @@ impl Fixture {
     }
 
     fn transform(&self) -> Transform {
-        // why: plan y becomes world z, which reverses the direction of a turn around Y
-        let turn = -self.rotation.to_radians();
-        Transform::from_xyz(self.at.x, 0.0, self.at.y).with_rotation(Quat::from_rotation_y(turn))
+        on_plan(self.at, 0.0, self.rotation.to_radians())
     }
 
     fn footprint(&self) -> Rect {
@@ -372,15 +313,14 @@ impl Fixture {
             FixtureKind::Hob => hob(footprint),
             FixtureKind::LaundryTower => laundry_tower(footprint),
             FixtureKind::LoungeChair => lounge_chair(footprint),
-            FixtureKind::MediaUnit => media_unit(footprint),
+            FixtureKind::MediaUnit => oak_cabinet(footprint, 0.45, OAK),
             FixtureKind::Shower => shower(footprint),
             FixtureKind::Sink => sink(footprint),
             FixtureKind::Sofa => sofa(footprint),
             FixtureKind::Table => table(footprint),
             FixtureKind::Television => vec![Part::new(footprint, 1.0, 1.66, BLACK_GLASS)],
             FixtureKind::Toilet => toilet(footprint),
-            FixtureKind::VentilationUnit => vec![Part::new(footprint, 1.9, 2.5, PALE_METAL)],
-            FixtureKind::Wardrobe => wardrobe(footprint),
+            FixtureKind::Wardrobe => oak_cabinet(footprint, 2.1, WHITE),
             FixtureKind::Armchair => {
                 return Shape::Model(Model {
                     file: "models/armchair/armchair.gltf",
@@ -433,7 +373,6 @@ impl FixtureKind {
             Self::Table => (1.4, 0.6),
             Self::Television => (1.17, 0.05),
             Self::Toilet => (0.38, 0.6),
-            Self::VentilationUnit => (0.75, 0.56),
             Self::Wardrobe => (1.5, 0.6),
         };
         Vec2::new(width, depth)
@@ -780,15 +719,14 @@ fn lounge_chair(footprint: Rect) -> Vec<Part> {
     parts
 }
 
-fn media_unit(footprint: Rect) -> Vec<Part> {
-    const HEIGHT_METERS: f32 = 0.45;
+fn oak_cabinet(footprint: Rect, height: f32, door_finish: Finish) -> Vec<Part> {
     let (body, front) = split_front(footprint, PANEL_METERS);
     let mut parts = vec![
         plinth(footprint),
-        Part::new(body, PLINTH_HEIGHT_METERS, HEIGHT_METERS, OAK),
+        Part::new(body, PLINTH_HEIGHT_METERS, height, OAK),
     ];
-    let doors = [(PLINTH_HEIGHT_METERS, HEIGHT_METERS - PANEL_GAP_METERS)];
-    parts.extend(front_panels(front, 0.6, &doors, OAK));
+    let doors = [(PLINTH_HEIGHT_METERS, height - PANEL_GAP_METERS)];
+    parts.extend(front_panels(front, 0.6, &doors, door_finish));
     parts
 }
 
@@ -872,18 +810,6 @@ fn toilet(footprint: Rect) -> Vec<Part> {
     ]
 }
 
-fn wardrobe(footprint: Rect) -> Vec<Part> {
-    const HEIGHT_METERS: f32 = 2.1;
-    let (body, front) = split_front(footprint, PANEL_METERS);
-    let mut parts = vec![
-        plinth(footprint),
-        Part::new(body, PLINTH_HEIGHT_METERS, HEIGHT_METERS, OAK),
-    ];
-    let doors = [(PLINTH_HEIGHT_METERS, HEIGHT_METERS - PANEL_GAP_METERS)];
-    parts.extend(front_panels(front, 0.6, &doors, WHITE));
-    parts
-}
-
 fn potted_plant_from_above(footprint: Rect) -> Vec<Part> {
     let circle = |diameter: f32, top| {
         let square = centered(footprint.center(), Vec2::splat(diameter));
@@ -952,9 +878,14 @@ fn spawn_fixtures(
         let parts = match fixture.shape() {
             Shape::Parts(parts) => parts,
             Shape::Model(model) => {
-                let scene = GltfAssetLabel::Scene(0).from_asset(model.file);
+                let scene = assets
+                    .load_builder()
+                    .with_settings(|settings: &mut GltfLoaderSettings| {
+                        settings.load_materials = RenderAssetUsages::RENDER_WORLD;
+                    })
+                    .load(GltfAssetLabel::Scene(0).from_asset(model.file));
                 commands.spawn((
-                    WorldAssetRoot(assets.load(scene)),
+                    WorldAssetRoot(scene),
                     fixture.transform() * model.transform(),
                     ChildOf(root.entity),
                 ));
@@ -996,7 +927,7 @@ mod tests {
 
     const TOLERANCE_METERS: f32 = 1e-4;
 
-    const PART_KINDS: [FixtureKind; 18] = [
+    const PART_KINDS: [FixtureKind; 17] = [
         FixtureKind::Bathtub,
         FixtureKind::Bed,
         FixtureKind::Chair,
@@ -1013,7 +944,6 @@ mod tests {
         FixtureKind::Table,
         FixtureKind::Television,
         FixtureKind::Toilet,
-        FixtureKind::VentilationUnit,
         FixtureKind::Wardrobe,
     ];
 

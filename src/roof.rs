@@ -1,8 +1,8 @@
 use crate::{
-    build_up::{self, MaterialLayer},
     camera::View,
     cutaway::Panel,
     house::{Finishes, House, HouseRoot},
+    layer::{self, MaterialLayer},
     outline::{Outline, OutlineProblem, merged},
     paintable::{Finish, Paintable},
     selection::WithoutEdges,
@@ -88,7 +88,7 @@ impl RoofEntry {
     ) -> Result<Roof, String> {
         Ok(match self {
             Self::Gable(gable) => Roof::Gable(Gable {
-                thickness: build_up::stack_thickness("a roof", gable_layers, gable.thickness)?,
+                thickness: layer::stack_thickness("a roof", gable_layers, gable.thickness)?,
                 ridge: gable.ridge,
                 width: gable.width,
                 eaves: gable.eaves,
@@ -97,7 +97,7 @@ impl RoofEntry {
                 end: gable.end,
             }),
             Self::Flat(flat) => Roof::Flat(Flat {
-                thickness: build_up::stack_thickness("a roof", flat_layers, flat.thickness)?,
+                thickness: layer::stack_thickness("a roof", flat_layers, flat.thickness)?,
                 outline: flat.outline,
                 top: flat.top,
                 fall: flat.fall,
@@ -111,6 +111,20 @@ impl Roof {
         match self {
             Self::Gable(gable) => gable.check(),
             Self::Flat(flat) => flat.check(),
+        }
+    }
+
+    fn valid_gable(&self) -> Option<&Gable> {
+        match self {
+            Self::Gable(gable) => gable.check().is_ok().then_some(gable),
+            Self::Flat(_) => None,
+        }
+    }
+
+    fn valid_flat(&self) -> Option<&Flat> {
+        match self {
+            Self::Flat(flat) => flat.check().is_ok().then_some(flat),
+            Self::Gable(_) => None,
         }
     }
 
@@ -130,50 +144,40 @@ impl Roof {
     }
 
     pub(crate) fn tiled_area(&self) -> f32 {
-        match self {
-            Self::Gable(gable) if gable.check().is_ok() => gable.tiled_area(),
-            _ => 0.0,
-        }
+        self.valid_gable().map_or(0.0, Gable::tiled_area)
     }
 
     pub(crate) fn flat_area(&self) -> f32 {
-        match self {
-            Self::Flat(flat) if flat.check().is_ok() => flat.outline.area(),
-            _ => 0.0,
-        }
+        self.valid_flat().map_or(0.0, |flat| flat.outline.area())
     }
 
     pub(crate) fn ridge_length(&self) -> f32 {
-        match self {
-            Self::Gable(gable) if gable.check().is_ok() => gable.length(),
-            _ => 0.0,
-        }
+        self.valid_gable().map_or(0.0, Gable::length)
     }
 
     pub(crate) fn trim_length(&self) -> f32 {
-        match self {
-            Self::Gable(gable) if gable.check().is_ok() => gable.trim_length(),
-            _ => 0.0,
-        }
+        self.valid_gable().map_or(0.0, Gable::trim_length)
     }
 
-    pub(crate) fn slope_panels(&self, thickness: f32) -> Vec<Panel> {
-        match self {
-            Self::Gable(gable) if gable.check().is_ok() => gable.slope_panels(thickness).into(),
-            _ => Vec::new(),
-        }
+    pub(crate) fn slope_panels(&self) -> Vec<Panel> {
+        self.valid_gable()
+            .map_or_else(Vec::new, |gable| gable.slope_panels().into())
     }
 
     pub(crate) fn flat_panel(&self) -> Option<Panel> {
-        match self {
-            Self::Flat(flat) if flat.check().is_ok() => Some(Panel {
-                outlines: vec![flat.outline.clone()],
-                frame: flat.transform(),
-                below: Vec3::NEG_Y,
-                steps_along: Vec2::Y,
-            }),
-            _ => None,
-        }
+        self.valid_flat().map(|flat| Panel {
+            outlines: vec![flat.outline.clone()],
+            frame: flat.transform(),
+            below: Vec3::NEG_Y,
+            steps_along: Vec2::Y,
+        })
+    }
+
+    // why: from the ceiling side to the top of the covering
+    pub(crate) fn heights_at(&self, point: Vec2) -> Option<(f32, f32)> {
+        let gable = self.valid_gable()?;
+        let underside = gable.underside_at(point)?;
+        Some((underside, underside + gable.vertical_thickness()))
     }
 
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
@@ -356,9 +360,8 @@ impl Gable {
     }
 
     fn tiled_area(&self) -> f32 {
-        let half_width = self.width / 2.0 + self.overhang;
-        let length = self.length() + 2.0 * self.overhang;
-        let whole = 2.0 * half_width * length;
+        let half_width = self.half_width_with_overhang();
+        let whole = 2.0 * half_width * self.length_with_overhangs();
         let seen_from_above = match self.end {
             RidgeEnd::Gable => whole,
             // why: the valley cuts off two corners, and covers an equal part of the other wing's roof
@@ -368,7 +371,7 @@ impl Gable {
     }
 
     fn trim_length(&self) -> f32 {
-        let half_width = self.width / 2.0 + self.overhang;
+        let half_width = self.half_width_with_overhang();
         let sloped_edge = half_width / self.pitch.to_radians().cos();
         let (gable_ends, eaves) = match self.end {
             RidgeEnd::Gable => (2.0, self.length_with_overhangs()),
@@ -378,7 +381,7 @@ impl Gable {
     }
 
     fn cross_section(&self, above_underside: f32, up: f32) -> Outline {
-        let half = self.width / 2.0 + self.overhang;
+        let half = self.half_width_with_overhang();
         let edge = self.height_beside_ridge(half) + above_underside;
         let ridge = self.height_beside_ridge(0.0) + above_underside;
         Outline::new(vec![
@@ -389,6 +392,10 @@ impl Gable {
             Vec2::new(0.0, ridge + up),
             Vec2::new(-half, edge + up),
         ])
+    }
+
+    fn half_width_with_overhang(&self) -> f32 {
+        self.width / 2.0 + self.overhang
     }
 
     fn length_with_overhangs(&self) -> f32 {
@@ -416,16 +423,16 @@ impl Gable {
         }
     }
 
-    fn slope_panels(&self, thickness: f32) -> [Panel; 2] {
+    fn slope_panels(&self) -> [Panel; 2] {
         let pitch = self.pitch.to_radians();
-        let half_width = self.width / 2.0 + self.overhang;
+        let half_width = self.half_width_with_overhang();
         let half_length = self.length_with_overhangs() / 2.0;
         let length_at_eaves = match self.end {
             RidgeEnd::Gable => half_length,
             RidgeEnd::Valley => half_length - half_width,
         };
         let slope = half_width / pitch.cos();
-        let ridge = self.height_beside_ridge(0.0) + thickness / pitch.cos();
+        let ridge = self.height_beside_ridge(0.0) + self.vertical_thickness();
         [-1.0, 1.0].map(|side: f32| {
             let downhill = Vec3::new(side * pitch.cos(), -pitch.sin(), 0.0);
             let upwards = Vec3::new(side * pitch.sin(), pitch.cos(), 0.0);
@@ -451,7 +458,7 @@ impl Gable {
 
     // why: each seam is a box of 1 m, scaled and with its lower half sunk into the roof
     fn seams(&self) -> Vec<Transform> {
-        let half_width = self.width / 2.0 + self.overhang;
+        let half_width = self.half_width_with_overhang();
         let half_length = self.length_with_overhangs() / 2.0;
         let above_underside = self.vertical_thickness();
         let pitch = self.pitch.to_radians();
@@ -533,7 +540,7 @@ impl Roofs {
         }
     }
 
-    pub(crate) fn visibility_in(self, view: View) -> Visibility {
+    fn visibility_in(self, view: View) -> Visibility {
         match (self, view) {
             (Self::Shown, View::Orbit) => Visibility::Inherited,
             _ => Visibility::Hidden,
