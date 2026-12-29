@@ -1,5 +1,6 @@
 use crate::{
     camera::View,
+    electrics_plan,
     fixture::Fixture,
     heat_pump::HeatPump,
     house::{House, HouseRoot},
@@ -23,11 +24,11 @@ use std::f32::consts::FRAC_PI_2;
 
 const STYLE_KEY: KeyCode = KeyCode::KeyT;
 const DRAWING_LAYER: RenderLayers = RenderLayers::layer(1);
-const NOTES_LAYER: RenderLayers = RenderLayers::layer(2);
+pub(crate) const NOTES_LAYER: RenderLayers = RenderLayers::layer(2);
 // why: dark notes around the plan cannot be read on grass
 pub(crate) const LAWN_LAYER: RenderLayers = RenderLayers::layer(3);
 const PAPER_COLOR: Color = Color::WHITE;
-const IN_FRONT_OF_EVERYTHING: f32 = -1.0;
+pub(crate) const IN_FRONT_OF_EVERYTHING: f32 = -1.0;
 const LINE_LIFT_METERS: f32 = 0.002;
 // why: a floor level with the slab below it would be hidden by the slab
 const FLOOR_LEVEL_METERS: f32 = 0.01;
@@ -190,6 +191,16 @@ impl Drawing {
         }
         for wall in &house.walls {
             drawing.wall(wall, &house.roofs)?;
+        }
+        if let Some(electrics) = &house.electrics {
+            drawing.shape(
+                Shade::Paper,
+                WALL_LEVEL_METERS,
+                &electrics.board_footprint(),
+            )?;
+            for (from, to) in electrics_plan::symbols(electrics) {
+                drawing.line(Pen::Edge, WALL_LEVEL_METERS, from, to);
+            }
         }
         for fence in &house.fences {
             drawing.shape(Shade::Paper, WALL_LEVEL_METERS, &fence.footprint())?;
@@ -486,7 +497,7 @@ fn millimeters(meters: f32) -> String {
     }
 }
 
-fn at_level(point: Vec2, level: f32) -> Vec3 {
+pub(crate) fn at_level(point: Vec2, level: f32) -> Vec3 {
     Vec3::new(point.x, level, point.y)
 }
 

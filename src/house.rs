@@ -1,5 +1,6 @@
 use crate::{
     build_up::Part,
+    electrics::{Electrics, ElectricsEntry},
     fence::Fence,
     fixture::Fixture,
     heat_pump::HeatPump,
@@ -58,6 +59,7 @@ pub(crate) struct House {
     pub(crate) fixtures: Vec<Fixture>,
     pub(crate) heat_pump: Option<HeatPump>,
     pub(crate) ventilation: Option<Ventilation>,
+    pub(crate) electrics: Option<Electrics>,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +99,7 @@ struct HouseEntry {
     fixtures: Vec<Fixture>,
     heat_pump: Option<HeatPump>,
     ventilation: Option<Ventilation>,
+    electrics: Option<ElectricsEntry>,
 }
 
 fn usual_ground() -> f32 {
@@ -145,7 +148,11 @@ impl TryFrom<HouseEntry> for House {
                     metal_price,
                 )
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<Wall>, _>>()?;
+        let electrics = entry
+            .electrics
+            .map(|electrics| electrics.resolve(&walls))
+            .transpose()?;
         let slabs = entry
             .slabs
             .into_iter()
@@ -170,6 +177,7 @@ impl TryFrom<HouseEntry> for House {
             fixtures: entry.fixtures,
             heat_pump: entry.heat_pump,
             ventilation: entry.ventilation,
+            electrics,
         };
         house.roofs = entry
             .roofs

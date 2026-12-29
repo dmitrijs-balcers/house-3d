@@ -21,10 +21,18 @@ pub(crate) fn spawn_title(card: &mut ChildSpawnerCommands, name: &str, link: Opt
 
 pub(crate) fn spawn_groups(card: &mut ChildSpawnerCommands, groups: &[Details]) {
     for details in groups {
-        card.spawn(widget::separator());
-        card.spawn(widget::label(&details.title));
-        for (name, value) in &details.rows {
-            card.spawn(widget::value_row(name, value));
-        }
+        spawn_group(card, &details.title, &details.rows);
+    }
+}
+
+pub(crate) fn spawn_group(
+    card: &mut ChildSpawnerCommands,
+    title: &str,
+    rows: &[(impl AsRef<str>, String)],
+) {
+    card.spawn(widget::separator());
+    card.spawn(widget::label(title));
+    for (name, value) in rows {
+        card.spawn(widget::value_row(name.as_ref(), value));
     }
 }

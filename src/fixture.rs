@@ -1,7 +1,8 @@
 use crate::{
     house::{House, HouseRoot},
     outline::Outline,
-    placement::on_plan,
+    paintable::{Installation, Paintable},
+    placement::{self, on_plan},
     rounded::rounded_block,
     surface::{Surface, Surfaces},
 };
@@ -231,6 +232,27 @@ impl Fixture {
                 | FixtureKind::Sink
                 | FixtureKind::Toilet
         )
+    }
+
+    // why: a lamp above a table or a socket behind a bench does not feed them
+    pub(crate) fn uses_electricity(&self) -> bool {
+        matches!(
+            self.kind,
+            FixtureKind::Counter
+                | FixtureKind::Fridge
+                | FixtureKind::Hob
+                | FixtureKind::LaundryTower
+                | FixtureKind::PendantLamp
+                | FixtureKind::Television
+        )
+    }
+
+    pub(crate) fn outline(&self) -> Outline {
+        placement::footprint(self.transform(), self.size())
+    }
+
+    pub(crate) fn bathing_place(&self) -> Option<Outline> {
+        matches!(self.kind, FixtureKind::Bathtub | FixtureKind::Shower).then(|| self.outline())
     }
 
     pub(crate) fn check(&self) -> Result<(), FixtureProblem> {
@@ -870,11 +892,14 @@ fn spawn_fixtures(
 ) -> Result {
     let mut shared_meshes = HashMap::<MeshKey, Handle<Mesh>>::new();
     let mut paints = HashMap::new();
-    for fixture in &house.fixtures {
+    for (number, fixture) in house.fixtures.iter().enumerate() {
         if let Err(problem) = fixture.check() {
             warn!("Skipping {:?} at {}: {problem:?}", fixture.kind, fixture.at);
             continue;
         }
+        let is_powered = (house.electrics.iter()).any(|electrics| electrics.feeds(fixture));
+        let appliance =
+            is_powered.then_some(Paintable::Installation(Installation::Appliance(number)));
         let parts = match fixture.shape() {
             Shape::Parts(parts) => parts,
             Shape::Model(model) => {
@@ -884,11 +909,14 @@ fn spawn_fixtures(
                         settings.load_materials = RenderAssetUsages::RENDER_WORLD;
                     })
                     .load(GltfAssetLabel::Scene(0).from_asset(model.file));
-                commands.spawn((
+                let mut furniture = commands.spawn((
                     WorldAssetRoot(scene),
                     fixture.transform() * model.transform(),
                     ChildOf(root.entity),
                 ));
+                if let Some(appliance) = appliance {
+                    furniture.insert(appliance);
+                }
                 model.cord.into_iter().collect()
             }
         };
@@ -910,12 +938,15 @@ fn spawn_fixtures(
                         .clone(),
                 ),
             };
-            commands.spawn((
+            let mut piece = commands.spawn((
                 Mesh3d(mesh),
                 material,
                 fixture.transform() * part.transform(),
                 ChildOf(root.entity),
             ));
+            if let Some(appliance) = appliance {
+                piece.insert(appliance);
+            }
         }
     }
     Ok(())

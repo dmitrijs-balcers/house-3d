@@ -121,8 +121,8 @@ fn highlight_layer(
     }
 }
 
-fn show_layers(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
-    let Some((house, part)) = house.zip(selection.0) else {
+fn show_layers(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
+    let Some(part) = selection.0 else {
         return;
     };
     let section = Section::of(part, &house);
@@ -136,11 +136,7 @@ fn show_layers(selection: Res<Selection>, house: Option<Res<House>>, mut command
     widget::spawn_card(
         &mut commands,
         Revealed,
-        Node {
-            bottom: px(widget::SCREEN_EDGE_PIXELS),
-            left: px(widget::SCREEN_EDGE_PIXELS),
-            ..default()
-        },
+        widget::bottom_left(),
         CARD_WIDTH_PIXELS,
         |card| match section {
             Some(section) => fill_with_section(card, &section),

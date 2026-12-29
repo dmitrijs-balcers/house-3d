@@ -1,4 +1,4 @@
-use crate::{rounded::rounded_box, tube::Tube};
+use crate::{paintable::Paintable, rounded::rounded_box, selection::WithoutEdges, tube::Tube};
 use bevy::{
     mesh::MeshMergeError,
     platform::collections::{HashMap, hash_map::Entry},
@@ -67,23 +67,38 @@ pub(crate) struct Equipment {
     meshes: HashMap<Finish, Mesh>,
 }
 
+// why: blue edges around every small piece would cover the equipment, so plain hulls carry them
+pub(crate) fn spawn(
+    commands: &mut Commands,
+    root: Entity,
+    part: Paintable,
+    models: impl IntoIterator<Item = (Equipment, Vec<Transform>)>,
+    hulls: impl IntoIterator<Item = (Mesh, Transform)>,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    for piece in pieces(models, meshes, materials) {
+        commands.spawn((part, WithoutEdges, piece, ChildOf(root)));
+    }
+    for (hull, place) in hulls {
+        commands.spawn((part, Mesh3d(meshes.add(hull)), place, ChildOf(root)));
+    }
+}
+
 pub(crate) fn pieces(
-    models: impl IntoIterator<Item = (Equipment, Transform)>,
+    models: impl IntoIterator<Item = (Equipment, Vec<Transform>)>,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) -> Vec<impl Bundle> {
     let mut finishes = HashMap::new();
     let mut pieces = Vec::new();
-    for (equipment, place) in models {
+    for (equipment, places) in models {
         for (finish, mesh) in equipment.meshes {
             let material: &Handle<StandardMaterial> = finishes
                 .entry(finish)
                 .or_insert_with(|| materials.add(finish.material()));
-            pieces.push((
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(material.clone()),
-                place,
-            ));
+            let look = (Mesh3d(meshes.add(mesh)), MeshMaterial3d(material.clone()));
+            pieces.extend(places.iter().map(|place| (look.clone(), *place)));
         }
     }
     pieces

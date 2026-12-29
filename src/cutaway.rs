@@ -161,7 +161,7 @@ pub fn plugin(app: &mut App) {
 
 fn open(
     selection: Res<Selection>,
-    house: Option<Res<House>>,
+    house: Res<House>,
     roofs: Res<Roofs>,
     view: Res<View>,
     camera: Single<&Transform, With<Camera3d>>,
@@ -172,7 +172,7 @@ fn open(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    let Some((house, selected)) = house.zip(selection.0) else {
+    let Some(selected) = selection.0 else {
         return Ok(());
     };
     let (root, root_place) = root.into_inner();

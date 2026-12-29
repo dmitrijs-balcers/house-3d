@@ -9,11 +9,11 @@ use crate::{
     house::{House, HouseRoot},
     link::Link,
     outline::Outline,
-    paintable::Paintable,
+    paintable::{Installation, Paintable},
     placement::Placement,
     price::Euros,
     reveal::{Reveal, Revealed},
-    selection::{Selection, WithoutEdges},
+    selection::Selection,
     tube, widget,
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
@@ -193,45 +193,39 @@ fn spawn_heat_pump(
         .collect();
     let indoor = heat_pump.indoor.transform(0.0);
     let outdoor = heat_pump.outdoor_place(house.ground);
+    let manifold = heat_pump.manifold.transform(0.0);
     let models = [
-        (model::indoor_unit()?, indoor),
-        (model::outdoor_unit()?, outdoor),
-        (heating.manifold_model()?, heat_pump.manifold.transform(0.0)),
-        (pipework(&paths)?, Transform::IDENTITY),
+        (model::indoor_unit()?, vec![indoor]),
+        (model::outdoor_unit()?, vec![outdoor]),
+        (heating.manifold_model()?, vec![manifold]),
+        (pipework(&paths)?, vec![Transform::IDENTITY]),
     ];
-    for piece in equipment::pieces(models, &mut meshes, &mut materials) {
-        commands.spawn((
-            Paintable::HeatPump,
-            WithoutEdges,
-            piece,
-            ChildOf(root.entity),
-        ));
-    }
     let manifold_size = Vec3::new(heating.width() + 0.06, 0.45, MANIFOLD_DEPTH_METERS);
-    // why: blue edges around every grille bar and nut would cover the units, so plain boxes carry them
-    for (size, bottom, place) in [
+    let hulls = [
         (INDOOR_METERS, 0.0, indoor),
         (OUTDOOR_METERS, 0.0, outdoor),
-        (manifold_size, 0.6, heat_pump.manifold.transform(0.0)),
-    ] {
+        (manifold_size, 0.6, manifold),
+    ]
+    .map(|(size, bottom, place)| {
         let hull = Mesh::from(Cuboid::from_size(size));
-        commands.spawn((
-            Paintable::HeatPump,
-            Mesh3d(meshes.add(hull.translated_by(Vec3::Y * (bottom + size.y / 2.0)))),
-            place,
-            ChildOf(root.entity),
-        ));
-    }
+        (hull.translated_by(Vec3::Y * (bottom + size.y / 2.0)), place)
+    });
+    equipment::spawn(
+        &mut commands,
+        root.entity,
+        Paintable::Installation(Installation::HeatPump),
+        models,
+        hulls,
+        &mut meshes,
+        &mut materials,
+    );
     Ok(())
 }
 
-fn show_details(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
-    if selection.0 != Some(Paintable::HeatPump) {
+fn show_details(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
+    if selection.0 != Some(Paintable::Installation(Installation::HeatPump)) {
         return;
     }
-    let Some(house) = house else {
-        return;
-    };
     let Some(heat_pump) = &house.heat_pump else {
         return;
     };
@@ -239,11 +233,7 @@ fn show_details(selection: Res<Selection>, house: Option<Res<House>>, mut comman
     widget::spawn_card(
         &mut commands,
         Revealed,
-        Node {
-            top: px(widget::SCREEN_EDGE_PIXELS),
-            right: px(widget::SCREEN_EDGE_PIXELS),
-            ..default()
-        },
+        widget::top_right(),
         CARD_WIDTH_PIXELS,
         |card| fill_with_details(card, heat_pump, &house, &heating),
     );

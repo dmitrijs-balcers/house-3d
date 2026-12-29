@@ -1,10 +1,16 @@
 mod build_up;
 mod camera;
+mod circuit;
+mod circuit_hover;
 #[cfg(feature = "hotpatching")]
 mod code_reload;
 mod cutaway;
 mod details;
 mod door;
+mod electrics;
+mod electrics_card;
+mod electrics_model;
+mod electrics_plan;
 mod equipment;
 mod fence;
 mod fixture;
@@ -72,6 +78,12 @@ fn main() -> AppExit {
                 heat_pump::plugin,
                 floor_heating::plugin,
                 ventilation::plugin,
+                (
+                    electrics::plugin,
+                    electrics_card::plugin,
+                    electrics_plan::plugin,
+                    circuit_hover::plugin,
+                ),
             ),
             (
                 (widget::plugin, link::plugin),

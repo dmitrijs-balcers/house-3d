@@ -230,6 +230,30 @@ pub(crate) fn clear<T: Component>(
     }
 }
 
+pub(crate) fn top_right() -> Node {
+    Node {
+        top: px(SCREEN_EDGE_PIXELS),
+        right: px(SCREEN_EDGE_PIXELS),
+        ..default()
+    }
+}
+
+pub(crate) fn bottom_left() -> Node {
+    Node {
+        bottom: px(SCREEN_EDGE_PIXELS),
+        left: px(SCREEN_EDGE_PIXELS),
+        ..default()
+    }
+}
+
+pub(crate) fn bottom_right() -> Node {
+    Node {
+        bottom: px(SCREEN_EDGE_PIXELS),
+        right: px(SCREEN_EDGE_PIXELS),
+        ..default()
+    }
+}
+
 pub(crate) fn spawn_card(
     commands: &mut Commands,
     marker: impl Component,

@@ -64,6 +64,13 @@ pub(crate) fn length(corners: &[Vec3]) -> f32 {
         .sum()
 }
 
+#[cfg(test)]
+pub(crate) fn sampled(path: &[Vec3]) -> Vec<Vec3> {
+    path.windows(2)
+        .flat_map(|step| (0_u8..=100).map(|n| step[0].lerp(step[1], f32::from(n) / 100.0)))
+        .collect()
+}
+
 fn rounded(corners: &[Vec3], bend: f32) -> Vec<Vec3> {
     const STEPS: u8 = 6;
     let mut corners = corners.to_vec();

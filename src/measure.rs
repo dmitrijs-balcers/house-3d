@@ -42,9 +42,9 @@ impl Measure {
                 "Flat roofs".into(),
                 house.roofs.iter().map(Roof::flat_area).sum(),
             ),
-            Paintable::Finish(Finish::Trim | Finish::Posts)
-            | Paintable::HeatPump
-            | Paintable::Ventilation => return None,
+            Paintable::Finish(Finish::Trim | Finish::Posts) | Paintable::Installation(_) => {
+                return None;
+            }
             Paintable::Finish(finish @ Finish::Frames) => openings(house, "Windows", finish),
             Paintable::Finish(finish @ Finish::Entrance) => openings(house, "Front doors", finish),
             Paintable::Finish(finish @ Finish::Doors) => openings(house, "Inside doors", finish),
@@ -66,10 +66,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(PostUpdate, show_measure.in_set(Reveal));
 }
 
-fn show_measure(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
-    let Some(house) = house else {
-        return;
-    };
+fn show_measure(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
     let groups = match selection.0 {
         Some(_) => Vec::new(),
         None => price::of_house(&house),
@@ -86,11 +83,7 @@ fn show_measure(selection: Res<Selection>, house: Option<Res<House>>, mut comman
     widget::spawn_card(
         &mut commands,
         Revealed,
-        Node {
-            bottom: px(widget::SCREEN_EDGE_PIXELS),
-            right: px(widget::SCREEN_EDGE_PIXELS),
-            ..default()
-        },
+        widget::bottom_right(),
         CARD_WIDTH_PIXELS,
         |card| {
             if let Some(measure) = &measure {

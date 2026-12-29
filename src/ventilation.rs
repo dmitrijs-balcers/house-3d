@@ -4,12 +4,13 @@ use crate::{
     house::{House, HouseRoot},
     link::Link,
     outline::{Outline, merged},
-    paintable::{self, Paintable},
+    paintable::{Installation, Paintable},
     placement::Placement,
     price::{Estimate, Euros},
     reveal::{self, Reveal, Revealed},
-    roof::{Roof, RoofPart},
-    selection::{Selection, WithoutEdges},
+    roof::{self, Roof, RoofPart},
+    room::CEILING_METERS,
+    selection::Selection,
     tube::{self, Tube},
     ventilation_model::{
         self as model, BOX_HEIGHT_METERS, DUCT_RADIUS_METERS, DUCT_SPACING_METERS,
@@ -22,7 +23,6 @@ use serde::Deserialize;
 use std::{cmp::Ordering, iter};
 
 const CARD_WIDTH_PIXELS: f32 = 340.0;
-const CEILING_METERS: f32 = 2.7;
 // why: extract ducts run above supply ducts, so the two can cross
 const SUPPLY_LEVEL_METERS: f32 = 2.8;
 const EXTRACT_LEVEL_METERS: f32 = 2.92;
@@ -354,12 +354,18 @@ impl Ventilation {
         Estimate::from(self.prices.unit) + self.ductwork_price(house)
     }
 
-    fn fixed_models(&self, roofs: &[Roof]) -> Result<Vec<(Equipment, Transform)>, MeshMergeError> {
-        let mut models = vec![(model::unit(Air::ALL.map(Air::spigot))?, self.unit_place())];
+    fn fixed_models(
+        &self,
+        roofs: &[Roof],
+    ) -> Result<Vec<(Equipment, Vec<Transform>)>, MeshMergeError> {
+        let mut models = vec![(
+            model::unit(Air::ALL.map(Air::spigot))?,
+            vec![self.unit_place()],
+        )];
         for air in RoomAir::ALL {
             models.push((
                 model::distribution_box(self.duct_count(air))?,
-                Transform::from_translation(self.box_middle(air)),
+                vec![Transform::from_translation(self.box_middle(air))],
             ));
         }
         let mut ducts = Equipment::default();
@@ -379,13 +385,16 @@ impl Ventilation {
             match air {
                 Air::Outdoor => {
                     let outwards = (end - before).normalize_or(Vec3::X);
-                    models.push((model::wall_grille(end, outwards)?, Transform::IDENTITY));
+                    models.push((
+                        model::wall_grille(end, outwards)?,
+                        vec![Transform::IDENTITY],
+                    ));
                 }
-                Air::Exhaust => models.push((model::roof_hood(end)?, Transform::IDENTITY)),
+                Air::Exhaust => models.push((model::roof_hood(end)?, vec![Transform::IDENTITY])),
                 Air::Supply | Air::Extract => {}
             }
         }
-        models.push((ducts, Transform::IDENTITY));
+        models.push((ducts, vec![Transform::IDENTITY]));
         Ok(models)
     }
 }
@@ -420,48 +429,36 @@ fn spawn_ventilation(
         return Ok(());
     };
     let models = ventilation.fixed_models(&house.roofs)?;
-    for piece in equipment::pieces(models, &mut meshes, &mut materials) {
-        commands.spawn((
-            Paintable::Ventilation,
-            WithoutEdges,
-            piece,
-            ChildOf(root.entity),
-        ));
-    }
-    // why: blue edges around every latch would cover the unit, so a plain box carries them
     let hull = Mesh::from(Cuboid::from_size(UNIT_METERS));
-    commands.spawn((
-        Paintable::Ventilation,
-        Mesh3d(meshes.add(hull.translated_by(Vec3::Y * UNIT_METERS.y / 2.0))),
-        ventilation.unit_place(),
-        ChildOf(root.entity),
-    ));
+    let hull = hull.translated_by(Vec3::Y * UNIT_METERS.y / 2.0);
+    equipment::spawn(
+        &mut commands,
+        root.entity,
+        Paintable::Installation(Installation::Ventilation),
+        models,
+        [(hull, ventilation.unit_place())],
+        &mut meshes,
+        &mut materials,
+    );
     Ok(())
 }
 
 fn show_room_ducts(
     selection: Res<Selection>,
-    house: Option<Res<House>>,
+    house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
     roof_parts: Query<(Entity, &Paintable), With<RoofPart>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if selection.0 != Some(Paintable::Ventilation) {
+    if selection.0 != Some(Paintable::Installation(Installation::Ventilation)) {
         return Ok(());
     }
-    let Some(house) = house else {
-        return Ok(());
-    };
     let Some(ventilation) = &house.ventilation else {
         return Ok(());
     };
-    for (entity, part) in &roof_parts {
-        if *part != Paintable::Finish(paintable::Finish::FlatRoof) {
-            commands.entity(entity).insert(reveal::replaced());
-        }
-    }
+    roof::uncover_rooms(&roof_parts, &mut commands);
     for air in Air::ALL {
         // why: the colored duct covers the real one, which has the same path
         const COVER_METERS: f32 = 0.004;
@@ -481,7 +478,7 @@ fn show_room_ducts(
             .map(|(_, path)| branch.mesh(&path));
         if let Some(mesh) = merged(iter::once(main_mesh).chain(room_meshes))? {
             let ducts = reveal::in_color(
-                Paintable::Ventilation,
+                Paintable::Installation(Installation::Ventilation),
                 air.color(),
                 mesh,
                 &mut meshes,
@@ -496,45 +493,38 @@ fn show_room_ducts(
         .map(|valve| {
             let from_box = ventilation.box_middle(valve.air).xz();
             let model = model::valve(valve.face(), valve.facing(from_box))?;
-            Ok((model, Transform::IDENTITY))
+            Ok((model, vec![Transform::IDENTITY]))
         })
         .collect::<Result<Vec<_>, MeshMergeError>>()?;
     for piece in equipment::pieces(valves, &mut meshes, &mut materials) {
-        commands.spawn((Revealed, Paintable::Ventilation, piece, ChildOf(*root)));
+        commands.spawn((
+            Revealed,
+            Paintable::Installation(Installation::Ventilation),
+            piece,
+            ChildOf(*root),
+        ));
     }
     Ok(())
 }
 
-fn show_cards(selection: Res<Selection>, house: Option<Res<House>>, mut commands: Commands) {
-    if selection.0 != Some(Paintable::Ventilation) {
+fn show_cards(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
+    if selection.0 != Some(Paintable::Installation(Installation::Ventilation)) {
         return;
     }
-    let Some(house) = house else {
-        return;
-    };
     let Some(ventilation) = &house.ventilation else {
         return;
     };
-    let edge = px(widget::SCREEN_EDGE_PIXELS);
     widget::spawn_card(
         &mut commands,
         Revealed,
-        Node {
-            top: edge,
-            right: edge,
-            ..default()
-        },
+        widget::top_right(),
         CARD_WIDTH_PIXELS,
         |card| fill_with_unit(card, ventilation, &house),
     );
     widget::spawn_card(
         &mut commands,
         Revealed,
-        Node {
-            bottom: edge,
-            left: edge,
-            ..default()
-        },
+        widget::bottom_left(),
         CARD_WIDTH_PIXELS,
         |card| fill_with_rooms(card, ventilation),
     );
@@ -596,13 +586,7 @@ fn fill_with_rooms(card: &mut ChildSpawnerCommands, ventilation: &Ventilation) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::house;
-
-    fn sampled(path: &[Vec3]) -> Vec<Vec3> {
-        path.windows(2)
-            .flat_map(|step| (0_u8..=100).map(|n| step[0].lerp(step[1], f32::from(n) / 100.0)))
-            .collect()
-    }
+    use crate::{house, tube::sampled};
 
     fn all_ducts(ventilation: &Ventilation, roofs: &[Roof]) -> Vec<(String, f32, Vec<Vec3>)> {
         let mains = Air::ALL.map(|air| {
@@ -632,8 +616,7 @@ mod tests {
                 .find(|room| room.name == valve.room)
                 .unwrap_or_else(|| panic!("no room {}", valve.room));
             let inwards = valve.at + Vec2::Y * 0.01;
-            let (left, right) = room.outline.extent_at(inwards.y).unwrap();
-            assert!(left < inwards.x && inwards.x < right, "{}", valve.room);
+            assert!(room.outline.contains(inwards), "{}", valve.room);
         }
     }
 

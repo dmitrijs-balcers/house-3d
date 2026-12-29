@@ -2,7 +2,7 @@ use crate::{
     equipment::{Equipment, Finish},
     house::{House, HouseRoot},
     outline::{Outline, merged},
-    paintable::Paintable,
+    paintable::{Installation, Paintable},
     placement::Placement,
     reveal::{self, Reveal, Revealed},
     selection::Selection,
@@ -263,7 +263,7 @@ pub fn plugin(app: &mut App) {
 
 fn show_circuits(
     selection: Res<Selection>,
-    house: Option<Res<House>>,
+    house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
     parts: Query<(Entity, &Paintable), Without<Revealed>>,
     surfaces: Res<Surfaces>,
@@ -271,12 +271,9 @@ fn show_circuits(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if selection.0 != Some(Paintable::HeatPump) {
+    if selection.0 != Some(Paintable::Installation(Installation::HeatPump)) {
         return Ok(());
     }
-    let Some(house) = house else {
-        return Ok(());
-    };
     let Some(heat_pump) = &house.heat_pump else {
         return Ok(());
     };
@@ -336,7 +333,7 @@ fn show_circuits(
     let mut show = |mesh: Option<Mesh>, color: Color| {
         if let Some(mesh) = mesh {
             let pipes = reveal::in_color(
-                Paintable::HeatPump,
+                Paintable::Installation(Installation::HeatPump),
                 color,
                 mesh,
                 &mut meshes,
@@ -364,8 +361,7 @@ mod tests {
             let mut total = 0.0;
             for path in loops {
                 for point in &path {
-                    let (left, right) = room.outline.extent_at(point.y).unwrap();
-                    assert!(left < point.x && point.x < right, "{}: {point}", room.name);
+                    assert!(room.outline.contains(*point), "{}: {point}", room.name);
                 }
                 let corners: Vec<Vec3> = path.iter().map(|point| point.extend(0.0)).collect();
                 let length = tube::length(&corners);

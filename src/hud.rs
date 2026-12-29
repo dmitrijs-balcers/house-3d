@@ -1,13 +1,15 @@
 use crate::{
     camera::View,
     door::Doors,
+    electrics,
     house::{House, HouseRoot},
     plan::PlanStyle,
     roof::Roofs,
+    selection::Selection,
     wall_role::WallTypes,
     widget::{self, ButtonColors, label, muted_text},
 };
-use bevy::{prelude::*, ui::UiSystems, ui_widgets::Activate};
+use bevy::{ecs::system::SystemParam, prelude::*, ui::UiSystems, ui_widgets::Activate};
 
 pub(crate) const CARD_WIDTH_PIXELS: f32 = 208.0;
 
@@ -22,16 +24,37 @@ enum Setting {
     Roofs,
     Doors,
     WallTypes,
+    Electrics,
     Textures,
 }
 
-impl Setting {
-    fn is_on(self, roofs: Roofs, doors: Doors, wall_types: WallTypes, style: PlanStyle) -> bool {
-        match self {
-            Self::Roofs => roofs == Roofs::Shown,
-            Self::Doors => doors == Doors::Open,
-            Self::WallTypes => wall_types == WallTypes::Shown,
-            Self::Textures => style == PlanStyle::Textured,
+#[derive(SystemParam)]
+struct Settings<'w> {
+    roofs: ResMut<'w, Roofs>,
+    doors: ResMut<'w, Doors>,
+    wall_types: ResMut<'w, WallTypes>,
+    selection: ResMut<'w, Selection>,
+    style: ResMut<'w, PlanStyle>,
+}
+
+impl Settings<'_> {
+    fn is_on(&self, setting: Setting) -> bool {
+        match setting {
+            Setting::Roofs => *self.roofs == Roofs::Shown,
+            Setting::Doors => *self.doors == Doors::Open,
+            Setting::WallTypes => *self.wall_types == WallTypes::Shown,
+            Setting::Electrics => electrics::is_shown(&self.selection),
+            Setting::Textures => *self.style == PlanStyle::Textured,
+        }
+    }
+
+    fn toggle(&mut self, setting: Setting) {
+        match setting {
+            Setting::Roofs => *self.roofs = self.roofs.toggled(),
+            Setting::Doors => *self.doors = self.doors.toggled(),
+            Setting::WallTypes => self.wall_types.toggle(&mut self.roofs),
+            Setting::Electrics => electrics::toggle(&mut self.selection),
+            Setting::Textures => *self.style = self.style.toggled(),
         }
     }
 }
@@ -68,6 +91,7 @@ pub fn plugin(app: &mut App) {
                     resource_changed::<Roofs>
                         .or_else(resource_changed::<Doors>)
                         .or_else(resource_changed::<WallTypes>)
+                        .or_else(resource_changed::<Selection>)
                         .or_else(resource_changed::<PlanStyle>),
                 ),
             )
@@ -89,10 +113,11 @@ pub(crate) fn spawn(mut commands: Commands) {
                 header(),
                 widget::separator(),
                 view_tabs(),
-                switch(View::Orbit, Setting::Roofs, "Roofs", "H"),
-                switch(View::Orbit, Setting::Doors, "Open doors", "O"),
-                switch(View::Orbit, Setting::WallTypes, "Wall types", "W"),
-                switch(View::Plan, Setting::Textures, "Textures", "T"),
+                switch_of(View::Orbit, Setting::Roofs, "Roofs", "H"),
+                switch_of(View::Orbit, Setting::Doors, "Open doors", "O"),
+                switch_of(View::Orbit, Setting::WallTypes, "Wall types", "W"),
+                switch(Setting::Electrics, "Electrics", "E"),
+                switch_of(View::Plan, Setting::Textures, "Textures", "T"),
                 widget::separator(),
                 hint(View::Orbit, "Orbit", "Right-drag"),
                 hint(View::Orbit, "Pan", "Shift + right-drag"),
@@ -135,9 +160,12 @@ fn tab(view: View, name: &str) -> impl Bundle {
     )
 }
 
-fn switch(view: View, setting: Setting, name: &str, key: &str) -> impl Bundle {
+fn switch_of(view: View, setting: Setting, name: &str, key: &str) -> impl Bundle {
+    (OnlyIn(view), switch(setting, name, key))
+}
+
+fn switch(setting: Setting, name: &str, key: &str) -> impl Bundle {
     (
-        OnlyIn(view),
         Control::Toggle(setting),
         widget::switch_row(),
         children![
@@ -176,20 +204,14 @@ fn activate(
     activated: On<Activate>,
     controls: Query<&Control>,
     mut view: ResMut<View>,
-    mut roofs: ResMut<Roofs>,
-    mut doors: ResMut<Doors>,
-    mut wall_types: ResMut<WallTypes>,
-    mut style: ResMut<PlanStyle>,
+    mut settings: Settings,
 ) {
     let Ok(control) = controls.get(activated.entity) else {
         return;
     };
     match *control {
         Control::Show(shown) => *view = shown,
-        Control::Toggle(Setting::Roofs) => *roofs = roofs.toggled(),
-        Control::Toggle(Setting::Doors) => *doors = doors.toggled(),
-        Control::Toggle(Setting::WallTypes) => wall_types.toggle(&mut roofs),
-        Control::Toggle(Setting::Textures) => *style = style.toggled(),
+        Control::Toggle(setting) => settings.toggle(setting),
     }
 }
 
@@ -226,14 +248,10 @@ fn show_controls_of_view(view: Res<View>, mut parts: Query<(&OnlyIn, &mut Node)>
 }
 
 fn move_switches(
-    roofs: Res<Roofs>,
-    doors: Res<Doors>,
-    wall_types: Res<WallTypes>,
-    style: Res<PlanStyle>,
+    settings: Settings,
     mut tracks: Query<(&SwitchTrack, &mut Node, &mut BackgroundColor)>,
 ) {
     for (track, mut node, mut background) in &mut tracks {
-        (node.justify_content, *background) =
-            widget::switch_look(track.0.is_on(*roofs, *doors, *wall_types, *style));
+        (node.justify_content, *background) = widget::switch_look(settings.is_on(track.0));
     }
 }

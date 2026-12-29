@@ -46,6 +46,18 @@ impl Outline {
         self.sides().map(|(from, to)| from.distance(to)).sum()
     }
 
+    pub(crate) fn contains(&self, point: Vec2) -> bool {
+        spans_inside(&self.0, point.y)
+            .into_iter()
+            .any(|(left, right)| left < point.x && point.x < right)
+    }
+
+    pub(crate) fn distance_to(&self, point: Vec2) -> f32 {
+        self.sides()
+            .map(|(from, to)| point.distance(nearest_on_side(from, to, point)))
+            .fold(f32::INFINITY, f32::min)
+    }
+
     pub(crate) fn check(&self) -> Result<(), OutlineProblem> {
         if self.0.len() < 3 {
             Err(OutlineProblem::TooFewPoints)
@@ -173,6 +185,12 @@ impl Outline {
             .rotated_by(facing_up())
             .translated_by(Vec3::NEG_Z * thickness / 2.0)
     }
+}
+
+pub(crate) fn nearest_on_side(from: Vec2, to: Vec2, point: Vec2) -> Vec2 {
+    let along = to - from;
+    let share = (point - from).dot(along) / along.length_squared();
+    from + along * share.clamp(0.0, 1.0)
 }
 
 pub(crate) fn strip_corners(start: Vec2, end: Vec2, thickness: f32) -> [Vec2; 4] {

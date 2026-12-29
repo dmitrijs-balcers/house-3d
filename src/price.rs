@@ -2,7 +2,7 @@ use crate::{
     house::House,
     layer::MaterialLayer,
     opening::Opening,
-    paintable::{Finish, Paintable},
+    paintable::{Finish, Installation, Paintable},
     roof::Roof,
     slab::Slab,
     surface::Surface,
@@ -140,11 +140,13 @@ impl Sum for Estimate {
     }
 }
 
-fn grouped(euros: f32) -> String {
-    let digits = format!("{euros:.0}");
+pub(crate) fn grouped(number: f32) -> String {
+    let digits = format!("{number:.0}");
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+        if text.ends_with(|before: char| before.is_ascii_digit())
+            && (digits.len() - index).is_multiple_of(3)
+        {
             text.push(',');
         }
         text.push(digit);
@@ -194,8 +196,12 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         Paintable::Finish(Finish::Doors) => {
             each(prices.inside_door, &house.openings(Finish::Doors))
         }
-        Paintable::HeatPump => house.heat_pump.as_ref()?.price.into(),
-        Paintable::Ventilation => house.ventilation.as_ref()?.price(house),
+        Paintable::Installation(Installation::HeatPump) => house.heat_pump.as_ref()?.price.into(),
+        Paintable::Installation(Installation::Ventilation) => {
+            house.ventilation.as_ref()?.price(house)
+        }
+        Paintable::Installation(Installation::Electrics) => house.electrics.as_ref()?.price(),
+        Paintable::Installation(Installation::Appliance(_)) => return None,
     })
 }
 
@@ -237,11 +243,21 @@ pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
         ("Pipes", water_points),
         (
             "Heat pump",
-            of_part(Paintable::HeatPump, house).into_iter().sum(),
+            of_part(Paintable::Installation(Installation::HeatPump), house)
+                .into_iter()
+                .sum(),
         ),
         (
             "Ventilation",
-            of_part(Paintable::Ventilation, house).into_iter().sum(),
+            of_part(Paintable::Installation(Installation::Ventilation), house)
+                .into_iter()
+                .sum(),
+        ),
+        (
+            "Electrics",
+            of_part(Paintable::Installation(Installation::Electrics), house)
+                .into_iter()
+                .sum(),
         ),
         ("Assembly materials", assembly),
     ]
@@ -515,6 +531,8 @@ mod tests {
             (999.0, "999"),
             (1234.0, "1,234"),
             (123_456.0, "123,456"),
+            (-500.0, "-500"),
+            (-4500.0, "-4,500"),
         ] {
             assert_eq!(grouped(euros), text);
         }

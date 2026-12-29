@@ -16,13 +16,16 @@ impl Placement {
     }
 
     pub(crate) fn footprint(&self, size: Vec2) -> Outline {
-        let place = self.transform(0.0);
-        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| {
-            let corner = Vec3::new(x * size.x, 0.0, z * size.y) / 2.0;
-            place.transform_point(corner).xz()
-        });
-        Outline::new(corners.to_vec())
+        footprint(self.transform(0.0), size)
     }
+}
+
+pub(crate) fn footprint(middle: Transform, size: Vec2) -> Outline {
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| {
+        let corner = Vec3::new(x * size.x, 0.0, z * size.y) / 2.0;
+        middle.transform_point(corner).xz()
+    });
+    Outline::new(corners.to_vec())
 }
 
 pub(crate) fn on_plan(at: Vec2, height: f32, clockwise_radians: f32) -> Transform {

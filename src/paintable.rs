@@ -9,8 +9,16 @@ pub(crate) enum Paintable {
     Floor(usize),
     Slab(usize),
     Finish(Finish),
+    Installation(Installation),
+}
+
+// why: these can be selected, but have no surface to choose and no layers
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Installation {
     HeatPump,
     Ventilation,
+    Electrics,
+    Appliance(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,7 +75,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => Some(finishes.frames),
             Self::Finish(Finish::Entrance) => Some(finishes.entrance),
             Self::Finish(Finish::Doors) => Some(finishes.doors),
-            Self::HeatPump | Self::Ventilation => None,
+            Self::Installation(_) => None,
         }
     }
 
@@ -84,7 +92,7 @@ impl Paintable {
                 .map_or(&[], |slab| slab.layers.as_slice()),
             Self::Finish(Finish::Roof | Finish::Trim) => house.gable_layers(),
             Self::Finish(Finish::FlatRoof) => &house.flat_layers,
-            Self::Finish(_) | Self::Floor(_) | Self::HeatPump | Self::Ventilation => &[],
+            Self::Finish(_) | Self::Floor(_) | Self::Installation(_) => &[],
         }
     }
 
@@ -98,7 +106,7 @@ impl Paintable {
                 _ => OUTER_WALLS,
             },
             Self::Lining(_) => INNER_WALLS,
-            Self::Floor(_) | Self::Slab(_) | Self::HeatPump | Self::Ventilation => NO_ALTERNATIVES,
+            Self::Floor(_) | Self::Slab(_) | Self::Installation(_) => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
             Self::Finish(Finish::FlatRoof) => FLAT_ROOFS,
             Self::Finish(Finish::Trim | Finish::Posts | Finish::Frames | Finish::Entrance) => {
@@ -133,7 +141,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => ("Window frames", "All windows"),
             Self::Finish(Finish::Entrance) => ("Front door", "All front doors"),
             Self::Finish(Finish::Doors) => ("Doors", "All inside doors"),
-            Self::HeatPump | Self::Ventilation => return None,
+            Self::Installation(_) => return None,
         };
         Some(Description { name, extent })
     }
@@ -148,7 +156,7 @@ impl Paintable {
             Self::Lining(number) => ("walls", number, "lining_surface"),
             Self::Floor(number) => ("rooms", number, "floor"),
             Self::Slab(number) => ("slabs", number, "surface"),
-            Self::HeatPump | Self::Ventilation => return None,
+            Self::Installation(_) => return None,
             Self::Finish(finish) => {
                 let field = finish.field();
                 return if let Some(finishes) = value_of(&code, house.clone(), "finishes") {

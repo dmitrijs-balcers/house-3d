@@ -1,4 +1,5 @@
 use crate::{
+    camera::View,
     house::{House, HouseRoot},
     paintable::Paintable,
     scene::Lawn,
@@ -47,7 +48,7 @@ pub(crate) fn in_color(
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 struct Restore;
 
-// why: these systems run when the selection or the house changes, after the previous part is closed
+// why: these systems run when the selection, the view or the house changes, after the previous part is closed
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Reveal;
 
@@ -56,13 +57,19 @@ pub fn plugin(app: &mut App) {
         PostUpdate,
         (Restore, Reveal)
             .chain()
-            .run_if(resource_changed::<Selection>.or_else(resource_exists_and_changed::<House>))
+            .run_if(
+                // why: a new view changes the selection too, and both changes must count as one
+                resource_changed::<Selection>
+                    .or_eager(resource_changed::<View>)
+                    .or_eager(resource_exists_and_changed::<House>),
+            )
             .after(Deselect)
             .before(widget::color_buttons)
             .before(UiSystems::Prepare)
             .before(VisibilitySystems::VisibilityPropagate)
             .before(TransformSystems::Propagate),
     )
+    .configure_sets(PostUpdate, Reveal.run_if(resource_exists::<House>))
     .add_systems(PostUpdate, restore.in_set(Restore));
 }
 

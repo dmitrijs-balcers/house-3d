@@ -1,7 +1,7 @@
 use crate::{
     camera::View,
     house::House,
-    paintable::Paintable,
+    paintable::{Installation, Paintable},
     plan::PlanStyle,
     roof::{self, Roofs},
 };
@@ -9,6 +9,7 @@ use bevy::{
     camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
     platform::collections::HashMap, prelude::*,
 };
+use std::iter;
 
 const DESELECT_KEY: KeyCode = KeyCode::Escape;
 const EDGE_COLOR: Color = Color::srgb(0.15, 0.45, 1.0);
@@ -35,8 +36,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                // why: the selected part may be hidden after these change
-                deselect
+                deselect_hidden
                     .run_if(
                         resource_changed::<View>
                             .or_else(resource_changed::<PlanStyle>)
@@ -58,6 +58,7 @@ pub fn plugin(app: &mut App) {
 fn select(
     click: On<PointerClick>,
     parts: Query<&Paintable>,
+    parents: Query<&ChildOf>,
     interface: Query<(), With<Node>>,
     mut selection: ResMut<Selection>,
 ) {
@@ -66,11 +67,22 @@ fn select(
     if is_bubbling || click.button != PointerButton::Primary || interface.contains(clicked) {
         return;
     }
-    selection.set_if_neq(Selection(parts.get(clicked).ok().copied()));
+    // why: the meshes of a loaded model lie below the entity that is the part
+    let part = iter::once(clicked)
+        .chain(parents.iter_ancestors(clicked))
+        .find_map(|entity| parts.get(entity).ok());
+    selection.set_if_neq(Selection(part.copied()));
 }
 
 fn deselect(mut selection: ResMut<Selection>) {
     selection.set_if_neq(Selection(None));
+}
+
+// why: another view or style may hide the selected part, but electrics are drawn anew in each
+fn deselect_hidden(mut selection: ResMut<Selection>) {
+    if selection.0 != Some(Paintable::Installation(Installation::Electrics)) {
+        selection.set_if_neq(Selection(None));
+    }
 }
 
 // why: outlining every seam would cover the texture being chosen

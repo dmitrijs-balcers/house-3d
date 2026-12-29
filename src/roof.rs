@@ -5,6 +5,7 @@ use crate::{
     layer::{self, MaterialLayer},
     outline::{Outline, OutlineProblem, merged},
     paintable::{Finish, Paintable},
+    reveal,
     selection::WithoutEdges,
     surface::{Surface, Surfaces},
 };
@@ -551,6 +552,17 @@ impl Roofs {
 #[derive(Component, Default)]
 #[require(Visibility)]
 pub(crate) struct RoofPart;
+
+pub(crate) fn uncover_rooms(
+    parts: &Query<(Entity, &Paintable), With<RoofPart>>,
+    commands: &mut Commands,
+) {
+    for (entity, part) in parts {
+        if *part != Paintable::Finish(Finish::FlatRoof) {
+            commands.entity(entity).insert(reveal::replaced());
+        }
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Roofs>()

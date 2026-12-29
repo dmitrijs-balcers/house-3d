@@ -7,6 +7,7 @@ use crate::{
 use bevy::prelude::*;
 use serde::Deserialize;
 
+pub(crate) const CEILING_METERS: f32 = 2.7;
 // why: a floor level with the slab below it would flicker
 const FLOOR_HEIGHT_METERS: f32 = 0.005;
 
