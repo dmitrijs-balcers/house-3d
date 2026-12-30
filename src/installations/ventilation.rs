@@ -22,17 +22,12 @@ use crate::{
             MAIN_RADIUS_METERS, SILENCER_LENGTH_METERS, UNIT_METERS,
         },
     },
-    ui::{
-        details::{self, Details},
-        link::Link,
-        widget,
-    },
+    ui::{details::Details, link::Link},
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::{cmp::Ordering, iter};
 
-const CARD_WIDTH_PIXELS: f32 = 340.0;
 // why: extract ducts run above supply ducts, so the two can cross
 const SUPPLY_LEVEL_METERS: f32 = 2.8;
 const EXTRACT_LEVEL_METERS: f32 = 2.92;
@@ -45,8 +40,8 @@ const HOOD_ABOVE_ROOF_METERS: f32 = 0.45;
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Ventilation {
-    name: String,
-    link: Option<Link>,
+    pub(crate) name: String,
+    pub(crate) link: Option<Link>,
     #[serde(default)]
     prices: VentilationPrices,
     unit: Placement,
@@ -60,7 +55,7 @@ pub(crate) struct Ventilation {
     #[serde(default)]
     valves: Vec<Valve>,
     #[serde(default)]
-    details: Vec<Details>,
+    pub(crate) details: Vec<Details>,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -77,14 +72,14 @@ struct VentilationPrices {
 
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
-struct Valve {
-    room: String,
+pub(crate) struct Valve {
+    pub(crate) room: String,
     air: RoomAir,
     at: Vec2,
     #[serde(default)]
     mount: Mount,
-    cubic_meters_per_hour: f32,
-    ducts: u16,
+    pub(crate) cubic_meters_per_hour: f32,
+    pub(crate) ducts: u16,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
@@ -96,13 +91,20 @@ enum Mount {
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
-enum RoomAir {
+pub(crate) enum RoomAir {
     Supply,
     Extract,
 }
 
 impl RoomAir {
-    const ALL: [Self; 2] = [Self::Supply, Self::Extract];
+    pub(crate) const ALL: [Self; 2] = [Self::Supply, Self::Extract];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Supply => "Supply",
+            Self::Extract => "Extract",
+        }
+    }
 
     fn level(self) -> f32 {
         match self {
@@ -120,7 +122,7 @@ impl RoomAir {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Air {
+pub(crate) enum Air {
     Outdoor,
     Supply,
     Extract,
@@ -128,9 +130,9 @@ enum Air {
 }
 
 impl Air {
-    const ALL: [Self; 4] = [Self::Outdoor, Self::Supply, Self::Extract, Self::Exhaust];
+    pub(crate) const ALL: [Self; 4] = [Self::Outdoor, Self::Supply, Self::Extract, Self::Exhaust];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Outdoor => "Fresh air from outdoors",
             Self::Supply => "Warmed fresh air to rooms",
@@ -139,7 +141,7 @@ impl Air {
         }
     }
 
-    fn color(self) -> Color {
+    pub(crate) fn color(self) -> Color {
         match self {
             Self::Outdoor => Color::srgb(0.2, 0.62, 0.3),
             Self::Supply => Color::srgb(0.12, 0.4, 0.9),
@@ -300,7 +302,7 @@ impl Ventilation {
         path
     }
 
-    fn valves_of(&self, air: RoomAir) -> impl Iterator<Item = &Valve> {
+    pub(crate) fn valves_of(&self, air: RoomAir) -> impl Iterator<Item = &Valve> {
         self.valves.iter().filter(move |valve| valve.air == air)
     }
 
@@ -309,7 +311,7 @@ impl Ventilation {
         ducts.sum()
     }
 
-    fn cubic_meters_per_hour(&self, air: RoomAir) -> f32 {
+    pub(crate) fn cubic_meters_per_hour(&self, air: RoomAir) -> f32 {
         let flows = self.valves_of(air).map(|valve| valve.cubic_meters_per_hour);
         flows.sum()
     }
@@ -334,14 +336,22 @@ impl Ventilation {
             .collect()
     }
 
-    fn room_duct_length(&self) -> f32 {
+    pub(crate) fn longest_duct(&self, valve: &Valve) -> f32 {
+        let ducts = self.room_ducts(valve.air).into_iter();
+        ducts
+            .filter(|(of, _)| std::ptr::eq(*of, valve))
+            .map(|(_, path)| tube::length(&path))
+            .fold(0.0, f32::max)
+    }
+
+    pub(crate) fn room_duct_length(&self) -> f32 {
         let ducts = RoomAir::ALL
             .into_iter()
             .flat_map(|air| self.room_ducts(air));
         ducts.map(|(_, path)| tube::length(&path)).sum()
     }
 
-    fn ductwork_price(&self, house: &House) -> Estimate {
+    pub(crate) fn ductwork_price(&self, house: &House) -> Estimate {
         let prices = &self.prices;
         let main_length: f32 = Air::ALL
             .map(|air| tube::length(&self.main_path(air, &house.roofs)))
@@ -360,8 +370,12 @@ impl Ventilation {
         .sum()
     }
 
+    pub(crate) fn unit_price(&self) -> Estimate {
+        self.prices.unit.into()
+    }
+
     pub(crate) fn price(&self, house: &House) -> Estimate {
-        Estimate::from(self.prices.unit) + self.ductwork_price(house)
+        self.unit_price() + self.ductwork_price(house)
     }
 
     fn fixed_models(
@@ -425,7 +439,7 @@ fn silencer(path: &[Vec3]) -> Option<[Vec3; 2]> {
 
 pub fn plugin(app: &mut App) {
     app.add_observer(spawn_ventilation)
-        .add_systems(PostUpdate, (show_room_ducts, show_cards).in_set(Reveal));
+        .add_systems(PostUpdate, show_room_ducts.in_set(Reveal));
 }
 
 fn spawn_ventilation(
@@ -515,73 +529,6 @@ fn show_room_ducts(
         ));
     }
     Ok(())
-}
-
-fn show_cards(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
-    if selection.0 != Some(Paintable::Installation(Installation::Ventilation)) {
-        return;
-    }
-    let Some(ventilation) = &house.ventilation else {
-        return;
-    };
-    widget::spawn_card(
-        &mut commands,
-        Revealed,
-        widget::top_right(),
-        CARD_WIDTH_PIXELS,
-        |card| fill_with_unit(card, ventilation, &house),
-    );
-    widget::spawn_card(
-        &mut commands,
-        Revealed,
-        widget::bottom_left(),
-        CARD_WIDTH_PIXELS,
-        |card| fill_with_rooms(card, ventilation),
-    );
-}
-
-fn fill_with_unit(card: &mut ChildSpawnerCommands, ventilation: &Ventilation, house: &House) {
-    details::spawn_title(card, &ventilation.name, ventilation.link.as_ref());
-    details::spawn_groups(card, &ventilation.details);
-    widget::spawn_section(card, "In this house");
-    let length = format!("≈ {:.0} m", ventilation.room_duct_length());
-    card.spawn(widget::value_row("Ducts to rooms, 75 mm", &length));
-    let unit = Estimate::from(ventilation.prices.unit).text();
-    card.spawn(widget::value_row("Unit with panel", &unit));
-    let ductwork = ventilation.ductwork_price(house).text();
-    card.spawn(widget::value_row("Ducts, valves, silencers", &ductwork));
-}
-
-fn fill_with_rooms(card: &mut ChildSpawnerCommands, ventilation: &Ventilation) {
-    card.spawn(widget::title("Air in the house"));
-    for air in Air::ALL {
-        card.spawn((
-            widget::inline_row(),
-            children![widget::dot(air.color()), widget::muted_text(air.name())],
-        ));
-    }
-    for (air, title) in RoomAir::ALL.into_iter().zip(["Supply", "Extract"]) {
-        card.spawn(widget::separator());
-        let total = format!("{:.0} m³/h", ventilation.cubic_meters_per_hour(air));
-        card.spawn((
-            widget::spread_row(),
-            children![widget::label(title), widget::label(&total)],
-        ));
-        let ducts = ventilation.room_ducts(air);
-        for valve in ventilation.valves_of(air) {
-            let own = ducts.iter().filter(|(of, _)| std::ptr::eq(*of, valve));
-            let longest = own.map(|(_, path)| tube::length(path)).fold(0.0, f32::max);
-            let count = match valve.ducts {
-                1 => "1 duct".to_owned(),
-                count => format!("{count} ducts"),
-            };
-            let text = format!(
-                "{count}, {longest:.0} m · {:.0} m³/h",
-                valve.cubic_meters_per_hour
-            );
-            card.spawn(widget::value_row(&valve.room, &text));
-        }
-    }
 }
 
 #[cfg(test)]

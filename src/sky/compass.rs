@@ -1,17 +1,17 @@
 use crate::{
     sky::{Sky, SkySystems, clockwise_radians},
-    ui::widget,
+    ui::{tooltip::spawn_tooltip_above, widget},
     view::camera::{Orbit, View},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
-use std::f32::consts::{FRAC_PI_2, PI};
 
-const DIAL_PIXELS: f32 = 92.0;
-const LETTER_PIXELS: f32 = 16.0;
-const LETTERS_FROM_MIDDLE_PIXELS: f32 = 29.0;
-const BODY_PIXELS: f32 = 10.0;
-const BODIES_FROM_MIDDLE_PIXELS: f32 = DIAL_PIXELS / 2.0 - 1.0;
-const NEEDLE_PIXELS: Vec2 = Vec2::new(4.0, 32.0);
+const DIAL_PIXELS: f32 = 26.0;
+const DIAL_BORDER_PIXELS: f32 = 1.0;
+const DIAL_BLEED_PIXELS: f32 = 4.0;
+const BODY_PIXELS: f32 = 5.0;
+const BODIES_FROM_MIDDLE_PIXELS: f32 = (DIAL_PIXELS - BODY_PIXELS) / 2.0;
+const NEEDLE_PIXELS: Vec2 = Vec2::new(4.0, 18.0);
+const DIAL_COLOR: Color = Color::srgb(0.831, 0.831, 0.831);
 const NORTH_COLOR: Color = Color::srgb(0.85, 0.1, 0.1);
 const SOUTH_COLOR: Color = Color::srgb(0.7, 0.7, 0.7);
 const SUN_COLOR: Color = Color::srgb(0.98, 0.72, 0.1);
@@ -24,54 +24,23 @@ struct Compass;
 struct Needle;
 
 #[derive(Component, Clone, Copy)]
-enum Mark {
-    Letter { clockwise_from_north: f32 },
+enum Body {
     Sun,
     Moon,
 }
 
-impl Mark {
-    fn pixels(self) -> f32 {
+impl Body {
+    fn direction(self, sky: &Sky) -> Vec3 {
         match self {
-            Self::Letter { .. } => LETTER_PIXELS,
-            Self::Sun | Self::Moon => BODY_PIXELS,
+            Self::Sun => sky.sun,
+            Self::Moon => sky.moon,
         }
     }
 
-    fn pixels_from_middle(self) -> f32 {
+    fn color(self) -> Color {
         match self {
-            Self::Letter { .. } => LETTERS_FROM_MIDDLE_PIXELS,
-            Self::Sun | Self::Moon => BODIES_FROM_MIDDLE_PIXELS,
-        }
-    }
-
-    fn is_shown(self, sky: &Sky) -> bool {
-        match self {
-            Self::Letter { .. } => true,
-            Self::Sun => sky.sun.y > 0.0,
-            Self::Moon => sky.moon.y > 0.0,
-        }
-    }
-
-    fn clockwise_on_dial(self, sky: &Sky, heading: Vec3) -> f32 {
-        match self {
-            Self::Letter {
-                clockwise_from_north,
-            } => clockwise_radians(heading, sky.north) + clockwise_from_north,
-            Self::Sun => clockwise_radians(heading, sky.sun),
-            Self::Moon => clockwise_radians(heading, sky.moon),
-        }
-    }
-
-    fn node(self) -> Node {
-        Node {
-            position_type: PositionType::Absolute,
-            width: px(self.pixels()),
-            height: px(self.pixels()),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            border_radius: BorderRadius::MAX,
-            ..default()
+            Self::Sun => SUN_COLOR,
+            Self::Moon => MOON_COLOR,
         }
     }
 }
@@ -81,45 +50,84 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, turn.in_set(SkySystems));
 }
 
-pub(super) fn spawn(card: &mut ChildSpawnerCommands) {
-    card.spawn((
+pub(super) fn spawn(bar: &mut ChildSpawnerCommands) {
+    bar.spawn((
         Compass,
-        widget::dial("Turn the view to the north", DIAL_PIXELS),
+        // why: a screen reader cannot read a needle
+        AccessibleLabel::new("Turn the view to the north"),
+        widget::bar_button(),
     ))
-    .with_children(|dial| {
-        dial.spawn((
-            Needle,
-            Node {
-                width: px(NEEDLE_PIXELS.x),
-                height: px(NEEDLE_PIXELS.y),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            children![half_needle(NORTH_COLOR), half_needle(SOUTH_COLOR)],
-        ));
-        for (letter, clockwise_from_north) in
-            [("N", 0.0), ("E", FRAC_PI_2), ("S", PI), ("W", -FRAC_PI_2)]
-        {
-            let mark = Mark::Letter {
-                clockwise_from_north,
-            };
-            dial.spawn((mark, mark.node(), children![widget::label(letter)]));
-        }
-        for (body, color) in [(Mark::Sun, SUN_COLOR), (Mark::Moon, MOON_COLOR)] {
-            dial.spawn((body, body.node(), BackgroundColor(color)));
-        }
+    .with_children(|button| {
+        button.spawn(dial()).with_children(|dial| {
+            dial.spawn(needle());
+            for body in [Body::Moon, Body::Sun] {
+                dial.spawn((body, body_node(Vec2::ZERO), BackgroundColor(body.color())));
+            }
+        });
+        // why: a longer name would reach past the left edge of the screen
+        spawn_tooltip_above(button, "North", None);
     });
 }
 
-fn half_needle(color: Color) -> impl Bundle {
+fn dial() -> impl Bundle {
     (
         Node {
-            width: percent(100),
-            height: percent(50),
+            width: px(DIAL_PIXELS),
+            height: px(DIAL_PIXELS),
+            // why: the padding of the button is made for text and would leave the dial too much space
+            margin: UiRect::horizontal(px(-DIAL_BLEED_PIXELS)),
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border: UiRect::all(px(DIAL_BORDER_PIXELS)),
+            border_radius: BorderRadius::MAX,
             ..default()
         },
-        BackgroundColor(color),
+        BorderColor::all(DIAL_COLOR),
     )
+}
+
+fn needle() -> impl Bundle {
+    let half = |color, border_radius| {
+        (
+            Node {
+                width: percent(100),
+                height: percent(50),
+                border_radius,
+                ..default()
+            },
+            BackgroundColor(color),
+        )
+    };
+    let tip = px(NEEDLE_PIXELS.x / 2.0);
+    (
+        Needle,
+        Node {
+            width: px(NEEDLE_PIXELS.x),
+            height: px(NEEDLE_PIXELS.y),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+        children![
+            half(NORTH_COLOR, BorderRadius::top(tip)),
+            half(SOUTH_COLOR, BorderRadius::bottom(tip)),
+        ],
+    )
+}
+
+fn body_node(from_middle: Vec2) -> Node {
+    // why: an absolute position starts inside the border
+    let middle = Vec2::splat(DIAL_PIXELS / 2.0 - DIAL_BORDER_PIXELS);
+    let corner = middle + from_middle - Vec2::splat(BODY_PIXELS / 2.0);
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(corner.x),
+        top: px(corner.y),
+        width: px(BODY_PIXELS),
+        height: px(BODY_PIXELS),
+        border_radius: BorderRadius::MAX,
+        ..default()
+    }
 }
 
 // why: a camera that looks straight down still has its upper edge towards something
@@ -136,24 +144,18 @@ fn turn(
     sky: Res<Sky>,
     camera: Single<&Transform, With<Camera3d>>,
     mut needle: Single<&mut UiTransform, With<Needle>>,
-    mut marks: Query<(&Mark, &mut Node)>,
+    mut bodies: Query<(&Body, &mut Node)>,
 ) {
     let heading = heading(&camera);
     let to_north = Rot2::radians(clockwise_radians(heading, sky.north));
     needle.set_if_neq(UiTransform::from_rotation(to_north));
-    for (mark, mut node) in &mut marks {
-        let corner = Vec2::splat((DIAL_PIXELS - mark.pixels()) / 2.0)
-            + on_dial(
-                mark.clockwise_on_dial(&sky, heading),
-                mark.pixels_from_middle(),
-            );
-        let placed = Node {
-            left: px(corner.x),
-            top: px(corner.y),
-            display: widget::shown_if(mark.is_shown(&sky)),
-            ..mark.node()
-        };
-        node.set_if_neq(placed);
+    for (body, mut node) in &mut bodies {
+        let direction = body.direction(&sky);
+        let clockwise = clockwise_radians(heading, direction);
+        node.set_if_neq(Node {
+            display: widget::shown_if(direction.y > 0.0),
+            ..body_node(on_dial(clockwise, BODIES_FROM_MIDDLE_PIXELS))
+        });
     }
 }
 

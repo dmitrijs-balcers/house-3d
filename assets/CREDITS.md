@@ -20,6 +20,8 @@
 | fonts/geist/ | Geist | Vercel, in collaboration with basement.studio | https://github.com/vercel/geist-font | OFL 1.1, see fonts/geist/OFL.txt |
 | icons/lucide/ | Play, Pause and Fast Forward, drawn as white PNG images | Lucide Icons and Contributors | https://github.com/lucide-icons/lucide | ISC, see icons/lucide/LICENSE.txt |
 
+The icons in `icons/drawn/` are drawn for this app.
+
 # Land data credits
 
 The files `lands/*/survey.ron` are made from these sources by `src/bin/import_land/`.

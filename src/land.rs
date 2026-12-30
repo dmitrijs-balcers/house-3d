@@ -1,7 +1,8 @@
-pub(crate) mod card;
 pub(crate) mod edit;
+pub(crate) mod facts;
 pub(crate) mod foliage;
 pub(crate) mod grading;
+pub(crate) mod listing;
 pub(crate) mod neighbor;
 pub(crate) mod offer;
 pub(crate) mod parcel;
@@ -10,7 +11,10 @@ pub(crate) mod scene;
 pub(crate) mod site;
 pub(crate) mod survey;
 pub(crate) mod terrain;
+pub(crate) mod tool_options;
+pub(crate) mod toolbar;
 pub(crate) mod tree;
+pub(crate) mod tree_bar;
 pub(crate) mod tree_model;
 
 use crate::{
@@ -85,7 +89,11 @@ pub fn plugin(app: &mut App) {
         road::plugin,
         neighbor::plugin,
         edit::plugin,
-        card::plugin,
+        toolbar::plugin,
+        tool_options::plugin,
+        facts::plugin,
+        tree_bar::plugin,
+        listing::plugin,
     ));
 }
 
@@ -172,11 +180,17 @@ mod tests {
         },
         save, sky,
         surfaces::surface::Surfaces,
-        view::{camera::Orbit, layers::LAWN_LAYER},
+        view::{
+            camera::{Orbit, View},
+            layers::LAWN_LAYER,
+        },
     };
     use bevy::{
         camera::visibility::RenderLayers,
-        input::InputPlugin,
+        input::{
+            ButtonState, InputPlugin,
+            keyboard::{Key, KeyboardInput, NativeKey},
+        },
         light::DirectionalLightShadowMap,
         picking::{
             backend::{
@@ -335,6 +349,36 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_is_left_with_escape_and_with_the_plan() {
+        let (mut app, folder) = app_on_land("tools");
+        fs::remove_dir_all(&folder).unwrap();
+        press(&mut app, KeyCode::KeyG);
+        assert_eq!(*app.world().resource::<ClickMode>(), ClickMode::MoveHouse);
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(*app.world().resource::<ClickMode>(), ClickMode::Look);
+
+        press(&mut app, KeyCode::KeyF);
+        assert_eq!(*app.world().resource::<ClickMode>(), ClickMode::EditTrees);
+        app.insert_resource(View::Plan);
+        app.update();
+        assert_eq!(*app.world().resource::<ClickMode>(), ClickMode::Look);
+    }
+
+    fn press(app: &mut App, key_code: KeyCode) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+    }
+
+    #[test]
     fn leaving_a_land_takes_everything_of_it_away_and_entering_it_again_brings_it_back() {
         let (mut app, folder) = app_on_land("switch");
         let mut lands = app.world_mut().query_filtered::<(), With<LandRoot>>();
@@ -367,8 +411,9 @@ mod tests {
                 tree::plugin,
                 road::plugin,
                 neighbor::plugin,
-                card::plugin,
                 edit::plugin,
+                toolbar::plugin,
+                tool_options::plugin,
             ));
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();

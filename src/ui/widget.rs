@@ -1,3 +1,4 @@
+use crate::ui::icon::Icon;
 use bevy::{
     input_focus::{
         InputFocus, InputFocusVisible,
@@ -21,25 +22,22 @@ const CARD: Color = Color::WHITE;
 const FOREGROUND: Color = Color::srgb(0.039, 0.039, 0.039);
 const PRIMARY: Color = Color::srgb(0.09, 0.09, 0.09);
 const MUTED: Color = Color::srgb(0.961, 0.961, 0.961);
-const MUTED_FOREGROUND: Color = Color::srgb(0.451, 0.451, 0.451);
+const MUTED_FOREGROUND: Color = Color::srgb(0.322, 0.322, 0.322);
 pub(crate) const ACCENT: Color = MUTED;
 const BORDER: Color = Color::srgb(0.898, 0.898, 0.898);
 const INPUT: Color = Color::srgb(0.831, 0.831, 0.831);
 const RING: Color = Color::srgb(0.631, 0.631, 0.631);
 const DESTRUCTIVE: Color = Color::srgb(0.906, 0.0, 0.043);
-const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.1);
+const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.16);
 
 pub(crate) const SCREEN_EDGE_PIXELS: f32 = 12.0;
 pub(crate) const GAP_PIXELS: f32 = 8.0;
-pub(crate) const NARROW_CARD_PIXELS: f32 = 208.0;
-const TITLE_PIXELS: f32 = 14.0;
-const TEXT_PIXELS: f32 = 12.0;
-const KEY_TEXT_PIXELS: f32 = 10.0;
 const CARD_PADDING_PIXELS: f32 = 14.0;
-const POPOVER_PADDING_PIXELS: f32 = 4.0;
-const CONTROL_PIXELS: f32 = 28.0;
-const SMALL_CONTROL_PIXELS: f32 = 22.0;
-const VALUE_PIXELS: f32 = 17.0;
+const POPOVER_PADDING_PIXELS: f32 = 6.0;
+const CONTROL_PIXELS: f32 = 32.0;
+const CHIP_PIXELS: f32 = 36.0;
+const SMALL_CONTROL_PIXELS: f32 = 28.0;
+const VALUE_PIXELS: f32 = 24.0;
 const KEY_PIXELS: f32 = 16.0;
 const LARGE_RADIUS_PIXELS: f32 = 12.0;
 const RADIUS_PIXELS: f32 = 8.0;
@@ -47,25 +45,49 @@ const SMALL_RADIUS_PIXELS: f32 = 5.0;
 const TAB_INSET_PIXELS: f32 = 3.0;
 const BLEED_PIXELS: f32 = 6.0;
 const RING_PIXELS: f32 = 2.0;
-const SWITCH_WIDTH_PIXELS: f32 = 26.0;
+const SWITCH_WIDTH_PIXELS: f32 = 28.0;
 const THUMB_PIXELS: f32 = 12.0;
 const SLIDER_PIXELS: f32 = 16.0;
 const SLIDER_TRACK_PIXELS: f32 = 4.0;
 const SCROLLBAR_PIXELS: f32 = 4.0;
 const SHORTEST_SCROLL_THUMB_PIXELS: f32 = 16.0;
-const GRIP_PIXELS: f32 = 16.0;
-const GRIP_MARK_PIXELS: f32 = 7.0;
 pub(crate) const SWATCH_PIXELS: f32 = 18.0;
 const DOT_PIXELS: f32 = 10.0;
-const ICON_PIXELS: f32 = 14.0;
+const ICON_PIXELS: f32 = 16.0;
+const BAR_PADDING_PIXELS: f32 = 4.0;
+
+#[derive(Clone, Copy)]
+pub(crate) enum FontSize {
+    Total,
+    Title,
+    Text,
+    Small,
+    Key,
+}
+
+impl FontSize {
+    fn pixels(self) -> f32 {
+        match self {
+            Self::Total => 20.0,
+            Self::Title => 15.0,
+            Self::Text => 13.0,
+            Self::Small => 12.0,
+            Self::Key => 11.0,
+        }
+    }
+}
+
+// why: the color of a text or an icon, which turns light on a dark control
+#[derive(Component, Clone, Copy)]
+struct Ink(Color);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Variant {
     Ghost,
+    Row,
     Outline,
     Item,
     Tab,
-    Thumbnail,
     Slider,
 }
 
@@ -73,11 +95,18 @@ impl Variant {
     fn background(self, is_checked: bool, is_hovered: bool) -> Color {
         match (self, is_checked, is_hovered) {
             (Self::Tab, true, _) => CARD,
-            (Self::Thumbnail, true, _) => PRIMARY,
-            (Self::Thumbnail, false, true) => INPUT,
-            (Self::Item | Self::Outline, true, _)
-            | (Self::Ghost | Self::Outline | Self::Item, _, true) => ACCENT,
+            (Self::Ghost | Self::Outline, true, _) => PRIMARY,
+            (Self::Item, true, _)
+            | (Self::Ghost | Self::Row | Self::Outline | Self::Item, _, true) => ACCENT,
             _ => Color::NONE,
+        }
+    }
+
+    fn ink(self, is_checked: bool, idle: Color) -> Color {
+        match self {
+            Self::Ghost | Self::Outline if is_checked => CARD,
+            Self::Tab if !is_checked => MUTED_FOREGROUND,
+            Self::Ghost | Self::Row | Self::Outline | Self::Item | Self::Tab | Self::Slider => idle,
         }
     }
 }
@@ -96,7 +125,7 @@ pub fn plugin(app: &mut App) {
             (
                 (
                     style_controls,
-                    style_tab_labels,
+                    style_ink,
                     style_switches,
                     place_slider_thumbs,
                 )
@@ -138,23 +167,25 @@ fn focus_ring(color: Color) -> Outline {
     Outline::new(px(RING_PIXELS), px(0), color)
 }
 
-fn style_tab_labels(
-    tabs: Query<(&Variant, Has<Checked>, &Children)>,
-    mut labels: Query<&mut TextColor>,
+fn style_ink(
+    controls: Query<(&Variant, Has<Checked>)>,
+    parents: Query<&ChildOf>,
+    mut inks: Query<(Entity, &Ink, Option<&mut TextColor>, Option<&mut ImageNode>)>,
 ) {
-    for (variant, is_checked, children) in &tabs {
-        if *variant != Variant::Tab {
-            continue;
+    for (entity, ink, text, image) in &mut inks {
+        let color = parents
+            .iter_ancestors(entity)
+            .find_map(|ancestor| controls.get(ancestor).ok())
+            .map_or(ink.0, |(variant, is_checked)| {
+                variant.ink(is_checked, ink.0)
+            });
+        if let Some(mut text) = text {
+            text.set_if_neq(TextColor(color));
         }
-        let color = if is_checked {
-            FOREGROUND
-        } else {
-            MUTED_FOREGROUND
-        };
-        for &child in children {
-            if let Ok(mut label) = labels.get_mut(child) {
-                label.set_if_neq(TextColor(color));
-            }
+        if let Some(mut image) = image
+            && image.color != color
+        {
+            image.color = color;
         }
     }
 }
@@ -258,33 +289,96 @@ pub(crate) fn clear<T: Component>(
     }
 }
 
-fn text(content: &str, pixels: f32, weight: FontWeight, color: Color) -> impl Bundle + use<> {
+fn text(content: &str, size: FontSize, weight: FontWeight, color: Color) -> impl Bundle + use<> {
     (
         Text::new(content),
         TextFont {
-            font_size: pixels.into(),
+            font_size: size.pixels().into(),
             weight,
             ..default()
         },
         TextLayout::no_wrap(),
         TextColor(color),
+        Ink(color),
     )
 }
 
-pub(crate) fn title(content: &str) -> impl Bundle + use<> {
-    text(content, TITLE_PIXELS, FontWeight::SEMIBOLD, FOREGROUND)
+fn wrapping_text(content: &str, size: FontSize, color: Color) -> impl Bundle + use<> {
+    (
+        Text::new(content),
+        TextFont {
+            font_size: size.pixels().into(),
+            ..default()
+        },
+        TextColor(color),
+        Ink(color),
+    )
+}
+
+fn heading(content: &str, size: FontSize) -> impl Bundle + use<> {
+    text(content, size, FontWeight::SEMIBOLD, FOREGROUND)
+}
+
+pub(crate) fn strong_text(content: &str) -> impl Bundle + use<> {
+    heading(content, FontSize::Text)
 }
 
 pub(crate) fn label(content: &str) -> impl Bundle + use<> {
-    text(content, TEXT_PIXELS, FontWeight::MEDIUM, FOREGROUND)
+    text(content, FontSize::Text, FontWeight::MEDIUM, FOREGROUND)
+}
+
+pub(crate) fn plain_text(content: &str) -> impl Bundle + use<> {
+    text(content, FontSize::Text, FontWeight::NORMAL, FOREGROUND)
 }
 
 pub(crate) fn muted_text(content: &str) -> impl Bundle + use<> {
-    text(content, TEXT_PIXELS, FontWeight::NORMAL, MUTED_FOREGROUND)
+    text(
+        content,
+        FontSize::Text,
+        FontWeight::NORMAL,
+        MUTED_FOREGROUND,
+    )
+}
+
+pub(crate) fn small_text(content: &str) -> impl Bundle + use<> {
+    text(content, FontSize::Small, FontWeight::NORMAL, FOREGROUND)
+}
+
+pub(crate) fn small_muted_text(content: &str) -> impl Bundle + use<> {
+    text(
+        content,
+        FontSize::Small,
+        FontWeight::NORMAL,
+        MUTED_FOREGROUND,
+    )
+}
+
+pub(crate) fn note(content: &str) -> impl Bundle + use<> {
+    (
+        Node {
+            margin: UiRect::top(px(8)),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        children![wrapping_text(content, FontSize::Small, MUTED_FOREGROUND)],
+    )
 }
 
 pub(crate) fn warning(content: &str) -> impl Bundle + use<> {
-    text(content, TEXT_PIXELS, FontWeight::MEDIUM, DESTRUCTIVE)
+    text(content, FontSize::Text, FontWeight::MEDIUM, DESTRUCTIVE)
+}
+
+pub(crate) fn icon(icon: Icon) -> impl Bundle {
+    (
+        Node {
+            width: px(ICON_PIXELS),
+            height: px(ICON_PIXELS),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        ImageNode::new(icon.handle()).with_color(FOREGROUND),
+        Ink(FOREGROUND),
+    )
 }
 
 pub(crate) fn top_left() -> Node {
@@ -328,6 +422,7 @@ pub(crate) fn spawn_card(
 ) {
     let node = Node {
         position_type: PositionType::Absolute,
+        flex_direction: FlexDirection::Column,
         width: px(width_pixels),
         ..place
     };
@@ -339,18 +434,69 @@ pub(crate) fn spawn_card(
         .with_children(fill);
 }
 
-pub(crate) fn popover_beside_card(width_pixels: f32) -> impl Bundle {
+// why: goes with "left: percent(50)", as the width of a bar is not known in advance
+pub(crate) fn centered() -> UiTransform {
+    UiTransform::from_xy(percent(-50), px(0))
+}
+
+pub(crate) fn spawn_bar(
+    commands: &mut Commands,
+    marker: impl Bundle,
+    place: Node,
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
     let node = Node {
         position_type: PositionType::Absolute,
-        top: px(0),
-        left: percent(100),
-        width: px(width_pixels),
-        margin: UiRect::left(px(CARD_PADDING_PIXELS + GAP_PIXELS)),
-        ..default()
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        column_gap: px(2),
+        ..place
+    };
+    commands
+        .spawn((
+            marker,
+            surface(node, BAR_PADDING_PIXELS, LARGE_RADIUS_PIXELS),
+        ))
+        .with_children(fill);
+}
+
+pub(crate) fn bar_separator() -> impl Bundle {
+    (
+        Node {
+            width: px(1),
+            height: px(20),
+            margin: UiRect::horizontal(px(4)),
+            ..default()
+        },
+        BackgroundColor(BORDER),
+    )
+}
+
+pub(crate) fn floating_surface(node: Node) -> impl Bundle {
+    let node = Node {
+        position_type: PositionType::Absolute,
+        flex_direction: FlexDirection::Column,
+        ..node
     };
     (
         // why: otherwise cards that are spawned later would cover it
         GlobalZIndex(1),
+        surface(node, POPOVER_PADDING_PIXELS, LARGE_RADIUS_PIXELS),
+    )
+}
+
+pub(crate) fn tooltip_surface(node: Node) -> impl Bundle {
+    let node = Node {
+        position_type: PositionType::Absolute,
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        column_gap: px(6),
+        ..node
+    };
+    (
+        GlobalZIndex(2),
+        // why: a tooltip has its own background, so a dark control must not turn its text light
+        Variant::Row,
         surface(node, POPOVER_PADDING_PIXELS, RADIUS_PIXELS),
     )
 }
@@ -359,7 +505,6 @@ fn surface(node: Node, padding_pixels: f32, radius_pixels: f32) -> impl Bundle {
     (
         TabGroup::new(0),
         Node {
-            flex_direction: FlexDirection::Column,
             row_gap: px(2),
             padding: UiRect::all(px(padding_pixels)),
             border: UiRect::all(px(1)),
@@ -372,7 +517,7 @@ fn surface(node: Node, padding_pixels: f32, radius_pixels: f32) -> impl Bundle {
     )
 }
 
-pub(crate) fn header(name: &str, description: &str) -> impl Bundle {
+pub(crate) fn header_of_size(name: &str, description: &str, size: FontSize) -> impl Bundle {
     (
         Node {
             flex_direction: FlexDirection::Column,
@@ -382,7 +527,7 @@ pub(crate) fn header(name: &str, description: &str) -> impl Bundle {
             overflow: Overflow::clip(),
             ..default()
         },
-        children![title(name), muted_text(description)],
+        children![heading(name, size), small_muted_text(description)],
     )
 }
 
@@ -422,16 +567,30 @@ pub(crate) fn inline_row() -> Node {
 }
 
 pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
-    (spread_row(), children![muted_text(name), label(value)])
+    let column = |justify_content| Node {
+        min_width: px(0),
+        justify_content,
+        ..default()
+    };
+    (
+        spread_row(),
+        children![
+            (
+                column(JustifyContent::Start),
+                children![wrapping_text(name, FontSize::Text, MUTED_FOREGROUND)],
+            ),
+            (
+                column(JustifyContent::End),
+                children![wrapping_text(value, FontSize::Text, FOREGROUND)],
+            ),
+        ],
+    )
 }
 
-pub(crate) fn field(name: &str, key: &str, control: impl Bundle) -> impl Bundle {
+pub(crate) fn strong_row(name: &str, value: &str) -> impl Bundle {
     (
-        Node {
-            min_height: px(CONTROL_PIXELS),
-            ..spread_row()
-        },
-        children![key_label(name, key), control],
+        spread_row(),
+        children![strong_text(name), strong_text(value)],
     )
 }
 
@@ -453,7 +612,7 @@ pub(crate) fn key_cap(key: &str) -> impl Bundle {
         BackgroundColor(MUTED),
         children![text(
             key,
-            KEY_TEXT_PIXELS,
+            FontSize::Key,
             FontWeight::MEDIUM,
             MUTED_FOREGROUND
         )],
@@ -502,14 +661,14 @@ fn control_row() -> Node {
 pub(crate) fn switch(name: &str, key: &str) -> impl Bundle {
     (
         Checkable,
-        control(Variant::Ghost, control_row()),
+        control(Variant::Row, control_row()),
         children![
             key_label(name, key),
             (
                 SwitchTrack,
                 Node {
                     width: px(SWITCH_WIDTH_PIXELS),
-                    padding: UiRect::all(px(1)),
+                    padding: UiRect::all(px(2)),
                     border_radius: BorderRadius::MAX,
                     ..default()
                 },
@@ -528,17 +687,6 @@ pub(crate) fn switch(name: &str, key: &str) -> impl Bundle {
     )
 }
 
-pub(crate) fn key_button(name: &str, key: &str) -> impl Bundle {
-    (
-        control(Variant::Ghost, control_row()),
-        children![key_label(name, key)],
-    )
-}
-
-pub(crate) fn switcher_button() -> impl Bundle {
-    control(Variant::Ghost, control_row())
-}
-
 pub(crate) fn item() -> impl Bundle {
     (
         Checkable,
@@ -550,22 +698,6 @@ pub(crate) fn item() -> impl Bundle {
                 border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS)),
                 flex_shrink: 0.0,
                 ..inline_row()
-            },
-        ),
-    )
-}
-
-pub(crate) fn thumbnail(name: &str) -> impl Bundle + use<> {
-    (
-        Checkable,
-        // why: a screen reader cannot read a picture
-        AccessibleLabel::new(name),
-        control(
-            Variant::Thumbnail,
-            Node {
-                padding: UiRect::all(px(RING_PIXELS)),
-                border_radius: BorderRadius::all(px(SMALL_RADIUS_PIXELS + RING_PIXELS)),
-                ..default()
             },
         ),
     )
@@ -584,14 +716,20 @@ pub(crate) fn tab_list() -> impl Bundle {
     )
 }
 
-fn tab_control() -> impl Bundle {
+pub(crate) fn wide_tab(name: &str) -> impl Bundle {
+    (tab_control(1.0), children![label(name)])
+}
+
+fn tab_control(flex_grow: f32) -> impl Bundle {
     (
         Checkable,
         control(
             Variant::Tab,
             Node {
-                padding: UiRect::horizontal(px(10)),
+                flex_grow,
+                padding: UiRect::horizontal(px(12)),
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 border_radius: BorderRadius::all(px(RADIUS_PIXELS - TAB_INSET_PIXELS)),
                 ..default()
             },
@@ -600,23 +738,7 @@ fn tab_control() -> impl Bundle {
 }
 
 pub(crate) fn tab(name: &str) -> impl Bundle {
-    (tab_control(), children![label(name)])
-}
-
-pub(crate) fn icon_tab(name: &str, image: Handle<Image>) -> impl Bundle + use<> {
-    (
-        // why: a screen reader cannot read a picture
-        AccessibleLabel::new(name),
-        tab_control(),
-        children![(
-            Node {
-                width: px(ICON_PIXELS),
-                height: px(ICON_PIXELS),
-                ..default()
-            },
-            ImageNode::new(image).with_color(FOREGROUND),
-        )],
-    )
+    (tab_control(0.0), children![label(name)])
 }
 
 pub(crate) fn button_group() -> Node {
@@ -627,6 +749,38 @@ pub(crate) fn button_group() -> Node {
     }
 }
 
+pub(crate) fn icon_button(image: Icon) -> impl Bundle {
+    (bar_button(), children![icon(image)])
+}
+
+pub(crate) fn bar_button() -> impl Bundle {
+    control(
+        Variant::Ghost,
+        Node {
+            height: px(CONTROL_PIXELS),
+            min_width: px(CONTROL_PIXELS),
+            padding: UiRect::horizontal(px(8)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            column_gap: px(6),
+            flex_shrink: 0.0,
+            border_radius: BorderRadius::all(px(RADIUS_PIXELS)),
+            ..default()
+        },
+    )
+}
+
+pub(crate) fn group_row() -> impl Bundle {
+    control(
+        Variant::Row,
+        bleeding(Node {
+            min_height: px(CONTROL_PIXELS),
+            column_gap: px(6),
+            ..inline_row()
+        }),
+    )
+}
+
 pub(crate) fn small_button(name: &str) -> impl Bundle {
     (
         control(
@@ -634,7 +788,7 @@ pub(crate) fn small_button(name: &str) -> impl Bundle {
             Node {
                 height: px(SMALL_CONTROL_PIXELS),
                 min_width: px(SMALL_CONTROL_PIXELS),
-                padding: UiRect::horizontal(px(6)),
+                padding: UiRect::horizontal(px(8)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: UiRect::all(px(1)),
@@ -644,6 +798,24 @@ pub(crate) fn small_button(name: &str) -> impl Bundle {
         ),
         BorderColor::all(BORDER),
         children![label(name)],
+    )
+}
+
+pub(crate) fn chip() -> impl Bundle {
+    (
+        Checkable,
+        control(
+            Variant::Outline,
+            Node {
+                height: px(CHIP_PIXELS),
+                flex_grow: 1.0,
+                padding: UiRect::horizontal(px(8)),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(RADIUS_PIXELS)),
+                ..inline_row()
+            },
+        ),
+        BorderColor::all(BORDER),
     )
 }
 
@@ -695,27 +867,6 @@ pub(crate) fn slider(name: &str, largest: f32, step: f32) -> impl Bundle {
                 )],
             ),
         ],
-    )
-}
-
-pub(crate) fn dial(name: &str, pixels: f32) -> impl Bundle {
-    (
-        // why: a screen reader cannot read a needle
-        AccessibleLabel::new(name),
-        control(
-            Variant::Ghost,
-            Node {
-                width: px(pixels),
-                height: px(pixels),
-                flex_shrink: 0.0,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::MAX,
-                ..default()
-            },
-        ),
-        BorderColor::all(INPUT),
     )
 }
 
@@ -841,37 +992,6 @@ fn scrollbar(area: Entity) -> impl Bundle {
                 ..default()
             },
             BackgroundColor(Color::NONE),
-        )],
-    )
-}
-
-pub(crate) fn corner_grip() -> impl Bundle {
-    (
-        Button,
-        Hovered::default(),
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(0),
-            bottom: px(0),
-            width: px(GRIP_PIXELS),
-            height: px(GRIP_PIXELS),
-            padding: UiRect::all(px(4)),
-            align_items: AlignItems::End,
-            ..default()
-        },
-        children![(
-            Node {
-                width: px(GRIP_MARK_PIXELS),
-                height: px(GRIP_MARK_PIXELS),
-                border: UiRect {
-                    left: px(1.5),
-                    bottom: px(1.5),
-                    ..default()
-                },
-                border_radius: BorderRadius::bottom_left(px(SMALL_RADIUS_PIXELS)),
-                ..default()
-            },
-            BorderColor::all(RING),
         )],
     )
 }

@@ -6,7 +6,7 @@ A small, light house planner for macOS, made with Rust and Bevy.
 
     cargo run --release
 
-This opens `houses/askersund.ron` on a flat lawn. To change the house or the land, click its name at the top left. The lists show every file in `houses/` and every folder in `lands/`. Any house goes with any land.
+This opens `houses/askersund.ron` on a flat lawn. To change the house or the land, click their names at the top left. The menu shows every file in `houses/` and every folder in `lands/`. Any house goes with any land.
 
 To start with another house and land, give their paths:
 
@@ -23,8 +23,8 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
-| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the card at the top right, and see its layers in the 3D view. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the distribution board, a socket, a switch or a light to see the electrics |
-| Escape, or a click elsewhere | Close the texture card, or the list of houses or lands |
+| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers in the 3D view. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the distribution board, a socket, a switch or a light to see the electrics |
+| Escape | Deselect the part, or close an open menu. A click elsewhere does the same |
 | Tab, then Space or Enter | Move between the controls and use them |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
@@ -33,7 +33,7 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | E | Show or hide the electrics in either view: cables, circuits, load, use and price |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 
-The card at the top in the middle holds the compass and, in the 3D view, the clock:
+The bar at the bottom left holds the compass and, in the 3D view, the clock. Click the time to open its sliders:
 
 | Input | Action |
 | --- | --- |
@@ -51,7 +51,7 @@ With a land, the 3D view has more controls:
 | --- | --- |
 | G, then left-drag | Move the house. The land is graded again when the house rests |
 | Q and R | Turn the house by 5° to the left and right, or by 1° with Shift |
-| ↑ and ↓ | Raise or lower the floor by 0.1 m. Auto in the card lets it follow the ground again |
+| ↑ and ↓ | Raise or lower the floor by 0.1 m. Auto above the tool bar lets it follow the ground again |
 | D, then click | Move the driveway entry to the nearest point where a road touches the parcel, drawn in blue |
 | F, then click | Click a tree that is gone in reality to remove it, or empty ground to add a tree of 15 m with a crown of 5 m. To move a tree, remove it and add it elsewhere |
 | Z | Undo the last edit of a tree, while editing trees |
@@ -60,37 +60,37 @@ With a land, the 3D view has more controls:
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
-A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The card shows only textures that the maker of Askersund offers for the part, plus the one in use, as a list or as icons. The − and + buttons change the size of the icons, and a drag of the card's bottom left corner resizes the card. Textures that do not fit scroll inside it. Gable roofs, flat roofs, trim, posts, window frames and doors share one texture each across the house.
+A chosen texture is saved in the house file at once, and the rest of the file stays as it was. The panel shows only textures that the maker of Askersund offers for the part, plus the one in use. Gable roofs, flat roofs, trim, posts, window frames and doors share one texture each across the house.
 
-The card at the bottom right shows the area of the selected part. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up. Trim, which is the edges of gable roofs, and posts have no area.
+The panel shows the area of the selected part under its name. Walls leave out their openings and include the gable above them, roofs are measured along the slope with their overhangs, and windows and doors are counted and added up. Trim, which is the edges of gable roofs, and posts have no area.
 
-The same card estimates the price of materials: of the whole house when nothing is selected, and of the selected part otherwise. It follows the geometry and the chosen textures by itself, so standing seam metal replaces the price of the boards or tiles it covers. A wall counts whole, with its layers and both surfaces but without its windows and doors, whichever side is selected. Roofs, windows, doors, trim and posts are added up across the house, like their textures. It also counts the foundation down to its geotextile, a glued beam under each ridge, pipes to each fixture that uses water, and assembly materials by floor area. The heat pump counts with its price in the house file, without its manifold and pipes. Ventilation counts with its unit, ducts, silencers, boxes, valves and hoods. Electrics count with their cables, board, sockets, switches and lights, without the circuits planned for later. It leaves out work, machines, documents, transport, waste, and furniture and bathroom fixtures. Parts without a known price are left out and the card says so.
+The panel also estimates the price of materials: of the whole house when nothing is selected, and of the selected part otherwise. The Costs tab starts with the total, which includes the price of the land when it is for sale, and its groups open to show their rows. It follows the geometry and the chosen textures by itself, so standing seam metal replaces the price of the boards or tiles it covers. A wall counts whole, with its layers and both surfaces but without its windows and doors, whichever side is selected. Roofs, windows, doors, trim and posts are added up across the house, like their textures. It also counts the foundation down to its geotextile, a glued beam under each ridge, pipes to each fixture that uses water, and assembly materials by floor area. The heat pump counts with its price in the house file, without its manifold and pipes. Ventilation counts with its unit, ducts, silencers, boxes, valves and hoods. Electrics count with their cables, board, sockets, switches and lights, without the circuits planned for later. It leaves out work, machines, documents, transport, waste, and furniture and bathroom fixtures. Parts without a known price are left out and the panel says so.
 
-The card at the bottom left shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness and the cost of each across the whole part. A layer without a known price shows no cost. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting the tiles or the edge of a gable roof shows the same layers. Selecting a flat roof or a slab shows its layers without a U-value, and selecting window frames or the front door shows the parts they are made of. The card appears only for parts that the house file describes.
+The panel shows the layers of the selected wall or roof from outside to inside, as a section to scale and as a list with their thickness and the cost of each across the whole part. A layer without a known price shows no cost. Hovering a layer in either highlights it in both, and the arrow beside a layer opens its product page in the browser. For gable roofs and for walls with a lining, which face outdoors, it also estimates the U-value with the lower limit method of ISO 6946. Selecting the tiles or the edge of a gable roof shows the same layers. Selecting a flat roof or a slab shows its layers without a U-value, and selecting window frames or the front door shows the parts they are made of. The layers appear only for parts that the house file describes.
 
-In the 3D view a selected wall, roof or slab opens up: its layers end in steps from the clicked side to the far one, each as thick as in the house file, with studs, battens, rebar and pipes at their real width and spacing. Membranes are drawn 3 mm thick, as real ones are too thin to see. Hovering a layer there highlights it in the card, and the other way round. A slab is shown alone, without the house and the lawn that cover it. The foundation is selected by its edge under the outer walls.
+In the 3D view a selected wall, roof or slab opens up: its layers end in steps from the clicked side to the far one, each as thick as in the house file, with studs, battens, rebar and pipes at their real width and spacing. Membranes are drawn 3 mm thick, as real ones are too thin to see. Hovering a layer there highlights it in the panel, and the other way round. A slab is shown alone, without the house and the lawn that cover it. The foundation is selected by its edge under the outer walls.
 
 Roofs and slabs are drawn as thick as their layers together, so a foundation reaches below the lawn, and gable roofs get thicker or thinner with the chosen texture. Gable roofs grow upwards from the ceiling, which keeps the height of the rooms, and flat roofs grow downwards from their top.
 
 A click on the heat pump shows its performance, sizes and connections at the top right, and shows the floor heating inside the foundation: warm pipes in red and cooler ones in blue, from the manifold through each room and back. The floors are hidden and the concrete above the pipes is clear meanwhile. The pipes lie as deep as the `HeatingPipe` layer of the slab, and are drawn thicker than real ones. The loops follow the rooms by themselves, about 0.2 m apart and at most about 100 m long without the way to the room, which is an assumption and not a heating design.
 
-A click on the ventilation unit, or on its hood on the roof, shows how the house gets fresh air. The gable roofs are hidden meanwhile, and each duct has the color of its air: green from outdoors, blue to the rooms, yellow from the rooms and brown to outdoors. The card at the bottom left lists the airflow, ducts and longest duct of each valve. Ducts run above a ceiling at 2.7 m, which the model does not draw, and end in the wall of the living room, which is open up to the roof. The airflows and routes are an assumption and not a ventilation design.
+A click on the ventilation unit, or on its hood on the roof, shows how the house gets fresh air. The gable roofs are hidden meanwhile, and each duct has the color of its air: green from outdoors, blue to the rooms, yellow from the rooms and brown to outdoors. The Rooms tab lists the airflow, ducts and longest duct of each valve. Ducts run above a ceiling at 2.7 m, which the model does not draw, and end in the wall of the living room, which is open up to the roof. The airflows and routes are an assumption and not a ventilation design.
 
-E, or a click on the distribution board or a device, shows the electrics. The gable roofs are hidden meanwhile, and cables have the color of their circuit: lights, sockets, appliances, or planned for later. They are drawn on the walls and thicker than real ones, and go on as cords into the appliances. The cords stay visible without the electrics. The plan view draws the same cables from above, side by side where they really run above each other, and gives each device the number of its circuit in the list. Switching between the views keeps the electrics open. Hovering a circuit in the list shows only its cables in either view, and its numbers on the plan. The card at the top right shows the load of each phase at the busiest moment against the main breaker, the use in a year, the price with an estimate of the work, and the problems found. The card at the bottom left lists the phase, breaker, cable, length and voltage drop of each circuit.
+E, or a click on the distribution board or a device, shows the electrics. The gable roofs are hidden meanwhile, and cables have the color of their circuit: lights, sockets, appliances, or planned for later. They are drawn on the walls and thicker than real ones, and go on as cords into the appliances. The cords stay visible without the electrics. The plan view draws the same cables from above, side by side where they really run above each other, and gives each device the number of its circuit in the list. Switching between the views keeps the electrics open. Hovering a circuit in the list shows only its cables in either view, and its numbers on the plan. The Summary tab shows the load of each phase at the busiest moment against the main breaker, the use in a year, the price with an estimate of the work, and the problems found. The Circuits tab lists the phase, breaker, cable, length and voltage drop of each circuit.
 
-A click on an appliance, such as the fridge, the kitchen counter, the laundry tower, the TV or a pendant lamp, shows only the way of its electricity from the board, with its breaker, cable and load. The heat pump and the ventilation unit show it beside their own cards.
+A click on an appliance, such as the fridge, the kitchen counter, the laundry tower, the TV or a pendant lamp, shows only the way of its electricity from the board, with its breaker, cable and load. The heat pump and the ventilation unit show it below their own details.
 
 The cable of a circuit is the thinnest that its breaker protects in an insulated wall (method A2 of HD 60364-5-52) and that loses at most 3 % of the voltage for lights and 5 % for the rest. The checks find overloaded circuits, a board or main breaker that is too small, lights and sockets without their own 30 mA protection, and sockets or switches under 0.6 m from a bath or shower. They do not cover every rule of the Latvian LBN 261-15, such as short circuits and earthing. The routes, loads and use are assumptions and not an electrical design, which a certified electrician must make.
 
-The card at the top left shows the house name and total room area. Its controls do the same as P, T, H, O, W and E, and it lists only the controls and mouse gestures that work in the current view.
+The bar at the top left shows the names of the house and the land, the 3D and Plan tabs, and the Show menu, whose switches do the same as H, O, W, E, T and C. The menu lists only what works in the current view. The ? button at the bottom right lists the mouse gestures and keys. The button at the top of the panel closes it, which leaves only the total.
 
-While the walls are colored by type, a card beside it explains the colors: exterior, load-bearing interior, non-load-bearing interior and outdoor walls. For each type in the house it shows the number of walls in the house file, their thickness and the price of their materials. Walls without a role in the house file keep their textures. The card of a selected wall names its type too.
+While the walls are colored by type, the panel explains the colors: exterior, load-bearing interior, non-load-bearing interior and outdoor walls. For each type in the house it shows the number of walls in the house file, their thickness and the price of their materials. Walls without a role in the house file keep their textures. The panel of a selected wall names its type too.
 
 ## Sun, moon and night
 
 The sun and the moon stand where they really are at the date and time of the clock, so the shadows show which rooms and which parts of the garden get sun. The app starts on 21 June at 16:00. The clock shows Latvian time, with summer time. With a land, the place comes from its survey and north follows the turn of the house. Without one, the house stands in Riga with the top of its plan to the north.
 
-The compass shows north, and a yellow and a blue dot for the directions of the sun and the moon while they are above the horizon. The lines below the clock give their direction and height, and how much of the moon is lit.
+The compass shows north, and a yellow and a blue dot for the directions of the sun and the moon while they are above the horizon. The clock menu gives the direction and height of the sun.
 
 From sunset to sunrise the lights in the `electrics` of the house file are on, without those planned for later. A house without electrics stays dark. The plan view always has the same daylight.
 
@@ -103,13 +103,13 @@ The land shows the ground, trees and bushes of a laser scan, the parcel boundary
 
 The ground is graded around the house: level up to 1 m from it, then with banks that rise or fall 1 m over 2 m. A driveway 3.5 m wide runs from the road to the house with an even slope. The floor follows the mean height of the ground under the house until it is raised or lowered.
 
-The card at the bottom left shows the parcel number and area, the distance from the walls to the boundary, the plants to clear, the soil to dig and to fill, and the length and slope of the driveway. It warns when any part of the house, its terrace or its paving crosses the boundary. While a part of the house is selected, the cards of the part take its place.
+The tool bar at the bottom holds one tool at a time: Select, Move house, Driveway and Trees. The options of the tool in use appear above it. The Land tab of the panel, which opens with a tool, shows the parcel number, the distance from the walls to the boundary, the plants to clear, the soil to dig and to fill, and the length and slope of the driveway. It warns when any part of the house, its terrace or its paving crosses the boundary. The area of the parcel is in the menu at the top left.
 
-Trees on the parcel have a color. Red ones must go, because their trunk is within 3 m of the house or the driveway. Orange ones are at risk, because the work reaches their roots, which are taken to be as wide as the crown. The others keep their natural colors and stay. The card counts only trees and bushes on the parcel.
+Trees on the parcel have a color. Red ones must go, because their trunk is within 3 m of the house or the driveway. Orange ones are at risk, because the work reaches their roots, which are taken to be as wide as the crown. The others keep their natural colors and stay. The panel counts only trees and bushes on the parcel.
 
 Each land has a folder in `lands/`. `survey.ron` holds the open data and `site.ron` holds your decisions: the place of the house, the driveway entry and the edited trees. The app writes `site.ron` after each change, and a new import does not touch it. To start over, delete it.
 
-If the land is for sale, write `offer.ron` in the same folder by hand, as in `lands/baltezers/offer.ron`: the link to the advertisement, the price in euros, the day it was updated, and any details. The arrow beside the title of the card then opens the advertisement, and a card beside it shows the price and the details. The app does not follow later changes of the advertisement.
+If the land is for sale, write `offer.ron` in the same folder by hand, as in `lands/baltezers/offer.ron`: the link to the advertisement, the price in euros, the day it was updated, and any details. The Listing tab then shows the price and the details, and its arrow opens the advertisement. The app does not follow later changes of the advertisement.
 
 ### Import another plot
 
@@ -121,7 +121,7 @@ This works for plots in Latvia. It downloads the parcels and buildings of the mu
 
 ### Limits
 
-- The ground and plants are as old as the scan, and the card shows its year. For Baltezers it is 2015, so trees have grown, fallen or been felled since. If the plot lies on scans of several years, it is the oldest.
+- The ground and plants are as old as the scan, and the Land tab shows its year. For Baltezers it is 2015, so trees have grown, fallen or been felled since. If the plot lies on scans of several years, it is the oldest.
 - The import reads one municipality. Near its border, houses and road parcels on the other side are missing, and the import says so.
 - Where no scan is published, as at the sea, the ground is a guess without plants, and the import says so.
 - Trees are estimated from the shape of their crowns. Crowns that touch can count as one tree, wide crowns as two, and small trees under tall ones are missed. Count the trees on site before planning to fell them.
@@ -143,7 +143,7 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 
 - `src/main.rs`: window and app setup
 - `src/save.rs`: replaces a file as a whole, so a crash cannot leave half of it
-- `src/code_reload.rs`: rebuilds the house and the card after a code change, only with the `hotpatching` feature
+- `src/code_reload.rs`: rebuilds the house and the bars after a code change, only with the `hotpatching` feature
 
 ### `src/house/`, the parts of the house
 
@@ -165,17 +165,19 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 
 ### `src/installations/`, what runs through the house
 
-- `src/installations/heat_pump.rs`: the heat pump of the house file, its pipes and the card with its details
+- `src/installations/heat_pump.rs`: the heat pump of the house file, and its pipes
 - `src/installations/heat_pump_model.rs`: the shapes of the indoor and outdoor unit and their connections
 - `src/installations/floor_heating.rs`: the manifold, and the pipe loops of each room
-- `src/installations/ventilation.rs`: the ventilation of the house file, the routes of its ducts and the cards with its details
+- `src/installations/ventilation.rs`: the ventilation of the house file, and the routes of its ducts
 - `src/installations/ventilation_model.rs`: the shapes of the unit, distribution boxes, valves and hoods
 - `src/installations/electrics.rs`: the electrics of the house file, their load, use, price and checks, and their cables in the 3D view
 - `src/installations/electrics_model.rs`: the shapes of the distribution board and the devices
-- `src/installations/electrics_card.rs`: the cards with the load, use, price and circuits
+- `src/installations/heat_pump_panel.rs`, `ventilation_panel.rs`, `electrics_panel.rs`, `circuits_panel.rs`: their pages in the panel
+- `src/installations/electricity_path.rs`: the way of the electricity to the selected appliance or unit
+- `src/installations/installation_page.rs`: the title and price that these pages share
 - `src/installations/electrics_plan.rs`: the symbols, cables and circuit numbers in the plan view
 - `src/installations/circuit.rs`: circuits with their devices, cable routes, cable sizes and voltage drop
-- `src/installations/circuit_hover.rs`: shows only the cables of the circuit under the mouse in a card
+- `src/installations/circuit_hover.rs`: shows only the cables of the circuit under the mouse in the panel
 - `src/installations/equipment.rs`: metal, plastic and foam pieces such as valves and nuts, merged into one mesh per material
 
 ### `src/land/`, everything around the house
@@ -193,7 +195,11 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 - `src/land/foliage.rs`: paints the twigs and bark for the tree models
 - `src/land/scene.rs`: the flat lawn of a house without a land
 - `src/land/edit.rs`: clicks that choose the driveway entry and edit trees
-- `src/land/card.rs`: the card with the numbers and controls of the land, and the offer beside it
+- `src/land/toolbar.rs`: the tool bar, with one tool at a time
+- `src/land/tool_options.rs`: the options of the tool in use, above the tool bar
+- `src/land/facts.rs`: the Land tab of the panel
+- `src/land/tree_bar.rs`: the bar with the trees to remove, at risk and to keep
+- `src/land/listing.rs`: the Listing tab of the panel
 - `src/land/offer.rs`: reads `offer.ron`, the price and link of a land for sale
 
 ### `src/sky/`, sun, moon and night
@@ -205,30 +211,40 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 - `src/sky/bodies.rs`: draws the sun and the moon with its phase
 - `src/sky/lamps.rs`: turns on the lights of the house at night
 - `src/sky/compass.rs`: the compass
-- `src/sky/card.rs`: the card with the compass and the clock
+- `src/sky/clock_bar.rs`: the bar with the compass, playback and time
+- `src/sky/clock_menu.rs`: the sliders that open from the time
+- `src/sky/clock_text.rs`: the texts of the time, the date and the sun
 
 ### `src/inspect/`, looking into a selected part
 
 - `src/inspect/selection.rs`: what a click does, the selected part and its blue edges
-- `src/inspect/reveal.rs`: shows cards and insides for the selected part, and removes them with the selection
+- `src/inspect/reveal.rs`: shows the insides of the selected part, and removes them with the selection
 - `src/inspect/cutaway.rs`: the layers of the selected part in the 3D view
-- `src/inspect/build_up.rs`: the card that shows the layers of the selected part
-- `src/inspect/measure.rs`: the card with the area of the selected part and the price
-- `src/inspect/picker.rs`: the card that changes the texture of the selected part
-- `src/inspect/wall_role.rs`: colors walls by type, and the card that explains the colors
+- `src/inspect/build_up.rs`: the layers of the selected part
+- `src/inspect/measure.rs`: the name, area and price of the selected part
+- `src/inspect/costs.rs`: the total price and the Costs tab
+- `src/inspect/picker.rs`: the choice of texture of the selected part
+- `src/inspect/wall_role.rs`: colors walls by type
+- `src/inspect/wall_legend.rs`: explains these colors in the panel
 
 ### The rest
 
 - `src/plan.rs`: the plan view, a flat black and white drawing made from the same house
-- `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
-- `src/hud/switcher.rs`: the lists that open another house or land
+- `src/panel.rs`: the panel at the top right, which the other areas fill with their pages
+- `src/hud.rs`: the bar at the top left and the help button
+- `src/hud/project.rs`: the menu that opens another house or land
+- `src/hud/choice.rs`: the houses and lands to choose from
+- `src/hud/view_tabs.rs`: the 3D and Plan tabs
+- `src/hud/show_menu.rs`: the switches of the Show menu
+- `src/hud/help.rs`: the mouse gestures and keys
 - `src/view/camera.rs`: orbit and plan cameras, and the style of the plan
 - `src/view/layers.rs`: render layers, and the surroundings that hide while a slab is open
 - `src/surfaces/surface.rs`: textured materials that all parts share
 - `src/surfaces/mipmap.rs`: smaller texture copies, so distant patterns do not shimmer
 - `src/surfaces/loading.rs`: redraws until textures and models are loaded
 - `src/ui/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
-- `src/ui/link.rs`: links in the cards that open in the browser
+- `src/ui/tabs.rs`, `popover.rs`, `tooltip.rs`, `collapsible.rs`, `icon.rs`: the parts of the interface that need their own behavior
+- `src/ui/link.rs`: links in the panel that open in the browser
 - `src/ui/details.rs`: the rows of text that a house file gives for its equipment
 - `src/geometry/polygon.rs`: polygon math, shared by the app and the importer
 - `src/geometry/projection.rs`: turns places in the Latvian grid into latitude and longitude, shared by the app and the importer
@@ -281,7 +297,7 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 
 - `indoor`, `outdoor` and `manifold` are `Placement(at: (x, y), rotation: 270)`, turned like fixtures. The outdoor unit stands on the lawn.
 - `pipes: [Pipe(line: HeatingSupply, corners: [(x, y, height), ...])]` lists the corners between the connections, which are found by themselves. `line` is `HeatingSupply`, `HeatingReturn`, `RefrigerantGas`, `RefrigerantLiquid`, `ColdWater` or `HotWater`. The last two end at their last corner.
-- `details: [Details(title: "...", rows: [("Weight", "90 kg")])]` is the text of its card. `name`, `link` and `price` in euros are shown too.
+- `details: [Details(title: "...", rows: [("Weight", "90 kg")])]` is the text of its page in the panel. `name`, `link` and `price` in euros are shown too.
 
 ### Ventilation
 
@@ -291,7 +307,7 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - `outdoor`, `exhaust`, `supply` and `extract` list the corners `(x, y, height)` of the 160 mm ducts after the unit. `outdoor` ends at the outer face of a wall, `exhaust` goes up through the roof from its last corner, and the other two end in the middle of their distribution box.
 - `valves: [Valve(room: "...", air: Supply, at: (x, y), cubic_meters_per_hour: 30, ducts: 1)]` places the valves. `air` is `Supply` or `Extract`. `mount: Wall` puts a valve on a wall that runs along plan `x`, instead of the ceiling. Routes from the box to the valves are found by themselves.
 - `prices: VentilationPrices(...)` holds `unit`, `main_duct_meter`, `silencer`, `distribution_box`, `duct_meter`, `valve` and `outdoor_hood` in euros. Each one is optional.
-- `name`, `link` and `details` are the text of its card, as for the heat pump.
+- `name`, `link` and `details` are the text of its page in the panel, as for the heat pump.
 
 ### Electrics
 
@@ -321,6 +337,6 @@ To open the house on a land, pass both paths, because `dx` starts the app withou
 
 Without the `touch`, `dx` 0.7.10 fails with "Missing linker args" when nothing has changed since its last build.
 
-The first start compiles Bevy again and takes about five minutes. Once the window is open, saved changes inside systems and observers appear in it within a few seconds. The house and the card are rebuilt after each change, so edits to their layout, sizes and text show too. Restart after changing a struct's fields, startup code, or which systems and plugins are registered.
+The first start compiles Bevy again and takes about five minutes. Once the window is open, saved changes inside systems and observers appear in it within a few seconds. The house and the bars are rebuilt after each change, so edits to their layout, sizes and text show too. Restart after changing a struct's fields, startup code, or which systems and plugins are registered.
 
 `scripts/check.sh` runs every check: formatting, comments, lints and tests. Rules for people and coding agents are in `AGENTS.md`. Claude Code formats Rust files after each edit and runs the checks before it finishes.

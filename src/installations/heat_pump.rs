@@ -5,10 +5,6 @@ use crate::{
         paintable::{Installation, Paintable},
         price::Euros,
     },
-    inspect::{
-        reveal::{Reveal, Revealed},
-        selection::Selection,
-    },
     installations::{
         equipment::{self, Equipment, Finish},
         floor_heating::{FloorHeating, MANIFOLD_DEPTH_METERS},
@@ -17,23 +13,17 @@ use crate::{
             STAND_METERS,
         },
     },
-    ui::{
-        details::{self, Details},
-        link::Link,
-        widget,
-    },
+    ui::{details::Details, link::Link},
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::iter;
 
-const CARD_WIDTH_PIXELS: f32 = 340.0;
-
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HeatPump {
-    name: String,
-    link: Option<Link>,
+    pub(crate) name: String,
+    pub(crate) link: Option<Link>,
     pub(crate) price: Option<Euros>,
     indoor: Placement,
     outdoor: Placement,
@@ -41,7 +31,7 @@ pub(crate) struct HeatPump {
     #[serde(default)]
     pipes: Vec<Pipe>,
     #[serde(default)]
-    details: Vec<Details>,
+    pub(crate) details: Vec<Details>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -138,7 +128,7 @@ impl HeatPump {
         iter::once(start).chain(corners).chain(end).collect()
     }
 
-    fn refrigerant_length(&self, ground: f32, heating: &FloorHeating) -> Option<f32> {
+    pub(crate) fn refrigerant_length(&self, ground: f32, heating: &FloorHeating) -> Option<f32> {
         let gas = |pipe: &&Pipe| pipe.line == Line::RefrigerantGas;
         let pipe = self.pipes.iter().find(gas)?;
         Some(tube::length(&self.path(pipe, ground, heating)))
@@ -178,8 +168,7 @@ fn pipework(paths: &[(Line, Vec<Vec3>)]) -> Result<Equipment, MeshMergeError> {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(spawn_heat_pump)
-        .add_systems(PostUpdate, show_details.in_set(Reveal));
+    app.add_observer(spawn_heat_pump);
 }
 
 fn spawn_heat_pump(
@@ -227,46 +216,6 @@ fn spawn_heat_pump(
         &mut materials,
     );
     Ok(())
-}
-
-fn show_details(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
-    if selection.0 != Some(Paintable::Installation(Installation::HeatPump)) {
-        return;
-    }
-    let Some(heat_pump) = &house.heat_pump else {
-        return;
-    };
-    let heating = FloorHeating::of(&house, &heat_pump.manifold);
-    widget::spawn_card(
-        &mut commands,
-        Revealed,
-        widget::top_right(),
-        CARD_WIDTH_PIXELS,
-        |card| fill_with_details(card, heat_pump, &house, &heating),
-    );
-}
-
-fn fill_with_details(
-    card: &mut ChildSpawnerCommands,
-    heat_pump: &HeatPump,
-    house: &House,
-    heating: &FloorHeating,
-) {
-    details::spawn_title(card, &heat_pump.name, heat_pump.link.as_ref());
-    details::spawn_groups(card, &heat_pump.details);
-    widget::spawn_section(card, "In this house");
-    let floor = format!(
-        "{} loops, ≈ {:.0} m of pipe",
-        heating.loop_count(),
-        heating.pipe_length()
-    );
-    card.spawn(widget::value_row("Floor heating", &floor));
-    let area = format!("{:.0} m²", house.floor_area());
-    card.spawn(widget::value_row("Heated floor", &area));
-    if let Some(length) = heat_pump.refrigerant_length(house.ground, heating) {
-        let length = format!("{length:.1} m");
-        card.spawn(widget::value_row("Pipes between the units", &length));
-    }
 }
 
 #[cfg(test)]

@@ -2,121 +2,102 @@ use crate::{
     house::{
         House,
         paintable::{Finish, Paintable},
-        price::{self, Coverage, Estimate},
+        price::{self, Coverage},
         roof::Roof,
     },
-    inspect::{
-        reveal::{Reveal, Revealed},
-        selection::Selection,
-    },
+    panel::{self, Page, PanelBody, PanelButton, PanelSystems},
     ui::widget,
 };
 use bevy::prelude::*;
 
-#[derive(Debug, PartialEq)]
-struct Measure {
-    label: String,
-    square_meters: f32,
-}
-
-impl Measure {
-    fn of(part: Paintable, house: &House) -> Option<Self> {
-        let (label, square_meters) = match part {
-            Paintable::Wall(number) => {
-                let wall = house.walls.get(number)?;
-                let one_side = wall.side_area(&house.roofs);
-                match wall.lining {
-                    Some(_) => ("Outer side".into(), one_side),
-                    None => ("Both sides".into(), 2.0 * one_side),
-                }
-            }
-            Paintable::Lining(number) => {
-                let wall = house.walls.get(number)?;
-                ("Inner side".into(), wall.side_area(&house.roofs))
-            }
-            Paintable::Floor(number) => ("Floor".into(), house.rooms.get(number)?.outline.area()),
-            Paintable::Slab(number) => ("Top".into(), house.slabs.get(number)?.outline.area()),
-            Paintable::Finish(Finish::Roof) => (
-                "Sloped surface".into(),
-                house.roofs.iter().map(Roof::tiled_area).sum(),
-            ),
-            Paintable::Finish(Finish::FlatRoof) => (
-                "Flat roofs".into(),
-                house.roofs.iter().map(Roof::flat_area).sum(),
-            ),
-            Paintable::Finish(Finish::Trim | Finish::Posts) | Paintable::Installation(_) => {
-                return None;
-            }
-            Paintable::Finish(finish @ Finish::Frames) => openings(house, "Windows", finish),
-            Paintable::Finish(finish @ Finish::Entrance) => openings(house, "Front doors", finish),
-            Paintable::Finish(finish @ Finish::Doors) => openings(house, "Inside doors", finish),
-        };
-        Some(Self {
-            label,
-            square_meters,
-        })
-    }
-}
-
-fn openings(house: &House, name: &str, finish: Finish) -> (String, f32) {
-    let openings = house.openings(finish);
-    let area = openings.iter().map(|opening| opening.hole().area()).sum();
-    (format!("{name} ({})", openings.len()), area)
-}
-
 pub fn plugin(app: &mut App) {
-    app.add_systems(PostUpdate, show_measure.in_set(Reveal));
-}
-
-fn show_measure(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
-    let groups = match selection.0 {
-        Some(_) => Vec::new(),
-        None => price::of_house(&house),
-    };
-    let measure = selection.0.and_then(|part| Measure::of(part, &house));
-    let estimate = match selection.0 {
-        Some(part) => price::of_part(part, &house),
-        None => Some(groups.iter().map(|(_, estimate)| *estimate).sum())
-            .filter(|total: &Estimate| total.euros > 0.0),
-    };
-    if measure.is_none() && estimate.is_none() {
-        return;
-    }
-    widget::spawn_card(
-        &mut commands,
-        Revealed,
-        widget::bottom_right(),
-        widget::NARROW_CARD_PIXELS,
-        |card| {
-            if let Some(measure) = &measure {
-                card.spawn(widget::title("Area"));
-                let area = format!("{:.1} m²", measure.square_meters);
-                card.spawn(widget::value_row(&measure.label, &area));
-            }
-            if measure.is_some() && estimate.is_some() {
-                card.spawn(widget::separator());
-            }
-            if let Some(estimate) = estimate {
-                fill_with_price(card, &groups, estimate);
-            }
-        },
+    app.add_systems(
+        PostUpdate,
+        (
+            show_header.in_set(PanelSystems::Header),
+            show_price.in_set(PanelSystems::Summary),
+        )
+            .run_if(resource_exists::<House>),
     );
 }
 
-fn fill_with_price(
-    card: &mut ChildSpawnerCommands,
-    groups: &[(&'static str, Estimate)],
-    total: Estimate,
-) {
-    card.spawn(widget::title("Price of materials"));
-    for (name, estimate) in groups.iter().filter(|(_, estimate)| estimate.euros > 0.0) {
-        card.spawn(widget::value_row(name, &estimate.text()));
+fn extent(part: Paintable, house: &House) -> Option<String> {
+    let (label, square_meters) = match part {
+        Paintable::Wall(number) => {
+            let wall = house.walls.get(number)?;
+            let one_side = wall.side_area(&house.roofs);
+            match wall.lining {
+                Some(_) => ("Outer side", one_side),
+                None => ("Both sides", 2.0 * one_side),
+            }
+        }
+        Paintable::Lining(number) => {
+            let wall = house.walls.get(number)?;
+            ("Inner side", wall.side_area(&house.roofs))
+        }
+        Paintable::Floor(number) => ("Floor", house.rooms.get(number)?.outline.area()),
+        Paintable::Slab(number) => ("Top", house.slabs.get(number)?.outline.area()),
+        Paintable::Finish(Finish::Roof) => (
+            "Slopes of all gable roofs",
+            house.roofs.iter().map(Roof::tiled_area).sum(),
+        ),
+        Paintable::Finish(Finish::FlatRoof) => (
+            "All flat roofs",
+            house.roofs.iter().map(Roof::flat_area).sum(),
+        ),
+        Paintable::Finish(Finish::Trim) => return Some("All gable roof edges".into()),
+        Paintable::Finish(Finish::Posts) => return Some("All posts".into()),
+        Paintable::Finish(finish @ Finish::Frames) => {
+            return Some(openings(house, "All windows", finish));
+        }
+        Paintable::Finish(finish @ Finish::Entrance) => {
+            return Some(openings(house, "All front doors", finish));
+        }
+        Paintable::Finish(finish @ Finish::Doors) => {
+            return Some(openings(house, "All inside doors", finish));
+        }
+        Paintable::Installation(_) => return None,
+    };
+    Some(with_area(label, square_meters))
+}
+
+fn openings(house: &House, name: &str, finish: Finish) -> String {
+    let openings = house.openings(finish);
+    let area = openings.iter().map(|opening| opening.hole().area()).sum();
+    with_area(&format!("{name} ({})", openings.len()), area)
+}
+
+fn with_area(label: &str, square_meters: f32) -> String {
+    format!("{label}, {square_meters:.1} m²")
+}
+
+fn show_header(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
+    let Page::Part(part) = *page else {
+        return;
+    };
+    if let Some((name, extent)) = part.name(&house).zip(extent(part, &house)) {
+        body.fill(|panel| panel::spawn_header(panel, name, &extent, PanelButton::Deselect));
     }
-    if !groups.is_empty() {
-        card.spawn(widget::separator());
+}
+
+fn show_price(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
+    let Page::Part(part) = *page else {
+        return;
+    };
+    if part.name(&house).is_none() {
+        return;
     }
-    card.spawn(widget::value_row("Total", &total.text()));
-    if total.euros > 0.0 && total.coverage == Coverage::Partial {
-        card.spawn(widget::muted_text("Some parts have no price"));
-    }
+    let Some(estimate) = price::of_part(part, &house) else {
+        return;
+    };
+    body.fill(|panel| {
+        // why: the price stands below the facts about the layers, when there are any
+        if part.layers(&house).is_empty() {
+            panel.spawn(widget::separator());
+        }
+        panel.spawn(widget::strong_row("Price of materials", &estimate.text()));
+        if estimate.is_known() && estimate.coverage == Coverage::Partial {
+            panel.spawn(widget::note("Some parts have no price"));
+        }
+    });
 }

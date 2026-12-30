@@ -61,11 +61,6 @@ const DARK_PARTS: &[Surface] = &[Surface::Anthracite];
 const INNER_DOORS: &[Surface] = &[Surface::Wood, Surface::Anthracite];
 const NO_ALTERNATIVES: &[Surface] = &[];
 
-pub(crate) struct Description<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) extent: &'static str,
-}
-
 impl Paintable {
     pub(crate) fn surface(self, house: &House) -> Option<Surface> {
         let finishes = house.finishes;
@@ -127,29 +122,20 @@ impl Paintable {
         suitable.iter().copied().chain(unusual).collect()
     }
 
-    pub(crate) fn describe(self, house: &House) -> Option<Description<'_>> {
-        let (name, extent) = match self {
-            Self::Wall(number) => {
-                let wall = house.walls.get(number)?;
-                let extent = match wall.lining {
-                    Some(_) => "Outer side",
-                    None => "Both sides",
-                };
-                (wall.name(), extent)
-            }
-            Self::Lining(number) => (house.walls.get(number)?.name(), "Inner side"),
-            Self::Floor(number) => (house.rooms.get(number)?.name.as_str(), "Floor"),
-            Self::Slab(number) => (house.slabs.get(number)?.name.as_str(), "This part"),
-            Self::Finish(Finish::Roof) => ("Roof", "All gable roofs"),
-            Self::Finish(Finish::FlatRoof) => ("Flat roof", "All flat roofs"),
-            Self::Finish(Finish::Trim) => ("Trim", "All gable roof edges"),
-            Self::Finish(Finish::Posts) => ("Posts", "All posts"),
-            Self::Finish(Finish::Frames) => ("Window frames", "All windows"),
-            Self::Finish(Finish::Entrance) => ("Front door", "All front doors"),
-            Self::Finish(Finish::Doors) => ("Doors", "All inside doors"),
+    pub(crate) fn name(self, house: &House) -> Option<&str> {
+        Some(match self {
+            Self::Wall(number) | Self::Lining(number) => house.walls.get(number)?.name(),
+            Self::Floor(number) => &house.rooms.get(number)?.name,
+            Self::Slab(number) => &house.slabs.get(number)?.name,
+            Self::Finish(Finish::Roof) => "Roof",
+            Self::Finish(Finish::FlatRoof) => "Flat roof",
+            Self::Finish(Finish::Trim) => "Trim",
+            Self::Finish(Finish::Posts) => "Posts",
+            Self::Finish(Finish::Frames) => "Window frames",
+            Self::Finish(Finish::Entrance) => "Front door",
+            Self::Finish(Finish::Doors) => "Doors",
             Self::Installation(_) => return None,
-        };
-        Some(Description { name, extent })
+        })
     }
 }
 

@@ -13,12 +13,12 @@ use crate::{
         survey::Tree,
     },
     save,
-    ui::widget,
+    ui::{icon::Icon, widget},
     view::camera::{self, View},
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    picking::hover::HoverMap, prelude::*, ui::UiSystems, window::PrimaryWindow,
+    camera::visibility::VisibilitySystems, picking::hover::HoverMap, prelude::*, ui::UiSystems,
+    window::PrimaryWindow,
 };
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const LEAVE_MODE_KEY: KeyCode = KeyCode::Escape;
 const TURN_LEFT_KEY: KeyCode = KeyCode::KeyQ;
 const TURN_RIGHT_KEY: KeyCode = KeyCode::KeyR;
 const FLOOR_UP_KEY: KeyCode = KeyCode::ArrowUp;
@@ -43,30 +42,43 @@ pub(crate) struct Tool {
     key: KeyCode,
     pub(crate) key_name: &'static str,
     pub(crate) name: &'static str,
-    pub(crate) hint: &'static str,
+    pub(crate) icon: Icon,
+    // why: selecting is what a click does without a tool, so it needs no guidance
+    pub(crate) hint: Option<&'static str>,
 }
 
-pub(crate) const TOOLS: [Tool; 3] = [
+pub(crate) const TOOLS: [Tool; 4] = [
+    Tool {
+        mode: ClickMode::Look,
+        key: KeyCode::Escape,
+        key_name: "Esc",
+        name: "Select",
+        icon: Icon::Select,
+        hint: None,
+    },
     Tool {
         mode: ClickMode::MoveHouse,
         key: KeyCode::KeyG,
         key_name: "G",
         name: "Move house",
-        hint: "Drag to move the house",
+        icon: Icon::Move,
+        hint: Some("Drag to move the house"),
     },
     Tool {
         mode: ClickMode::ChooseEntry,
         key: KeyCode::KeyD,
         key_name: "D",
-        name: "Driveway entry",
-        hint: "Click near the blue line",
+        name: "Driveway",
+        icon: Icon::Driveway,
+        hint: Some("Click near the blue line"),
     },
     Tool {
         mode: ClickMode::EditTrees,
         key: KeyCode::KeyF,
         key_name: "F",
-        name: "Edit trees",
-        hint: "Click a tree or empty ground",
+        name: "Trees",
+        icon: Icon::Trees,
+        hint: Some("Click a tree or empty ground"),
     },
 ];
 
@@ -311,11 +323,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                leave_mode.run_if(
-                    resource_changed::<View>
-                        .or_eager(is_part_selected)
-                        .or_eager(input_just_pressed(LEAVE_MODE_KEY)),
-                ),
+                leave_mode.run_if(resource_changed::<View>.or_eager(is_part_selected)),
                 toggle_mode.run_if(resource_equals(View::Orbit)),
                 deselect.run_if(resource_changed::<ClickMode>),
                 drag_house,

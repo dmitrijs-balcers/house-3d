@@ -1,27 +1,18 @@
 use crate::{
-    house::{
-        House,
-        paintable::Paintable,
-        price::{self, Coverage, Estimate},
-        roof::Roofs,
-        wall::WallRole,
-    },
+    house::{House, paintable::Paintable, roof::Roofs, wall::WallRole},
     inspect::cutaway::LayerBlock,
     surfaces::surface::Surfaces,
-    ui::widget,
     view::camera::View,
 };
 use bevy::{
     camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    platform::collections::HashMap, prelude::*, ui::UiSystems, window::RequestRedraw,
+    platform::collections::HashMap, prelude::*,
 };
 
 const WALL_TYPES_KEY: KeyCode = KeyCode::KeyW;
-// why: the longest name must fit beside its swatch
-const CARD_WIDTH_PIXELS: f32 = 232.0;
 
 impl WallRole {
-    const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 4] = [
         Self::Exterior,
         Self::LoadBearing,
         Self::Partition,
@@ -29,7 +20,7 @@ impl WallRole {
     ];
 
     // why: from the Okabe-Ito palette, which stays distinct for color-blind people
-    fn color(self) -> Color {
+    pub(crate) fn color(self) -> Color {
         match self {
             Self::Exterior => Color::srgb_u8(0, 114, 178),
             Self::LoadBearing => Color::srgb_u8(213, 94, 0),
@@ -58,7 +49,7 @@ impl WallTypes {
         }
     }
 
-    fn are_visible_in(self, view: View) -> bool {
+    pub(crate) fn are_visible_in(self, view: View) -> bool {
         self == Self::Shown && view == View::Orbit
     }
 }
@@ -91,9 +82,6 @@ impl FromWorld for RoleMaterials {
     }
 }
 
-#[derive(Component)]
-struct Legend;
-
 pub fn plugin(app: &mut App) {
     app.init_resource::<WallTypes>()
         .init_resource::<RoleMaterials>()
@@ -105,7 +93,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             // why: after Update, where a changed house spawns its walls anew
             PostUpdate,
-            (color_walls, show_legend)
+            color_walls
                 .run_if(
                     resource_exists::<House>.and_then(
                         resource_changed::<WallTypes>
@@ -113,8 +101,7 @@ pub fn plugin(app: &mut App) {
                             .or_else(resource_changed::<House>),
                     ),
                 )
-                .before(VisibilitySystems::VisibilityPropagate)
-                .before(UiSystems::Prepare),
+                .before(VisibilitySystems::VisibilityPropagate),
         );
 }
 
@@ -145,135 +132,5 @@ fn color_walls(
         if let Some(look) = look {
             material.set_if_neq(look);
         }
-    }
-}
-
-struct RoleSummary {
-    role: WallRole,
-    count: usize,
-    thinnest: f32,
-    thickest: f32,
-    price: Estimate,
-}
-
-impl RoleSummary {
-    fn of(role: WallRole, house: &House) -> Option<Self> {
-        let walls = || {
-            house
-                .walls
-                .iter()
-                .enumerate()
-                .filter(|(_, wall)| wall.role == Some(role))
-        };
-        let thicknesses = || walls().map(|(_, wall)| wall.thickness());
-        Some(Self {
-            role,
-            count: walls().count(),
-            thinnest: thicknesses().reduce(f32::min)?,
-            thickest: thicknesses().reduce(f32::max)?,
-            price: walls()
-                .filter_map(|(number, _)| price::of_part(Paintable::Wall(number), house))
-                .sum(),
-        })
-    }
-
-    fn size_text(&self) -> String {
-        let walls = if self.count == 1 { "wall" } else { "walls" };
-        let [thinnest, thickest] =
-            [self.thinnest, self.thickest].map(|meters| format!("{:.0}", meters * 1000.0));
-        if thinnest == thickest {
-            format!("{} {walls} · {thinnest} mm", self.count)
-        } else {
-            format!("{} {walls} · {thinnest}–{thickest} mm", self.count)
-        }
-    }
-}
-
-fn show_legend(
-    wall_types: Res<WallTypes>,
-    view: Res<View>,
-    house: Res<House>,
-    previous: Query<Entity, With<Legend>>,
-    mut commands: Commands,
-    mut redraw: MessageWriter<RequestRedraw>,
-) {
-    widget::clear(&previous, &mut commands, &mut redraw);
-    if !wall_types.are_visible_in(*view) {
-        return;
-    }
-    let summaries: Vec<_> = WallRole::ALL
-        .into_iter()
-        .filter_map(|role| RoleSummary::of(role, &house))
-        .collect();
-    if summaries.is_empty() {
-        return;
-    }
-    widget::spawn_card(
-        &mut commands,
-        Legend,
-        Node {
-            left: px(widget::SCREEN_EDGE_PIXELS + widget::NARROW_CARD_PIXELS + widget::GAP_PIXELS),
-            ..widget::top_left()
-        },
-        CARD_WIDTH_PIXELS,
-        |card| {
-            card.spawn(widget::title("Wall types"));
-            for summary in &summaries {
-                card.spawn(widget::separator());
-                card.spawn(name_row(summary.role));
-                card.spawn(widget::value_row(
-                    &summary.size_text(),
-                    &summary.price.text(),
-                ));
-            }
-            if summaries
-                .iter()
-                .any(|summary| summary.price.coverage == Coverage::Partial)
-            {
-                card.spawn(widget::muted_text("Some parts have no price"));
-            }
-        },
-    );
-}
-
-fn name_row(role: WallRole) -> impl Bundle {
-    (
-        widget::inline_row(),
-        children![widget::dot(role.color()), widget::label(role.name())],
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::house;
-
-    #[test]
-    fn askersund_walls_are_summed_up_by_role() {
-        let house = house::askersund();
-        let summaries = WallRole::ALL.map(|role| RoleSummary::of(role, &house).unwrap());
-        assert_eq!(
-            summaries.each_ref().map(RoleSummary::size_text),
-            [
-                "8 walls · 345 mm",
-                "4 walls · 170–233 mm",
-                "11 walls · 140–141 mm",
-                "6 walls · 100–345 mm",
-            ]
-        );
-        let counted: usize = summaries.iter().map(|summary| summary.count).sum();
-        assert_eq!(counted, house.walls.len());
-        assert!(summaries.iter().all(|summary| summary.price.euros > 0.0));
-    }
-
-    #[test]
-    fn missing_role_has_no_summary() {
-        let house = house::parse(
-            "House(name: \"Test\", walls: [
-                Wall(start: (0, 0), end: (1, 0), thickness: 0.1, height: 3),
-            ])",
-        )
-        .unwrap();
-        assert!(RoleSummary::of(WallRole::Exterior, &house).is_none());
     }
 }

@@ -89,8 +89,12 @@ impl Estimate {
         coverage: Coverage::Partial,
     };
 
+    pub(crate) fn is_known(self) -> bool {
+        self.euros > 0.0
+    }
+
     pub(crate) fn text(self) -> String {
-        if self.euros > 0.0 {
+        if self.is_known() {
             format!("≈ €{}", grouped(self.euros))
         } else {
             "Unknown".into()
@@ -194,12 +198,35 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
     })
 }
 
-pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
-    let finishes = |finishes: &[Finish]| {
-        finishes
+pub(crate) struct Cost {
+    pub(crate) name: &'static str,
+    pub(crate) estimate: Estimate,
+}
+
+pub(crate) enum HouseCost {
+    Group {
+        name: &'static str,
+        costs: Vec<Cost>,
+    },
+    Single(Cost),
+}
+
+impl HouseCost {
+    pub(crate) fn estimate(&self) -> Estimate {
+        match self {
+            Self::Group { costs, .. } => costs.iter().map(|cost| cost.estimate).sum(),
+            Self::Single(cost) => cost.estimate,
+        }
+    }
+}
+
+pub(crate) fn of_house(house: &House) -> Vec<HouseCost> {
+    let cost = |name, estimate| Cost { name, estimate };
+    let parts = |parts: &[Paintable]| {
+        parts
             .iter()
-            .filter_map(|&finish| of_part(Paintable::Finish(finish), house))
-            .sum()
+            .filter_map(|&part| of_part(part, house))
+            .sum::<Estimate>()
     };
     let numbered = |count: usize, part: fn(usize) -> Paintable| {
         (0..count)
@@ -218,37 +245,40 @@ pub(crate) fn of_house(house: &House) -> Vec<(&'static str, Estimate)> {
         .map(|_| Estimate::from(house.prices.water_point))
         .sum();
     let assembly = Estimate::from(house.prices.assembly_square_meter) * house.floor_area();
+    let roofs = [Finish::Roof, Finish::FlatRoof, Finish::Trim].map(Paintable::Finish);
+    let doors = [Finish::Entrance, Finish::Doors].map(Paintable::Finish);
+    let installation = |installation| parts(&[Paintable::Installation(installation)]);
     vec![
-        ("Walls", numbered(house.walls.len(), Paintable::Wall)),
-        (
-            "Roofs",
-            finishes(&[Finish::Roof, Finish::FlatRoof, Finish::Trim]),
-        ),
-        ("Windows", finishes(&[Finish::Frames])),
-        ("Doors", finishes(&[Finish::Entrance, Finish::Doors])),
-        ("Floors", numbered(house.rooms.len(), Paintable::Floor)),
-        ("Slabs", numbered(house.slabs.len(), Paintable::Slab)),
-        ("Posts and fences", finishes(&[Finish::Posts]) + fences),
-        ("Pipes", water_points),
-        (
-            "Heat pump",
-            of_part(Paintable::Installation(Installation::HeatPump), house)
-                .into_iter()
-                .sum(),
-        ),
-        (
-            "Ventilation",
-            of_part(Paintable::Installation(Installation::Ventilation), house)
-                .into_iter()
-                .sum(),
-        ),
-        (
-            "Electrics",
-            of_part(Paintable::Installation(Installation::Electrics), house)
-                .into_iter()
-                .sum(),
-        ),
-        ("Assembly materials", assembly),
+        HouseCost::Group {
+            name: "Walls, roof, windows",
+            costs: vec![
+                cost("Walls", numbered(house.walls.len(), Paintable::Wall)),
+                cost("Roofs", parts(&roofs)),
+                cost("Windows", parts(&[Paintable::Finish(Finish::Frames)])),
+                cost("Doors", parts(&doors)),
+            ],
+        },
+        HouseCost::Group {
+            name: "Slabs and floors",
+            costs: vec![
+                cost("Slabs", numbered(house.slabs.len(), Paintable::Slab)),
+                cost("Floors", numbered(house.rooms.len(), Paintable::Floor)),
+                cost(
+                    "Posts and fences",
+                    parts(&[Paintable::Finish(Finish::Posts)]) + fences,
+                ),
+            ],
+        },
+        HouseCost::Group {
+            name: "Installations",
+            costs: vec![
+                cost("Heat pump", installation(Installation::HeatPump)),
+                cost("Electrics", installation(Installation::Electrics)),
+                cost("Ventilation", installation(Installation::Ventilation)),
+                cost("Pipes", water_points),
+            ],
+        },
+        HouseCost::Single(cost("Assembly materials", assembly)),
     ]
 }
 
@@ -417,7 +447,7 @@ mod tests {
     #[test]
     fn house_price_is_the_sum_of_its_parts() {
         let house = house("Timber", "Plaster");
-        let total: Estimate = of_house(&house).into_iter().map(|(_, price)| price).sum();
+        let total: Estimate = of_house(&house).iter().map(HouseCost::estimate).sum();
         let slab = 10.0 * 0.2 * 50.0 + 14.0 * 30.0;
         let floor = 10.0 * 40.0;
         let assembly = 10.0 * 7.0;

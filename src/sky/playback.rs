@@ -1,4 +1,4 @@
-use crate::{sky::clock::Clock, ui::icon::Icon, view::camera::View};
+use crate::{sky::clock::Clock, view::camera::View};
 use bevy::{input::common_conditions::input_just_pressed, prelude::*, window::RequestRedraw};
 
 const PLAY_KEY: KeyCode = KeyCode::KeyK;
@@ -21,19 +21,17 @@ impl Playback {
         }
     }
 
-    pub(super) fn name(self) -> &'static str {
+    pub(super) fn played_or_paused(self) -> Self {
         match self {
-            Self::Paused => "Pause the clock",
-            Self::Playing => "Play the clock",
-            Self::FastForward => "Fast forward the clock",
+            Self::Paused => Self::Playing,
+            Self::Playing | Self::FastForward => Self::Paused,
         }
     }
 
-    pub(super) fn icon(self) -> Icon {
+    pub(super) fn fast_forwarded_or_played(self) -> Self {
         match self {
-            Self::Paused => Icon::Pause,
-            Self::Playing => Icon::Play,
-            Self::FastForward => Icon::FastForward,
+            Self::Paused | Self::Playing => Self::FastForward,
+            Self::FastForward => Self::Playing,
         }
     }
 }
@@ -53,17 +51,11 @@ pub fn plugin(app: &mut App) {
 }
 
 fn play_or_pause(mut playback: ResMut<Playback>) {
-    *playback = match *playback {
-        Playback::Paused => Playback::Playing,
-        Playback::Playing | Playback::FastForward => Playback::Paused,
-    };
+    *playback = playback.played_or_paused();
 }
 
 fn fast_forward_or_play(mut playback: ResMut<Playback>) {
-    *playback = match *playback {
-        Playback::Paused | Playback::Playing => Playback::FastForward,
-        Playback::FastForward => Playback::Playing,
-    };
+    *playback = playback.fast_forwarded_or_played();
 }
 
 fn advance(

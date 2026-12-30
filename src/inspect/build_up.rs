@@ -5,20 +5,18 @@ use crate::{
         paintable::{Finish, Paintable},
         price::{self, Estimate},
     },
-    inspect::{
-        reveal::{Reveal, Revealed},
-        selection::Selection,
-    },
+    inspect::section_title,
+    panel::{Page, PanelBody, PanelSystems},
     ui::{
-        link::{self},
-        widget,
+        link,
+        widget::{self, grouped},
     },
 };
 use bevy::{picking::hover::Hovered, prelude::*, ui::UiSystems};
 
-const CARD_WIDTH_PIXELS: f32 = 380.0;
-const COST_WIDTH_PIXELS: f32 = 60.0;
-const SECTION_HEIGHT_PIXELS: f32 = 28.0;
+const COST_WIDTH_PIXELS: f32 = 42.0;
+const LAYER_ROW_PIXELS: f32 = 23.0;
+const SECTION_HEIGHT_PIXELS: f32 = 26.0;
 const SECTION_GAP_PIXELS: f32 = 1.0;
 const MEMBRANE_PIXELS: f32 = 2.0;
 const FADED_OPACITY: f32 = 0.3;
@@ -27,37 +25,33 @@ struct Section<'a> {
     title: &'static str,
     layers: &'a [MaterialLayer],
     costs: Vec<Estimate>,
-    ends: Option<[&'static str; 2]>,
     u_value: Option<f32>,
 }
 
 impl<'a> Section<'a> {
     fn of(part: Paintable, house: &'a House) -> Option<Self> {
         let layers = part.layers(house);
-        let (title, faces) = match part {
+        let faces = match part {
             Paintable::Wall(number) | Paintable::Lining(number) => {
-                let faces = if house.walls.get(number)?.lining.is_some() {
+                if house.walls.get(number)?.lining.is_some() {
                     Faces::OutdoorsAndRoom
                 } else {
                     Faces::Rooms
-                };
-                ("Layers", faces)
+                }
             }
-            Paintable::Finish(Finish::FlatRoof) => ("Flat roof layers", Faces::Outdoors),
-            Paintable::Slab(_) => ("Layers", Faces::Outdoors),
+            Paintable::Finish(Finish::FlatRoof) | Paintable::Slab(_) => Faces::Outdoors,
             Paintable::Floor(_) | Paintable::Finish(_) | Paintable::Installation(_) => {
-                ("Layers", Faces::OutdoorsAndRoom)
+                Faces::OutdoorsAndRoom
             }
         };
         (!layers.is_empty()).then(|| Self {
-            title,
+            title: match faces {
+                Faces::OutdoorsAndRoom => "Layers, outside to inside",
+                Faces::Outdoors => "Layers, top to bottom",
+                Faces::Rooms => "Layers",
+            },
             layers,
             costs: price::of_layers(part, house),
-            ends: match faces {
-                Faces::OutdoorsAndRoom => Some(["Outside", "Inside"]),
-                Faces::Outdoors => Some(["Top", "Bottom"]),
-                Faces::Rooms => None,
-            },
             u_value: (matches!(faces, Faces::OutdoorsAndRoom) && is_insulated(layers))
                 .then(|| u_value(layers)),
         })
@@ -88,7 +82,9 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<HoveredLayer>().add_systems(
         PostUpdate,
         (
-            show_layers.in_set(Reveal),
+            show_layers
+                .in_set(PanelSystems::Details)
+                .run_if(resource_exists::<House>),
             find_hovered_layer,
             highlight_layer,
         )
@@ -121,79 +117,62 @@ fn highlight_layer(
     }
 }
 
-fn show_layers(selection: Res<Selection>, house: Res<House>, mut commands: Commands) {
-    let Some(part) = selection.0 else {
+fn show_layers(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
+    let Page::Part(part) = *page else {
         return;
     };
-    let section = Section::of(part, &house);
-    let has_window_parts = matches!(part, Paintable::Finish(Finish::Frames | Finish::Entrance));
-    let window_parts = if has_window_parts {
-        house.window_parts.as_slice()
-    } else {
-        &[]
-    };
-    if section.is_none() && window_parts.is_empty() {
-        return;
+    if let Some(section) = Section::of(part, &house) {
+        body.fill(|panel| fill_with_section(panel, &section));
     }
-    widget::spawn_card(
-        &mut commands,
-        Revealed,
-        widget::bottom_left(),
-        CARD_WIDTH_PIXELS,
-        |card| match section {
-            Some(section) => fill_with_section(card, &section),
-            None => fill_with_window_parts(card, window_parts),
-        },
-    );
+    let has_window_parts = matches!(part, Paintable::Finish(Finish::Frames | Finish::Entrance));
+    if has_window_parts && !house.window_parts.is_empty() {
+        body.fill(|panel| fill_with_window_parts(panel, &house.window_parts));
+    }
 }
 
-fn fill_with_window_parts(card: &mut ChildSpawnerCommands, parts: &[Part]) {
-    card.spawn(widget::title("Windows and front doors"));
+fn fill_with_window_parts(panel: &mut ChildSpawnerCommands, parts: &[Part]) {
+    panel.spawn(section_title("Windows and front doors"));
     for part in parts {
-        card.spawn(widget::spread_row()).with_children(|row| {
-            row.spawn(widget::muted_text(&part.name));
+        panel.spawn(layer_row()).with_children(|row| {
+            row.spawn(clipped_name(&part.name));
             link::spawn_link(row, &part.name, part.link.as_ref());
         });
     }
 }
 
-fn fill_with_section(card: &mut ChildSpawnerCommands, section: &Section) {
-    card.spawn(widget::title(section.title));
-    card.spawn(section_strip()).with_children(|strip| {
+fn fill_with_section(panel: &mut ChildSpawnerCommands, section: &Section) {
+    panel.spawn(section_title(section.title));
+    panel.spawn(section_strip()).with_children(|strip| {
         for (number, layer) in section.layers.iter().enumerate() {
             strip.spawn(section_piece(number, layer));
         }
     });
-    if let Some(ends) = section.ends {
-        card.spawn((
-            widget::spread_row(),
-            Children::spawn(SpawnIter(ends.into_iter().map(widget::muted_text))),
-        ));
-    }
     for (number, (layer, cost)) in section.layers.iter().zip(&section.costs).enumerate() {
-        card.spawn(layer_row(number)).with_children(|row| {
-            row.spawn(layer_text(layer));
-            row.spawn(cost_text(*cost));
-            link::spawn_link(row, &layer.name, layer.link.as_ref());
-        });
+        panel
+            .spawn((layer_row(), highlighted_row(number)))
+            .with_children(|row| {
+                row.spawn(widget::dot(layer.color));
+                row.spawn(clipped_name(&layer.name));
+                if layer.adds_thickness() {
+                    row.spawn(widget::small_text(&millimeters(layer.thickness)));
+                }
+                row.spawn(cost_text(*cost));
+                link::spawn_link(row, &layer.name, layer.link.as_ref());
+            });
     }
-    card.spawn(widget::separator());
+    panel.spawn(widget::separator());
     let total = total_thickness(section.layers);
-    card.spawn(widget::value_row("Total", &millimeters(total)));
-    let cost: Estimate = section.costs.iter().copied().sum();
-    if cost.euros > 0.0 {
-        card.spawn(widget::value_row("Cost of layers", &cost.text()));
-    }
+    panel.spawn(widget::value_row("Thickness", &millimeters(total)));
     if let Some(u_value) = section.u_value {
         let value = format!("{u_value:.2} W/m²K");
-        card.spawn(widget::value_row("U-value, estimated", &value));
+        panel.spawn(widget::value_row("U-value, estimated", &value));
     }
 }
 
 fn section_strip() -> Node {
     Node {
         height: px(SECTION_HEIGHT_PIXELS),
-        margin: UiRect::vertical(px(4)),
+        margin: UiRect::bottom(px(4)),
         column_gap: px(SECTION_GAP_PIXELS),
         flex_shrink: 0.0,
         ..default()
@@ -228,12 +207,16 @@ fn section_piece(number: usize, layer: &MaterialLayer) -> impl Bundle + use<> {
     )
 }
 
-fn layer_row(number: usize) -> impl Bundle {
+fn layer_row() -> Node {
+    widget::bleeding(Node {
+        height: px(LAYER_ROW_PIXELS),
+        column_gap: px(6),
+        ..widget::inline_row()
+    })
+}
+
+fn highlighted_row(number: usize) -> impl Bundle {
     (
-        widget::bleeding(Node {
-            column_gap: px(4),
-            ..widget::inline_row()
-        }),
         LayerNumber(number),
         BackgroundColor(Color::NONE),
         LayerPart {
@@ -244,37 +227,23 @@ fn layer_row(number: usize) -> impl Bundle {
     )
 }
 
-fn layer_text(layer: &MaterialLayer) -> impl Bundle {
-    let thickness = if layer.adds_thickness() {
-        millimeters(layer.thickness)
-    } else {
-        String::new()
-    };
+fn clipped_name(name: &str) -> impl Bundle {
     (
         Node {
             flex_grow: 1.0,
-            ..widget::inline_row()
+            flex_basis: px(0),
+            min_width: px(0),
+            overflow: Overflow::clip(),
+            ..default()
         },
-        children![
-            widget::dot(layer.color),
-            (
-                Node {
-                    flex_grow: 1.0,
-                    flex_basis: px(0),
-                    min_width: px(0),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                children![widget::muted_text(&layer.name)],
-            ),
-            widget::label(&thickness),
-        ],
+        children![widget::small_muted_text(name)],
     )
 }
 
+// why: the exact text of an estimate is too wide here, and the total says that it is approximate
 fn cost_text(cost: Estimate) -> impl Bundle {
-    let text = if cost.euros > 0.0 {
-        cost.text()
+    let text = if cost.is_known() {
+        format!("€{}", grouped(cost.euros))
     } else {
         String::new()
     };
@@ -285,6 +254,6 @@ fn cost_text(cost: Estimate) -> impl Bundle {
             flex_shrink: 0.0,
             ..default()
         },
-        children![widget::label(&text)],
+        children![widget::small_text(&text)],
     )
 }

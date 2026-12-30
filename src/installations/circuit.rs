@@ -105,6 +105,15 @@ pub(crate) enum Phase {
 impl Phase {
     pub(crate) const SINGLE: [Self; 3] = [Self::L1, Self::L2, Self::L3];
 
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::L1 => "L1",
+            Self::L2 => "L2",
+            Self::L3 => "L3",
+            Self::All => "L1–L3",
+        }
+    }
+
     fn share_on(self, phase: Self) -> f32 {
         if self == Self::All {
             1.0 / 3.0
@@ -474,6 +483,11 @@ impl Circuit {
     pub(crate) fn voltage_drop_percent(&self) -> Option<f32> {
         let cable = self.cable()?;
         Some(self.drop_percent(cable.square_millimeters))
+    }
+
+    pub(crate) fn cable_name(&self) -> String {
+        self.cable()
+            .map_or_else(|| "no cable".to_owned(), Cable::name)
     }
 
     // why: the thinnest one that its breaker protects and that keeps the voltage up

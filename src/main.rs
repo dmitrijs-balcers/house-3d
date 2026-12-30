@@ -6,6 +6,7 @@ mod hud;
 mod inspect;
 mod installations;
 mod land;
+mod panel;
 mod plan;
 mod save;
 mod sky;
@@ -36,6 +37,7 @@ fn main() -> AppExit {
             installations::plugin,
             ui::plugin,
             hud::plugin,
+            panel::plugin,
             inspect::plugin,
             land::plugin,
             sky::plugin,

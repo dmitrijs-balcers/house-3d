@@ -1,6 +1,8 @@
 pub(crate) mod bodies;
-pub(crate) mod card;
 pub(crate) mod clock;
+pub(crate) mod clock_bar;
+pub(crate) mod clock_menu;
+pub(crate) mod clock_text;
 pub(crate) mod compass;
 pub(crate) mod daylight;
 pub(crate) mod lamps;
@@ -85,7 +87,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, turn.in_set(Turn).after(LandSystems::Drape))
         .add_plugins((
             bodies::plugin,
-            card::plugin,
+            clock_bar::plugin,
+            clock_menu::plugin,
+            clock_text::plugin,
             compass::plugin,
             daylight::plugin,
             lamps::plugin,
