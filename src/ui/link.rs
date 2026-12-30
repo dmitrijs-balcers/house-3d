@@ -1,7 +1,6 @@
 use crate::ui::widget;
 use bevy::{prelude::*, ui_widgets::Activate};
 use serde::Deserialize;
-use std::process::Command;
 
 const LINK_START: &str = "https://";
 
@@ -28,11 +27,27 @@ pub fn plugin(app: &mut App) {
 
 fn open_link(activated: On<Activate>, links: Query<&Link>) -> Result {
     if let Ok(Link(address)) = links.get(activated.entity) {
-        let status = Command::new("open").arg(address).status()?;
-        if !status.success() {
-            error!("Cannot open {address}: {status}");
-        }
+        open_page(address)?;
     }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_page(address: &str) -> Result {
+    let status = std::process::Command::new("open").arg(address).status()?;
+    if !status.success() {
+        error!("Cannot open {address}: {status}");
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_page(address: &str) -> Result {
+    let window = web_sys::window().ok_or("the browser window is missing")?;
+    // why: with noopener the browser returns no window, so a blocked tab cannot be told apart
+    window
+        .open_with_url_and_target_and_features(address, "_blank", "noopener")
+        .map_err(|error| format!("cannot open {address}: {error:?}"))?;
     Ok(())
 }
 

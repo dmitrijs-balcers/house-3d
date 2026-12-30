@@ -1,13 +1,13 @@
 # House 3D
 
-House planner for macOS only, in Rust and Bevy 0.20. It is a pet project: keep it small, and keep the code easy to maintain.
+House planner for macOS, in Rust and Bevy 0.20. The same app also runs in the browser with WebGPU, where edits last until the page is reloaded. It is a pet project: keep it small, and keep the code easy to maintain.
 1 unit = 1 meter. Y is up. The floor is the XZ plane.
 
 ## Check your work
 
     scripts/check.sh
 
-It runs formatting, the comment rule, Clippy with warnings as errors, and tests. Work is done only when it passes. Fix the cause of a lint error. Do not loosen the lints in `Cargo.toml`. `unsafe` is forbidden. If a lint is truly wrong, use `#[expect(lint, reason = "...")]` on the smallest item.
+It runs formatting, the comment rule, Clippy with warnings as errors for macOS and the web, and tests. Work is done only when it passes. Fix the cause of a lint error. Do not loosen the lints in `Cargo.toml`. `unsafe` is forbidden. If a lint is truly wrong, use `#[expect(lint, reason = "...")]` on the smallest item.
 
 `cargo` lives in `~/.cargo/bin`, which may not be on `PATH`.
 
@@ -27,7 +27,7 @@ When code seems to need explaining, rename things, name a constant with its unit
 - Match every variant of an enum by name. `_` is denied, so that a new variant fails the build wherever it is not handled. Use `if` when only one variant matters.
 - Keep facts about a variant in one place. Do not keep a second list of variants by hand, as `surfaces!` shows.
 - Never hide a failure behind a default. Log it or return it. A default is right only when the missing value is normal.
-- Write files only with `save::replace_file`, so that a crash cannot leave half a file.
+- Write files only with `files::replace_file`, so that a crash cannot leave half a file.
 - Do not add an abstraction, option or dependency before something needs it. Delete unused code.
 
 ## Bevy

@@ -1,8 +1,7 @@
 use crate::{
-    Result, fetch,
+    Result, fetch, files,
     geometry::{grid_box, on_survey},
     projection::{Degrees, to_degrees, to_grid},
-    save,
 };
 use bevy::{math::DVec2, prelude::*};
 use serde::Deserialize;
@@ -73,7 +72,7 @@ pub(crate) fn ways(origin: DVec2, area: Rect) -> Result<Vec<Way>> {
         fetch::text(OVERPASS, Some(&query))?
     };
     let ways = parse(&answer)?;
-    save::replace_file(&cache, &answer)?;
+    files::replace_file(&cache, &answer)?;
     Ok(ways)
 }
 

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use std::time::{SystemTime, UNIX_EPOCH};
+use web_time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) const MINUTES_PER_DAY: u16 = 24 * 60;
 const SECONDS_PER_MINUTE: u64 = 60;

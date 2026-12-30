@@ -5,7 +5,7 @@ use crate::{
     surfaces::surface::{Surface, Surfaces},
     ui::widget,
 };
-use bevy::{prelude::*, ui::Checked, ui_widgets::Activate};
+use bevy::{prelude::*, ui::Checked, ui_widgets::Activate, window::RequestRedraw};
 
 const TEXTURE_ZOOM: f32 = 3.0;
 const CHIP_GAP_PIXELS: f32 = 6.0;
@@ -133,13 +133,18 @@ fn repaint(
     activated: On<Activate>,
     choices: Query<&Choice>,
     selection: Res<Selection>,
-    file: Res<HouseFile>,
+    mut file: ResMut<HouseFile>,
+    mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some((choice, part)) = choices.get(activated.entity).ok().zip(selection.0) else {
         return;
     };
-    // why: the saved file reloads by itself, so the house always shows what the file says
-    if let Err(error) = file.repaint(part, choice.0) {
-        error!("Cannot save the new surface: {error}");
+    match file.repaint(part, choice.0) {
+        Ok(()) => {
+            // why: the house is read again, so that it always shows what the file says
+            file.set_changed();
+            redraw.write(RequestRedraw);
+        }
+        Err(error) => error!("Cannot save the new surface: {error}"),
     }
 }

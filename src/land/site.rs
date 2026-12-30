@@ -1,4 +1,5 @@
 use crate::{
+    files,
     geometry::{
         outline::Outline,
         placement::{on_plan, placed},
@@ -12,7 +13,6 @@ use crate::{
         read_ron,
         survey::Tree,
     },
-    save,
     ui::{icon::Icon, widget},
     view::camera::{self, View},
 };
@@ -133,7 +133,7 @@ impl Site {
     fn write(&self, path: &Path) -> io::Result<()> {
         let text =
             ron::ser::to_string_pretty(self, PrettyConfig::default()).map_err(io::Error::other)?;
-        save::replace_file(path, &(text + "\n"))
+        files::replace_file(path, &(text + "\n"))
     }
 }
 

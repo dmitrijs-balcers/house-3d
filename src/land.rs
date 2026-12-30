@@ -19,6 +19,7 @@ pub(crate) mod tree_bar;
 pub(crate) mod tree_model;
 
 use crate::{
+    files,
     land::{
         grading::{Driveway, Earthworks, ElevationGrid, Soil},
         offer::Offer,
@@ -33,7 +34,7 @@ use crate::{
 use bevy::prelude::*;
 use serde::de::DeserializeOwned;
 use std::{
-    env, fs, io,
+    env, io,
     path::{Path, PathBuf},
 };
 
@@ -111,7 +112,7 @@ fn open(app: &mut App, folder: Option<PathBuf>) {
 }
 
 pub(crate) fn is_land(folder: &Path) -> bool {
-    folder.join(SURVEY_FILE).is_file()
+    files::is_file(&folder.join(SURVEY_FILE))
 }
 
 fn load(
@@ -149,7 +150,7 @@ fn load(
 }
 
 fn read_ron<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
-    ron::from_str(&fs::read_to_string(path)?).map_err(io::Error::other)
+    ron::from_str(&files::read(path)?).map_err(io::Error::other)
 }
 
 fn read(path: &Path) -> io::Result<(Land, Ground)> {
@@ -180,7 +181,7 @@ mod tests {
             survey::Heights,
             terrain::Boundary,
         },
-        save, sky,
+        sky,
         surfaces::surface::Surfaces,
         view::{
             camera::{Orbit, View},
@@ -204,6 +205,7 @@ mod tests {
         },
         window::{PrimaryWindow, RequestRedraw},
     };
+    use std::fs;
 
     fn survey() -> Survey {
         Survey {
@@ -256,7 +258,7 @@ mod tests {
         let folder = env::temp_dir().join(format!("house-3d-{test}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let contents = ron::to_string(&survey()).unwrap();
-        save::replace_file(&folder.join(SURVEY_FILE), &contents).unwrap();
+        files::replace_file(&folder.join(SURVEY_FILE), &contents).unwrap();
 
         let mut app = app_without_land();
         open(&mut app, Some(folder.clone()));

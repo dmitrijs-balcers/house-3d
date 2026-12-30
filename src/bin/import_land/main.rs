@@ -1,6 +1,8 @@
 mod bytes;
 mod cadastre;
 mod fetch;
+#[path = "../../files/replace.rs"]
+mod files;
 mod geometry;
 mod ground;
 mod laser;
@@ -11,8 +13,6 @@ mod polygon;
 mod projection;
 mod raster;
 mod roads;
-#[path = "../../save.rs"]
-mod save;
 mod shapefile;
 mod streams;
 mod street_map;
@@ -57,7 +57,7 @@ fn main() -> Result<()> {
         .indentor("  ");
     let text = ron::ser::to_string_pretty(&survey, style)?;
     fs::create_dir_all(&folder)?;
-    save::replace_file(&folder.join(SURVEY_FILE), &(text + "\n"))?;
+    files::replace_file(&folder.join(SURVEY_FILE), &(text + "\n"))?;
     println!("{}", summary(&survey));
     Ok(())
 }

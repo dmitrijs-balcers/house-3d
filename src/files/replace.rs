@@ -22,7 +22,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_keeps_the_old_file() {
-        let folder = std::env::temp_dir().join(format!("house-3d-save-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("house-3d-files-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("house.ron");
         replace_file(&path, "old").unwrap();

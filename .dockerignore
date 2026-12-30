@@ -1,0 +1,5 @@
+*
+!nginx.conf
+!target/bevy_web/web-release/house-3d
+# why: this nginx has no brotli module
+**/*.br

@@ -29,6 +29,13 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# why: the clock of the standard library panics in the browser
+web-time = "1.1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["webgpu"] }
+include_dir = "0.7.4"
+web-sys = { version = "0.3.108", features = ["Window"] }
 
 [features]
 # why: swaps edited code into the running app during development, so never enable it in release builds
@@ -88,3 +95,11 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# why: visitors download the web version, so its size matters more than its speed
+[profile.web-release]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+# why: a full strip removes the list of WebAssembly features, and wasm-opt then rejects the file
+strip = "debuginfo"

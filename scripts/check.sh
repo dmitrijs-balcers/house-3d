@@ -15,4 +15,5 @@ if [ -n "$forbidden" ]; then
 fi
 
 cargo clippy --locked --all-targets --quiet -- -D warnings
+cargo clippy --locked --target wasm32-unknown-unknown --bin house-3d --quiet -- -D warnings
 cargo test --locked --quiet

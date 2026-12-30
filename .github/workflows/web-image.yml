@@ -1,0 +1,70 @@
+name: Web image
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: web-image
+  cancel-in-progress: true
+
+env:
+  BEVY_CLI: 0.1.0-alpha.2
+  BEVY_CLI_SHA256: 4c85bba9151939aeceb714c65fb0f093b9a0483514e869d0b9d5837984a14e9e
+  WASM_BINDGEN: 0.2.131
+  WASM_BINDGEN_SHA256: 98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+  BINARYEN: version_134.a
+  BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the web tools
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/bin"
+          cd "$tools"
+          curl -fsSL -o bin/bevy "https://github.com/TheBevyFlock/bevy_cli/releases/download/cli-v$BEVY_CLI/bevy-x86_64-unknown-linux-gnu-v$BEVY_CLI"
+          curl -fsSL -o wasm-bindgen.tar.gz "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN/wasm-bindgen-$WASM_BINDGEN-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o binaryen.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          sha256sum --check <<EOF
+          $BEVY_CLI_SHA256  bin/bevy
+          $WASM_BINDGEN_SHA256  wasm-bindgen.tar.gz
+          $BINARYEN_SHA256  binaryen.tar.gz
+          EOF
+          chmod +x bin/bevy
+          tar -xzf wasm-bindgen.tar.gz --strip-components=1 -C bin
+          tar -xzf binaryen.tar.gz --strip-components=1
+          echo "$tools/bin" >> "$GITHUB_PATH"
+      - run: scripts/web.sh
+      - name: Name the image
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/house-3d" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # why: the image only copies files, so an x86 runner builds it for Arm without emulation
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.image.outputs.name }}:edge
+            ${{ steps.image.outputs.name }}:${{ github.sha }}

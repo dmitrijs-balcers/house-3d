@@ -1,7 +1,10 @@
-use crate::land::{self, survey::LANDS_FOLDER};
+use crate::{
+    files,
+    land::{self, survey::LANDS_FOLDER},
+};
 use bevy::prelude::*;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -41,9 +44,7 @@ pub(super) fn lands() -> io::Result<Vec<Choice>> {
 }
 
 fn paths_in(folder: &str, is_wanted: impl Fn(&Path) -> bool) -> io::Result<Vec<PathBuf>> {
-    let mut paths = fs::read_dir(folder)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<io::Result<Vec<_>>>()?;
+    let mut paths = files::list(Path::new(folder))?;
     paths.retain(|path| is_wanted(path));
     paths.sort();
     Ok(paths)

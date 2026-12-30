@@ -3,5 +3,5 @@ allow-indexing-slicing-in-tests = true
 allow-panic-in-tests = true
 allow-unwrap-in-tests = true
 disallowed-methods = [
-    { path = "std::fs::write", reason = "a crash would leave half a file, so use save::replace_file" },
+    { path = "std::fs::write", reason = "a crash would leave half a file, so use files::replace_file" },
 ]

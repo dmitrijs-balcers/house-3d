@@ -12,8 +12,11 @@ pub(crate) mod roof;
 pub(crate) mod room;
 pub(crate) mod slab;
 pub(crate) mod wall;
+#[cfg(not(target_arch = "wasm32"))]
+mod watcher;
 
 use crate::{
+    files,
     geometry::polygon::area_around,
     house::{
         fence::Fence,
@@ -33,34 +36,26 @@ use crate::{
         heat_pump::HeatPump,
         ventilation::Ventilation,
     },
-    save,
     surfaces::surface::Surface,
     ui::link::Link,
     view::layers::Scenery,
 };
-use bevy::{
-    prelude::*,
-    window::PrimaryWindow,
-    winit::{EventLoopProxyWrapper, WinitUserEvent},
-};
+use bevy::{prelude::*, window::PrimaryWindow};
 use repaint::repainted;
 use ron::{error::SpannedResult, extensions::Extensions};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
-    env, fs, io,
+    env, io,
     path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
-    time::{Duration, SystemTime},
 };
 
 const DEFAULT_HOUSE: &str = "houses/askersund.ron";
 const USUAL_GROUND_METERS: f32 = -0.3;
-const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Resource, Deserialize, Debug)]
 #[serde(try_from = "HouseEntry")]
@@ -283,14 +278,14 @@ pub(crate) struct HouseFile(pub(crate) PathBuf);
 
 impl HouseFile {
     pub(crate) fn repaint(&self, part: Paintable, surface: Surface) -> io::Result<()> {
-        let repainted = repainted(part, &fs::read_to_string(&self.0)?, surface)
+        let repainted = repainted(part, &files::read(&self.0)?, surface)
             .ok_or_else(|| io::Error::other("the part was not found"))?;
         let house = parse(&repainted).map_err(io::Error::other)?;
         // why: a file written in an unexpected way must stay as it is
         if part.surface(&house) != Some(surface) {
             return Err(io::Error::other("the surface was not found"));
         }
-        save::replace_file(&self.0, &repainted)
+        files::replace_file(&self.0, &repainted)
     }
 }
 
@@ -317,51 +312,14 @@ pub fn plugin(app: &mut App) {
     .add_systems(
         Update,
         (
-            watch_file.run_if(resource_changed::<HouseFile>),
             load.run_if(resource_changed::<HouseFile>.or_eager(file_changed)),
             show.run_if(resource_exists_and_changed::<House>),
         )
             .chain(),
     );
-}
-
-fn watch_file(
-    file: Res<HouseFile>,
-    mut change: ResMut<UnreadChange>,
-    event_loop: Res<EventLoopProxyWrapper>,
-) -> Result {
-    let path = file.0.clone();
-    // why: the watcher of the previous house stops once nobody reads its changes
-    *change = UnreadChange::default();
-    let change = Arc::downgrade(&change.0);
-    let event_loop = event_loop.clone();
-    let mut seen = modified_at(&path);
-    thread::Builder::new()
-        .name("house file watcher".into())
-        .spawn(move || {
-            loop {
-                thread::sleep(FILE_CHECK_INTERVAL);
-                let Some(change) = change.upgrade() else {
-                    break;
-                };
-                let current = modified_at(&path);
-                // why: some editors remove the file for a moment while saving
-                if current.is_none() || current == seen {
-                    continue;
-                }
-                seen = current;
-                change.store(true, Ordering::Release);
-                // why: the app sleeps until input arrives, so it would not notice the change
-                if event_loop.send_event(WinitUserEvent::WakeUp).is_err() {
-                    break;
-                }
-            }
-        })?;
-    Ok(())
-}
-
-fn modified_at(path: &Path) -> Option<SystemTime> {
-    fs::metadata(path).ok()?.modified().ok()
+    // why: in the browser nothing but the app itself can change the file
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(watcher::plugin);
 }
 
 fn file_changed(change: Res<UnreadChange>) -> bool {
@@ -376,7 +334,7 @@ fn load(mut commands: Commands, file: Res<HouseFile>) {
 }
 
 fn read(path: &Path) -> io::Result<House> {
-    parse(&fs::read_to_string(path)?).map_err(io::Error::other)
+    parse(&files::read(path)?).map_err(io::Error::other)
 }
 
 #[cfg(test)]
@@ -428,9 +386,8 @@ mod tests {
     #[test]
     fn every_house_file_loads() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("houses");
-        let mut files = 0;
-        for entry in fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
+        let mut read_files = 0;
+        for path in files::list(&folder).unwrap() {
             if path.extension().is_none_or(|extension| extension != "ron") {
                 continue;
             }
@@ -440,9 +397,9 @@ mod tests {
                 let rejected = wall.check_openings(&house.roofs).rejected;
                 assert!(rejected.is_empty(), "{}: {rejected:?}", path.display());
             }
-            files += 1;
+            read_files += 1;
         }
-        assert!(files > 0);
+        assert!(read_files > 0);
     }
 
     #[test]

@@ -142,12 +142,16 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 ### Start
 
 - `src/main.rs`: window and app setup
-- `src/save.rs`: replaces a file as a whole, so a crash cannot leave half of it
+- `src/files.rs`: reads, lists and replaces files, with the storage of the platform
+- `src/files/disk.rs`: the files on the disk of the Mac
+- `src/files/replace.rs`: replaces a file as a whole, so a crash cannot leave half of it
+- `src/files/bundle.rs`: the houses and lands compiled into the web version, with changes kept in memory
 - `src/code_reload.rs`: rebuilds the house and the bars after a code change, only with the `hotpatching` feature
 
 ### `src/house/`, the parts of the house
 
 - `src/house.rs`: house files, shared values, loading and reload
+- `src/house/watcher.rs`: notices when the house file is saved, only on macOS
 - `src/house/wall.rs`: wall block, split around its openings
 - `src/house/opening.rs`: windows with frames, doors and gaps
 - `src/house/door.rs`: opens and closes all doors, with the animation
@@ -257,6 +261,7 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 ### Other folders
 
 - `assets/`: textures and models, all CC0, and the Geist font under the OFL. Sources are in `assets/CREDITS.md`
+- `web/`: the page around the web version, with its loading and error messages
 - `lands/`: one folder per land, with `survey.ron` from open data `site.ron` with your decisions and `offer.ron` with the price
 - `houses/`: one text file per house, including its finishes and the height of the ground. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
@@ -320,6 +325,39 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - `prices: ElectricsPrices(...)` holds euros for the parts, `cable_meter` for each cable such as `"3x2.5"`, `kilowatt_hour`, and `work_point` for the work on each point. Each one is optional.
 
 To connect something new, add a device and a circuit with a point for it. The cable, load, price and checks follow.
+
+## Web version
+
+The same app runs in the browser at [house.balcers.cloud](https://house.balcers.cloud). It needs a browser with WebGPU.
+
+Build it with the [Bevy CLI](https://github.com/TheBevyFlock/bevy_cli) 0.1.0-alpha.2, `wasm-opt` from Binaryen, and the version of `wasm-bindgen` in `Cargo.lock`:
+
+    scripts/web.sh
+
+The page is then in `target/bevy_web/web-release/house-3d`. To open it at http://localhost:8000:
+
+    python3 -m http.server 8000 --bind 127.0.0.1 --directory target/bevy_web/web-release/house-3d
+
+The `Dockerfile` puts the finished page into an nginx image, so run `scripts/web.sh` first:
+
+    docker build --platform linux/arm64 -t house-3d .
+
+`.github/workflows/web-image.yml` does both after each push to `main` and publishes the image as `ghcr.io/<owner>/house-3d:edge`.
+
+In Coolify, add the image as a Docker Image resource:
+
+- Domain `https://house.balcers.cloud`, exposed port 8080, and no port mapping.
+- A Docker network of its own as the destination, so that it cannot reach other apps.
+- A memory limit of 64 MB, in the resource limits.
+- Custom Docker options: `--read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true`
+
+If the image is private, sign in to `ghcr.io` on the server first. To update, deploy again.
+
+### Limits of the web version
+
+- Changed textures, trees and places of the house last until the page is reloaded.
+- It shows the houses and lands that were in the folders when it was built. Files are not watched.
+- It needs a mouse and a keyboard, and downloads up to 30 MB of textures and models besides the app.
 
 ## Development
 
