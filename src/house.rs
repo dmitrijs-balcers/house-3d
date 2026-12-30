@@ -35,6 +35,7 @@ use crate::{
     },
     save,
     surfaces::surface::Surface,
+    ui::link::Link,
     view::layers::Scenery,
 };
 use bevy::{
@@ -65,6 +66,7 @@ const FILE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 #[serde(try_from = "HouseEntry")]
 pub(crate) struct House {
     pub(crate) name: String,
+    pub(crate) link: Option<Link>,
     pub(crate) ground: f32,
     pub(crate) finishes: Finishes,
     pub(crate) prices: Prices,
@@ -75,6 +77,7 @@ pub(crate) struct House {
     tile_layers: Vec<MaterialLayer>,
     metal_layers: Vec<MaterialLayer>,
     pub(crate) flat_layers: Vec<MaterialLayer>,
+    pub(crate) ceiling_layers: Vec<MaterialLayer>,
     pub(crate) window_parts: Vec<Part>,
     pub(crate) posts: Vec<Post>,
     pub(crate) fences: Vec<Fence>,
@@ -88,6 +91,7 @@ pub(crate) struct House {
 #[serde(rename = "House", deny_unknown_fields)]
 struct HouseEntry {
     name: String,
+    link: Option<Link>,
     // why: the height of the lawn, where 0 is the floor
     #[serde(default = "usual_ground")]
     ground: f32,
@@ -133,6 +137,7 @@ fn usual_ground() -> f32 {
 pub(crate) struct Finishes {
     pub(crate) roof: Surface,
     pub(crate) flat_roof: Surface,
+    pub(crate) ceiling: Surface,
     pub(crate) trim: Surface,
     pub(crate) posts: Surface,
     pub(crate) frames: Surface,
@@ -145,6 +150,7 @@ impl Default for Finishes {
         Self {
             roof: Surface::RoofTiles,
             flat_roof: Surface::RoofingFelt,
+            ceiling: Surface::Plaster,
             trim: Surface::Anthracite,
             posts: Surface::Anthracite,
             frames: Surface::Anthracite,
@@ -191,6 +197,7 @@ impl TryFrom<HouseEntry> for House {
             name: entry.name,
             ground: entry.ground,
             finishes: entry.finishes,
+            link: entry.link,
             prices: entry.prices,
             walls,
             slabs,
@@ -199,6 +206,7 @@ impl TryFrom<HouseEntry> for House {
             tile_layers: roof_stack(&entry.roof_layers.gable)?,
             metal_layers: roof_stack(&entry.roof_layers.metal)?,
             flat_layers: roof_stack(&entry.roof_layers.flat)?,
+            ceiling_layers: roof_stack(&entry.roof_layers.ceiling)?,
             window_parts: entry.window_parts,
             posts: entry.posts,
             fences: entry.fences,
@@ -210,7 +218,13 @@ impl TryFrom<HouseEntry> for House {
         house.roofs = entry
             .roofs
             .into_iter()
-            .map(|roof| roof.resolve(house.gable_layers(), &house.flat_layers))
+            .map(|roof| {
+                roof.resolve(
+                    house.gable_layers(),
+                    &house.flat_layers,
+                    &house.ceiling_layers,
+                )
+            })
             .collect::<Result<_, _>>()?;
         Ok(house)
     }
@@ -370,6 +384,16 @@ pub(crate) fn askersund() -> House {
     parse(include_str!("../houses/askersund.ron")).unwrap()
 }
 
+#[cfg(test)]
+pub(crate) fn maja_80() -> House {
+    parse(include_str!("../houses/maja_80.ron")).unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn all() -> [House; 2] {
+    [askersund(), maja_80()]
+}
+
 pub(crate) fn parse(text: &str) -> SpannedResult<House> {
     ron::Options::default()
         // why: optional values can then be written plainly, without Some(...)
@@ -445,6 +469,19 @@ mod tests {
             let area = room.outline.area();
             assert!((area - printed).abs() < 0.1, "{name}: {area}");
         }
+    }
+
+    #[test]
+    fn every_house_links_to_its_maker() {
+        for house in all() {
+            assert!(house.link.is_some(), "{}", house.name);
+        }
+    }
+
+    #[test]
+    fn maja_80_has_the_advertised_area() {
+        let area = maja_80().floor_area();
+        assert!((area - 80.0).abs() < 1.0, "{area}");
     }
 
     #[test]

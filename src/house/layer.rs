@@ -33,6 +33,7 @@ pub(crate) struct RoofLayers {
     // why: metal sheets lie on boards and underlay, not on the battens that tiles need
     pub(crate) metal: Vec<LayerEntry>,
     pub(crate) flat: Vec<LayerEntry>,
+    pub(crate) ceiling: Vec<LayerEntry>,
 }
 
 #[derive(Deserialize)]

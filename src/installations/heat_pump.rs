@@ -9,7 +9,7 @@ use crate::{
         equipment::{self, Equipment, Finish},
         floor_heating::{FloorHeating, MANIFOLD_DEPTH_METERS},
         heat_pump_model::{
-            self as model, Connection, GAS_VALVE, INDOOR_METERS, LIQUID_VALVE, OUTDOOR_METERS,
+            self as model, Connection, GAS_VALVE, INDOOR_METERS, LIQUID_VALVE, OutdoorFans,
             STAND_METERS,
         },
     },
@@ -27,6 +27,8 @@ pub(crate) struct HeatPump {
     pub(crate) price: Option<Euros>,
     indoor: Placement,
     outdoor: Placement,
+    #[serde(default)]
+    outdoor_fans: OutdoorFans,
     pub(crate) manifold: Placement,
     #[serde(default)]
     pipes: Vec<Pipe>,
@@ -100,7 +102,7 @@ impl HeatPump {
     pub(crate) fn footprints(&self) -> [(f32, Outline); 2] {
         [
             (&self.indoor, INDOOR_METERS),
-            (&self.outdoor, OUTDOOR_METERS),
+            (&self.outdoor, self.outdoor_fans.unit_size()),
         ]
         .map(|(place, size)| (size.y, place.footprint(size.xz())))
     }
@@ -192,14 +194,14 @@ fn spawn_heat_pump(
     let manifold = heat_pump.manifold.transform(0.0);
     let models = [
         (model::indoor_unit()?, vec![indoor]),
-        (model::outdoor_unit()?, vec![outdoor]),
+        (model::outdoor_unit(heat_pump.outdoor_fans)?, vec![outdoor]),
         (heating.manifold_model()?, vec![manifold]),
         (pipework(&paths)?, vec![Transform::IDENTITY]),
     ];
     let manifold_size = Vec3::new(heating.width() + 0.06, 0.45, MANIFOLD_DEPTH_METERS);
     let hulls = [
         (INDOOR_METERS, 0.0, indoor),
-        (OUTDOOR_METERS, 0.0, outdoor),
+        (heat_pump.outdoor_fans.unit_size(), 0.0, outdoor),
         (manifold_size, 0.6, manifold),
     ]
     .map(|(size, bottom, place)| {
@@ -224,26 +226,28 @@ mod tests {
     use crate::house;
 
     #[test]
-    fn askersund_pipes_run_square_from_connection_to_connection() {
-        let house = house::askersund();
-        let heat_pump = house.heat_pump.as_ref().unwrap();
-        let heating = FloorHeating::of(&house, &heat_pump.manifold);
-        for pipe in &heat_pump.pipes {
-            let path = heat_pump.path(pipe, house.ground, &heating);
-            for step in path.windows(2) {
-                let along = (step[1] - step[0]).abs();
-                let sideways = along.element_sum() - along.max_element();
-                assert!(sideways < 2e-3, "{:?}: {} {}", pipe.line, step[0], step[1]);
+    fn pipes_run_square_from_connection_to_connection() {
+        for house in house::all() {
+            let heat_pump = house.heat_pump.as_ref().unwrap();
+            let heating = FloorHeating::of(&house, &heat_pump.manifold);
+            for pipe in &heat_pump.pipes {
+                let path = heat_pump.path(pipe, house.ground, &heating);
+                for step in path.windows(2) {
+                    let along = (step[1] - step[0]).abs();
+                    let sideways = along.element_sum() - along.max_element();
+                    assert!(sideways < 2e-3, "{:?}: {} {}", pipe.line, step[0], step[1]);
+                }
             }
         }
     }
 
     #[test]
-    fn askersund_units_are_as_far_apart_as_the_maker_allows() {
-        let house = house::askersund();
-        let heat_pump = house.heat_pump.as_ref().unwrap();
-        let heating = FloorHeating::of(&house, &heat_pump.manifold);
-        let length = heat_pump.refrigerant_length(house.ground, &heating);
-        assert!((3.0..=30.0).contains(&length.unwrap()), "{length:?}");
+    fn units_are_as_far_apart_as_the_maker_allows() {
+        for house in house::all() {
+            let heat_pump = house.heat_pump.as_ref().unwrap();
+            let heating = FloorHeating::of(&house, &heat_pump.manifold);
+            let length = heat_pump.refrigerant_length(house.ground, &heating);
+            assert!((3.0..=30.0).contains(&length.unwrap()), "{length:?}");
+        }
     }
 }

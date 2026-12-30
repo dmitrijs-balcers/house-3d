@@ -549,47 +549,70 @@ mod tests {
     }
 
     #[test]
-    fn askersund_supplies_as_much_air_as_it_extracts() {
-        let house = house::askersund();
-        let ventilation = house.ventilation.as_ref().unwrap();
-        let [supply, extract] = RoomAir::ALL.map(|air| ventilation.cubic_meters_per_hour(air));
-        assert!((supply - extract).abs() < 0.1, "{supply} {extract}");
-    }
-
-    #[test]
-    fn askersund_valves_are_in_or_on_the_wall_of_their_room() {
-        let house = house::askersund();
-        for valve in &house.ventilation.as_ref().unwrap().valves {
-            let room = (house.rooms.iter())
-                .find(|room| room.name == valve.room)
-                .unwrap_or_else(|| panic!("no room {}", valve.room));
-            let inwards = valve.at + Vec2::Y * 0.01;
-            assert!(room.outline.contains(inwards), "{}", valve.room);
+    fn every_house_supplies_as_much_air_as_it_extracts() {
+        for house in house::all() {
+            let ventilation = house.ventilation.as_ref().unwrap();
+            let [supply, extract] = RoomAir::ALL.map(|air| ventilation.cubic_meters_per_hour(air));
+            assert!((supply - extract).abs() < 0.1, "{supply} {extract}");
         }
     }
 
     #[test]
-    fn askersund_ducts_run_square_and_do_not_touch() {
-        let house = house::askersund();
-        let ducts = all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs);
-        for (name, _, path) in &ducts {
-            for step in path.windows(2) {
-                let along = (step[1] - step[0]).abs();
-                let sideways = along.element_sum() - along.max_element();
-                assert!(sideways < 3e-3, "{name}: {} {}", step[0], step[1]);
+    fn valves_are_in_or_on_the_wall_of_their_room() {
+        for house in house::all() {
+            for valve in &house.ventilation.as_ref().unwrap().valves {
+                let room = (house.rooms.iter())
+                    .find(|room| room.name == valve.room)
+                    .unwrap_or_else(|| panic!("no room {}", valve.room));
+                let inwards = valve.at + Vec2::Y * 0.01;
+                assert!(room.outline.contains(inwards), "{}", valve.room);
             }
         }
-        for (number, (name, radius, path)) in ducts.iter().enumerate() {
-            for (other_name, other_radius, other) in ducts.iter().skip(number + 1) {
-                let other_points = sampled(other);
-                for point in sampled(path) {
-                    let gap = other_points
-                        .iter()
-                        .map(|other| other.distance(point))
-                        .fold(f32::MAX, f32::min);
+    }
+
+    #[test]
+    fn ducts_run_square_and_do_not_touch() {
+        for house in house::all() {
+            let ducts = all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs);
+            for (name, _, path) in &ducts {
+                for step in path.windows(2) {
+                    let along = (step[1] - step[0]).abs();
+                    let sideways = along.element_sum() - along.max_element();
+                    assert!(sideways < 3e-3, "{name}: {} {}", step[0], step[1]);
+                }
+            }
+            for (number, (name, radius, path)) in ducts.iter().enumerate() {
+                for (other_name, other_radius, other) in ducts.iter().skip(number + 1) {
+                    let other_points = sampled(other);
+                    for point in sampled(path) {
+                        let gap = other_points
+                            .iter()
+                            .map(|other| other.distance(point))
+                            .fold(f32::MAX, f32::min);
+                        assert!(
+                            gap > radius + other_radius,
+                            "{name} touches {other_name} at {point}: {gap}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ducts_stay_below_the_roof() {
+        for house in house::all() {
+            for (name, radius, path) in all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs)
+            {
+                let goes_through_roof = name == "Exhaust";
+                let inside = path.len() - usize::from(goes_through_roof);
+                for point in sampled(&path[..inside]) {
+                    let Some((underside, _)) = roof_heights(&house.roofs, point.xz()) else {
+                        continue;
+                    };
                     assert!(
-                        gap > radius + other_radius,
-                        "{name} touches {other_name} at {point}: {gap}"
+                        point.y + radius < underside,
+                        "{name} at {point}: {underside}"
                     );
                 }
             }
@@ -597,30 +620,13 @@ mod tests {
     }
 
     #[test]
-    fn askersund_ducts_stay_below_the_insulated_roof() {
-        let house = house::askersund();
-        for (name, radius, path) in all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs) {
-            let goes_through_roof = name == "Exhaust";
-            let inside = path.len() - usize::from(goes_through_roof);
-            for point in sampled(&path[..inside]) {
-                let Some((underside, _)) = roof_heights(&house.roofs, point.xz()) else {
-                    continue;
-                };
-                assert!(
-                    point.y + radius < underside,
-                    "{name} at {point}: {underside}"
-                );
-            }
+    fn exhaust_is_far_enough_from_the_intake() {
+        for house in house::all() {
+            let ventilation = house.ventilation.as_ref().unwrap();
+            let end = |air| *ventilation.main_path(air, &house.roofs).last().unwrap();
+            let (intake, exhaust) = (end(Air::Outdoor), end(Air::Exhaust));
+            assert!(exhaust.y - intake.y > 1.0, "{intake} {exhaust}");
+            assert!(intake.y - house.ground > 2.0, "{intake}");
         }
-    }
-
-    #[test]
-    fn askersund_exhaust_is_far_enough_from_the_intake() {
-        let house = house::askersund();
-        let ventilation = house.ventilation.as_ref().unwrap();
-        let end = |air| *ventilation.main_path(air, &house.roofs).last().unwrap();
-        let (intake, exhaust) = (end(Air::Outdoor), end(Air::Exhaust));
-        assert!(exhaust.y - intake.y > 1.0, "{intake} {exhaust}");
-        assert!(intake.y - house.ground > 2.0, "{intake}");
     }
 }

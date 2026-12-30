@@ -1,11 +1,38 @@
 use crate::installations::equipment::{Equipment, Finish};
 use bevy::{mesh::MeshMergeError, prelude::*};
+use serde::Deserialize;
 use std::f32::consts::TAU;
 
 // why: sizes and places of connections are from the drawings in Panasonic's K generation manual, page 31
 pub(crate) const INDOOR_METERS: Vec3 = Vec3::new(0.599, 1.642, 0.602);
-pub(crate) const OUTDOOR_METERS: Vec3 = Vec3::new(0.9, 1.34, 0.32);
+const OUTDOOR_WIDTH_METERS: f32 = 0.9;
+const OUTDOOR_DEPTH_METERS: f32 = 0.32;
 pub(crate) const STAND_METERS: f32 = 0.2;
+
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+pub(crate) enum OutdoorFans {
+    One,
+    #[default]
+    Two,
+}
+
+impl OutdoorFans {
+    // why: the unit with one fan is 25 mm narrower in reality, which is too little to draw it apart
+    pub(crate) fn unit_size(self) -> Vec3 {
+        let height = match self {
+            Self::One => 0.795,
+            Self::Two => 1.34,
+        };
+        Vec3::new(OUTDOOR_WIDTH_METERS, height, OUTDOOR_DEPTH_METERS)
+    }
+
+    fn heights(self) -> &'static [f32] {
+        match self {
+            Self::One => &[0.397],
+            Self::Two => &[0.369, 0.972],
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Connection {
@@ -50,10 +77,16 @@ impl Connection {
 }
 
 const VALVE_LENGTH_METERS: f32 = 0.06;
-pub(crate) const GAS_VALVE: Vec3 =
-    Vec3::new(OUTDOOR_METERS.x / 2.0 + VALVE_LENGTH_METERS, 0.24, -0.03);
-pub(crate) const LIQUID_VALVE: Vec3 =
-    Vec3::new(OUTDOOR_METERS.x / 2.0 + VALVE_LENGTH_METERS, 0.32, -0.03);
+pub(crate) const GAS_VALVE: Vec3 = Vec3::new(
+    OUTDOOR_WIDTH_METERS / 2.0 + VALVE_LENGTH_METERS,
+    0.24,
+    -0.03,
+);
+pub(crate) const LIQUID_VALVE: Vec3 = Vec3::new(
+    OUTDOOR_WIDTH_METERS / 2.0 + VALVE_LENGTH_METERS,
+    0.32,
+    -0.03,
+);
 
 pub(crate) fn indoor_unit() -> Result<Equipment, MeshMergeError> {
     const FOOT_METERS: f32 = 0.02;
@@ -141,17 +174,16 @@ pub(crate) fn indoor_unit() -> Result<Equipment, MeshMergeError> {
     Ok(unit)
 }
 
-pub(crate) fn outdoor_unit() -> Result<Equipment, MeshMergeError> {
+pub(crate) fn outdoor_unit(fans: OutdoorFans) -> Result<Equipment, MeshMergeError> {
     const FOOT_METERS: f32 = 0.04;
     const BACK_DEPTH_METERS: f32 = 0.2;
     const FAN_OPENING_METERS: Vec2 = Vec2::new(0.576, 0.563);
     const OPENING_LEFT_METERS: f32 = -0.426;
-    const FAN_HEIGHTS_METERS: [f32; 2] = [0.369, 0.972];
     let Vec3 {
         x: width,
         y: height,
         z: depth,
-    } = OUTDOOR_METERS;
+    } = fans.unit_size();
     let [left, right, front, back] = [-width / 2.0, width / 2.0, depth / 2.0, -depth / 2.0];
     let recess = back + BACK_DEPTH_METERS;
     let mut unit = Equipment::default();
@@ -172,13 +204,15 @@ pub(crate) fn outdoor_unit() -> Result<Equipment, MeshMergeError> {
     };
     let opening_right = OPENING_LEFT_METERS + FAN_OPENING_METERS.x;
     let half_opening = FAN_OPENING_METERS.y / 2.0;
-    let [lower, upper] = FAN_HEIGHTS_METERS;
     front_piece([left, OPENING_LEFT_METERS], [FOOT_METERS, height])?;
     front_piece([opening_right, right], [FOOT_METERS, height])?;
     let across = [OPENING_LEFT_METERS, opening_right];
-    front_piece(across, [FOOT_METERS, lower - half_opening])?;
-    front_piece(across, [lower + half_opening, upper - half_opening])?;
-    front_piece(across, [upper + half_opening, height])?;
+    let mut below = FOOT_METERS;
+    for fan in fans.heights() {
+        front_piece(across, [below, fan - half_opening])?;
+        below = fan + half_opening;
+    }
+    front_piece(across, [below, height])?;
     unit.rounded(
         Finish::AnthraciteShell,
         Vec3::Y * height,
@@ -186,7 +220,7 @@ pub(crate) fn outdoor_unit() -> Result<Equipment, MeshMergeError> {
         0.006,
     )?;
 
-    for fan in FAN_HEIGHTS_METERS {
+    for &fan in fans.heights() {
         let middle = Vec3::new(
             f32::midpoint(OPENING_LEFT_METERS, opening_right),
             fan,
@@ -194,8 +228,8 @@ pub(crate) fn outdoor_unit() -> Result<Equipment, MeshMergeError> {
         );
         add_fan(&mut unit, middle, FAN_OPENING_METERS, front - recess)?;
     }
-    add_service_panel(&mut unit, right, front)?;
-    add_coil(&mut unit, [left, back])?;
+    add_service_panel(&mut unit, [right, height, front])?;
+    add_coil(&mut unit, [left, height, back])?;
 
     for x in [-0.3, 0.3] {
         unit.block(
@@ -291,14 +325,17 @@ fn blade_mesh(length: f32) -> Mesh {
     }
 }
 
-fn add_service_panel(unit: &mut Equipment, right: f32, front: f32) -> Result<(), MeshMergeError> {
+fn add_service_panel(
+    unit: &mut Equipment,
+    [right, top, front]: [f32; 3],
+) -> Result<(), MeshMergeError> {
     const RIB_HEIGHTS_METERS: [f32; 13] = [
         1.246, 1.092, 1.018, 0.941, 0.864, 0.787, 0.71, 0.556, 0.482, 0.405, 0.328, 0.251, 0.174,
     ];
     const RIB_METERS: [f32; 2] = [0.19, 0.42];
     const HANDLE: Vec2 = Vec2::new(0.343, 0.633);
     let [from, to] = RIB_METERS;
-    for height in RIB_HEIGHTS_METERS {
+    for height in RIB_HEIGHTS_METERS.into_iter().filter(|rib| *rib < top) {
         unit.rounded(
             Finish::AnthraciteShell,
             Vec3::new(f32::midpoint(from, to), height, front),
@@ -332,14 +369,15 @@ fn add_service_panel(unit: &mut Equipment, right: f32, front: f32) -> Result<(),
     Ok(())
 }
 
-fn add_coil(unit: &mut Equipment, [left, back]: [f32; 2]) -> Result<(), MeshMergeError> {
+fn add_coil(unit: &mut Equipment, [left, top, back]: [f32; 3]) -> Result<(), MeshMergeError> {
     const FINS: u8 = 60;
     const FINS_RIGHT_METERS: f32 = 0.24;
     const BOTTOM_METERS: f32 = 0.1;
-    const TOP_METERS: f32 = 1.28;
+    const BELOW_TOP_METERS: f32 = 0.06;
     const GUARDS: u8 = 9;
-    let height = TOP_METERS - BOTTOM_METERS;
-    let middle = f32::midpoint(BOTTOM_METERS, TOP_METERS);
+    let coil_top = top - BELOW_TOP_METERS;
+    let height = coil_top - BOTTOM_METERS;
+    let middle = f32::midpoint(BOTTOM_METERS, coil_top);
     let first = left + 0.03;
     unit.block(
         Finish::BlackPlastic,
@@ -360,7 +398,7 @@ fn add_coil(unit: &mut Equipment, [left, back]: [f32; 2]) -> Result<(), MeshMerg
             Finish::BlackPlastic,
             Vec3::new(
                 f32::midpoint(first, FINS_RIGHT_METERS),
-                BOTTOM_METERS.lerp(TOP_METERS, share),
+                BOTTOM_METERS.lerp(coil_top, share),
                 back - 0.01,
             ),
             Vec3::new(FINS_RIGHT_METERS - first, 0.004, 0.004),

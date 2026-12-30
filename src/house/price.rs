@@ -160,14 +160,29 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         Paintable::Slab(number) => of_slab(part, house.slabs.get(number)?, house),
         Paintable::Finish(Finish::Roof) => {
             let ridges: f32 = house.roofs.iter().map(Roof::ridge_length).sum();
-            of_all_layers(part, house)
-                + Estimate::from(prices.ridge_beam_meter) * ridges
-                + Estimate::from(prices.ridge_cap_meter) * ridges
+            let covered =
+                of_all_layers(part, house) + Estimate::from(prices.ridge_cap_meter) * ridges;
+            // why: trusses above a level ceiling carry themselves without a beam under the ridge
+            if house.roofs.iter().any(Roof::is_ceiling) {
+                covered
+            } else {
+                covered + Estimate::from(prices.ridge_beam_meter) * ridges
+            }
         }
         Paintable::Finish(Finish::FlatRoof) => {
             let area: f32 = house.roofs.iter().map(Roof::flat_area).sum();
+            if area <= 0.0 {
+                return None;
+            }
             let painted_ceiling = prices.surface(Surface::Timber) * area;
             of_all_layers(part, house) + painted_ceiling
+        }
+        Paintable::Finish(Finish::Ceiling) => {
+            let area: f32 = house.roofs.iter().map(Roof::ceiling_area).sum();
+            if area <= 0.0 {
+                return None;
+            }
+            of_all_layers(part, house) + prices.surface(house.finishes.ceiling) * area
         }
         Paintable::Finish(Finish::Trim) => {
             let length: f32 = house.roofs.iter().map(Roof::trim_length).sum();
@@ -245,7 +260,13 @@ pub(crate) fn of_house(house: &House) -> Vec<HouseCost> {
         .map(|_| Estimate::from(house.prices.water_point))
         .sum();
     let assembly = Estimate::from(house.prices.assembly_square_meter) * house.floor_area();
-    let roofs = [Finish::Roof, Finish::FlatRoof, Finish::Trim].map(Paintable::Finish);
+    let roofs = [
+        Finish::Roof,
+        Finish::FlatRoof,
+        Finish::Ceiling,
+        Finish::Trim,
+    ]
+    .map(Paintable::Finish);
     let doors = [Finish::Entrance, Finish::Doors].map(Paintable::Finish);
     let installation = |installation| parts(&[Paintable::Installation(installation)]);
     vec![
@@ -253,7 +274,7 @@ pub(crate) fn of_house(house: &House) -> Vec<HouseCost> {
             name: "Walls, roof, windows",
             costs: vec![
                 cost("Walls", numbered(house.walls.len(), Paintable::Wall)),
-                cost("Roofs", parts(&roofs)),
+                cost("Roofs and ceilings", parts(&roofs)),
                 cost("Windows", parts(&[Paintable::Finish(Finish::Frames)])),
                 cost("Doors", parts(&doors)),
             ],
@@ -340,6 +361,7 @@ fn layered_area(part: Paintable, house: &House) -> Option<f32> {
             house.roofs.iter().map(Roof::tiled_area).sum()
         }
         Paintable::Finish(Finish::FlatRoof) => house.roofs.iter().map(Roof::flat_area).sum(),
+        Paintable::Finish(Finish::Ceiling) => house.roofs.iter().map(Roof::ceiling_area).sum(),
         Paintable::Floor(_)
         | Paintable::Finish(Finish::Posts | Finish::Frames | Finish::Entrance | Finish::Doors)
         | Paintable::Installation(_) => return None,

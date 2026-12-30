@@ -8,6 +8,7 @@ use crate::{
     ui::{
         collapsible::spawn_collapsible,
         icon::Icon,
+        link::{self, Link},
         widget::{self, FontSize, grouped},
     },
 };
@@ -120,6 +121,17 @@ fn show_costs(house: Res<House>, offer: Option<Res<Offer>>, mut body: PanelBody)
         if materials.coverage == Coverage::Partial {
             panel.spawn(widget::note("Some parts have no price"));
         }
+        if let Some(link) = &house.link {
+            spawn_source(panel, &house.name, link);
+        }
+    });
+}
+
+fn spawn_source(panel: &mut ChildSpawnerCommands, house: &str, link: &Link) {
+    panel.spawn(widget::separator());
+    panel.spawn(widget::spread_row()).with_children(|row| {
+        row.spawn(widget::label("Maker's page"));
+        link::spawn_link(row, &format!("the page of {house}"), Some(link));
     });
 }
 

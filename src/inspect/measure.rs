@@ -45,6 +45,10 @@ fn extent(part: Paintable, house: &House) -> Option<String> {
             "All flat roofs",
             house.roofs.iter().map(Roof::flat_area).sum(),
         ),
+        Paintable::Finish(Finish::Ceiling) => (
+            "Whole ceiling",
+            house.roofs.iter().map(Roof::ceiling_area).sum(),
+        ),
         Paintable::Finish(Finish::Trim) => return Some("All gable roof edges".into()),
         Paintable::Finish(Finish::Posts) => return Some("All posts".into()),
         Paintable::Finish(finish @ Finish::Frames) => {

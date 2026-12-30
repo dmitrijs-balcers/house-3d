@@ -7,6 +7,7 @@
 | textures/oak_floor/ | Laminate Floor 02 | Dario Barresi, Charlotte Baglioni | https://polyhaven.com/a/laminate_floor_02 | CC0 1.0 |
 | textures/wood/ | Oak Veneer 03 | Jenelle van Heerden | https://polyhaven.com/a/oak_veneer_03 | CC0 1.0 |
 | textures/roof_tiles/ | Flat concrete tiles, generated from the dimensions of Monier EVO | This project | Not a download | CC0 1.0 |
+| textures/steel_tiles/ | Steel tile sheet, generated with the cover width and step of Ruukki Finnera | This project | Not a download | CC0 1.0 |
 | textures/roofing_felt/ | Slated roofing felt, generated from the dimensions of IKO Powerflex 5000 | This project | Not a download | CC0 1.0 |
 | textures/concrete/ | Concrete034 | ambientCG (Lennart Demes) | https://ambientcg.com/a/Concrete034 | CC0 1.0 |
 | textures/paving/ | PavingStones035 | ambientCG (Lennart Demes) | https://ambientcg.com/a/PavingStones035 | CC0 1.0 |

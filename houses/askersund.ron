@@ -1,5 +1,6 @@
 House(
     name: "Askersund",
+    link: "https://modern-house.lv/en/privatmajas/askersund",
     ground: -0.3,
     finishes: Finishes(roof: RoofTiles, flat_roof: RoofingFelt, trim: Anthracite, posts: Anthracite, frames: Anthracite, entrance: Anthracite, doors: Wood),
     wall_height: 2.7,

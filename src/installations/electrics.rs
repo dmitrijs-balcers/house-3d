@@ -543,7 +543,10 @@ fn show_cables(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{geometry::tube::sampled, house};
+    use crate::{
+        geometry::tube::sampled,
+        house::{self, roof::Roof},
+    };
 
     fn points(electrics: &Electrics) -> impl Iterator<Item = &Point> {
         electrics
@@ -553,20 +556,19 @@ mod tests {
     }
 
     #[test]
-    fn askersund_follows_the_rules_today_and_warns_about_later() {
-        let house = house::askersund();
-        let electrics = house.electrics.as_ref().unwrap();
-        assert_eq!(
-            electrics.problems(&house.fixtures),
-            [Problem::SupplyTooWeak(Scope::WithLater)]
-        );
+    fn every_house_follows_the_rules_today_and_warns_about_later() {
+        for house in house::all() {
+            let electrics = house.electrics.as_ref().unwrap();
+            assert_eq!(
+                electrics.problems(&house.fixtures),
+                [Problem::SupplyTooWeak(Scope::WithLater)]
+            );
+        }
     }
 
     #[test]
-    fn askersund_has_as_many_sockets_as_the_norm_asks_for() {
-        let house = house::askersund();
-        let electrics = house.electrics.as_ref().unwrap();
-        for (name, least) in [
+    fn every_house_has_as_many_sockets_as_the_norm_asks_for() {
+        let askersund: &[(&str, usize)] = &[
             ("Bedroom 1", 6),
             ("Bedroom 2", 6),
             ("Bedroom 3", 6),
@@ -579,90 +581,109 @@ mod tests {
             ("Entrance hall", 1),
             ("Technical room", 4),
             ("Living room and kitchen", 19),
-        ] {
-            let room = house.rooms.iter().find(|room| room.name == name).unwrap();
-            let inside = |point: &&Point| {
-                let in_front = point.place + point.facing * 0.02;
-                room.outline.contains(in_front.xz())
-            };
-            let shapes: Vec<Shape> = points(electrics)
-                .filter(inside)
-                .map(|point| point.device.shape)
-                .collect();
-            let sockets: usize = shapes
-                .iter()
-                .map(|shape| match shape {
-                    Shape::DoubleSocket => 2,
-                    Shape::Socket => 1,
-                    Shape::Switch
-                    | Shape::CeilingLight
-                    | Shape::WallLight
-                    | Shape::SmokeAlarm
-                    | Shape::Connection
-                    | Shape::Wallbox
-                    | Shape::Concealed => 0,
-                })
-                .sum();
-            assert!(sockets >= least, "{name}: {sockets}");
-            assert!(shapes.iter().any(|shape| shape.is_light()), "{name}");
+        ];
+        let maja_80: &[(&str, usize)] = &[
+            ("Bedroom 1", 6),
+            ("Bedroom 2", 8),
+            ("Entrance hall", 1),
+            ("Toilet", 1),
+            ("Bathroom", 2),
+            ("Technical room", 4),
+            ("Living room and kitchen", 19),
+        ];
+        for (house, rooms) in [(house::askersund(), askersund), (house::maja_80(), maja_80)] {
+            let electrics = house.electrics.as_ref().unwrap();
+            assert_eq!(house.rooms.len(), rooms.len());
+            for &(name, least) in rooms {
+                let room = house.rooms.iter().find(|room| room.name == name).unwrap();
+                let inside = |point: &&Point| {
+                    let in_front = point.place + point.facing * 0.02;
+                    room.outline.contains(in_front.xz())
+                };
+                let shapes: Vec<Shape> = points(electrics)
+                    .filter(inside)
+                    .map(|point| point.device.shape)
+                    .collect();
+                let sockets: usize = shapes
+                    .iter()
+                    .map(|shape| match shape {
+                        Shape::DoubleSocket => 2,
+                        Shape::Socket => 1,
+                        Shape::Switch
+                        | Shape::CeilingLight
+                        | Shape::WallLight
+                        | Shape::SmokeAlarm
+                        | Shape::Connection
+                        | Shape::Wallbox
+                        | Shape::Concealed => 0,
+                    })
+                    .sum();
+                assert!(sockets >= least, "{name}: {sockets}");
+                assert!(shapes.iter().any(|shape| shape.is_light()), "{name}");
+            }
         }
     }
 
     #[test]
-    fn askersund_devices_are_not_in_windows_or_doors() {
+    fn devices_are_not_in_windows_or_doors() {
         const HALF_SIZE_METERS: f32 = 0.04;
-        let house = house::askersund();
-        for point in points(house.electrics.as_ref().unwrap()) {
-            if point.is_on_ceiling() {
-                continue;
-            }
-            for wall in &house.walls {
-                for opening in wall.check_openings(&house.roofs).fitting {
-                    let hole = opening.hole();
-                    let area = wall.footprint_between(
-                        hole.left - HALF_SIZE_METERS,
-                        hole.right + HALF_SIZE_METERS,
-                    );
-                    let is_beside = area.distance_to(point.place.xz()) > 0.005;
-                    let height = point.place.y;
-                    let is_beyond = height + HALF_SIZE_METERS < hole.bottom
-                        || height - HALF_SIZE_METERS > hole.bounds().max.y;
-                    assert!(
-                        is_beside || is_beyond,
-                        "{} at {}",
-                        point.device.name,
-                        point.place
-                    );
+        for house in house::all() {
+            for point in points(house.electrics.as_ref().unwrap()) {
+                if point.is_on_ceiling() {
+                    continue;
+                }
+                for wall in &house.walls {
+                    for opening in wall.check_openings(&house.roofs).fitting {
+                        let hole = opening.hole();
+                        let area = wall.footprint_between(
+                            hole.left - HALF_SIZE_METERS,
+                            hole.right + HALF_SIZE_METERS,
+                        );
+                        let is_beside = area.distance_to(point.place.xz()) > 0.005;
+                        let height = point.place.y;
+                        let is_beyond = height + HALF_SIZE_METERS < hole.bottom
+                            || height - HALF_SIZE_METERS > hole.bounds().max.y;
+                        assert!(
+                            is_beside || is_beyond,
+                            "{} at {}",
+                            point.device.name,
+                            point.place
+                        );
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn askersund_cables_stay_in_walls_or_above_the_ceiling() {
+    fn cables_stay_in_walls_or_above_the_ceiling() {
         const NEAR_WALL_METERS: f32 = 0.06;
         const NEAR_ROOF_METERS: f32 = 0.35;
-        let house = house::askersund();
-        for circuit in &house.electrics.as_ref().unwrap().circuits {
-            for point in circuit.points.iter().flat_map(|point| sampled(&point.run)) {
-                let Some(room) = (house.rooms.iter()).find(|r| r.outline.contains(point.xz()))
-                else {
-                    continue;
-                };
-                let is_near_wall = room.outline.distance_to(point.xz()) < NEAR_WALL_METERS;
-                let is_hidden = if room.name == "Living room and kitchen" {
-                    let undersides = house.roofs.iter().filter_map(|r| r.heights_at(point.xz()));
-                    let underside = undersides.map(|(low, _)| low).fold(0.0, f32::max);
-                    point.y > underside - NEAR_ROOF_METERS && point.y < underside
-                } else {
-                    point.y >= 2.68
-                };
-                assert!(
-                    is_near_wall || is_hidden,
-                    "{} crosses {} at {point}",
-                    circuit.name,
-                    room.name
-                );
+        for house in house::all() {
+            for circuit in &house.electrics.as_ref().unwrap().circuits {
+                for point in circuit.points.iter().flat_map(|point| sampled(&point.run)) {
+                    let Some(room) = (house.rooms.iter()).find(|r| r.outline.contains(point.xz()))
+                    else {
+                        continue;
+                    };
+                    let is_near_wall = room.outline.distance_to(point.xz()) < NEAR_WALL_METERS;
+                    let is_open_to_the_roof = room.name == "Living room and kitchen"
+                        && !house.roofs.iter().any(Roof::is_ceiling);
+                    let is_hidden = if is_open_to_the_roof {
+                        let undersides =
+                            house.roofs.iter().filter_map(|r| r.heights_at(point.xz()));
+                        let underside = undersides.map(|(low, _)| low).fold(0.0, f32::max);
+                        point.y > underside - NEAR_ROOF_METERS && point.y < underside
+                    } else {
+                        point.y >= 2.68
+                    };
+                    assert!(
+                        is_near_wall || is_hidden,
+                        "{} crosses {} at {point}",
+                        circuit.name,
+                        room.name
+                    );
+                }
             }
         }
     }
@@ -703,6 +724,40 @@ mod tests {
     }
 
     #[test]
+    fn maja_80_feeds_every_appliance() {
+        let house = house::maja_80();
+        let names = |part| -> Vec<&str> {
+            let routes = shown_routes(&Selection(Some(part)), &house);
+            routes.iter().map(|r| r.circuit.name.as_str()).collect()
+        };
+        let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
+            .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
+            .map(|(number, _)| names(Paintable::Installation(Installation::Appliance(number))))
+            .collect();
+        appliances.sort();
+        assert_eq!(
+            appliances,
+            [
+                vec!["Dishwasher", "Oven", "Hob"],
+                vec!["Fridge"],
+                vec!["Hob"],
+                vec!["Lights, living room and kitchen"],
+                vec!["Lights, living room and kitchen"],
+                vec!["Sockets, living room"],
+                vec!["Washing machine", "Tumble dryer"],
+            ]
+        );
+        assert_eq!(
+            names(Paintable::Installation(Installation::HeatPump)),
+            ["Heat pump", "Backup heater"]
+        );
+        assert_eq!(
+            names(Paintable::Installation(Installation::Ventilation)),
+            ["Ventilation"]
+        );
+    }
+
+    #[test]
     fn a_route_ends_at_the_appliance() {
         let house = house::askersund();
         let television = Vec2::new(6.12, 16.545);
@@ -715,30 +770,31 @@ mod tests {
     }
 
     #[test]
-    fn askersund_cables_do_not_cross_windows_or_doors() {
+    fn cables_do_not_cross_windows_or_doors() {
         const NEAR_WALL_METERS: f32 = 0.03;
-        let house = house::askersund();
-        let mut crossings = Vec::new();
-        for wall in &house.walls {
-            for opening in wall.check_openings(&house.roofs).fitting {
-                let hole = opening.hole();
-                let (bottom, top) = (hole.bounds().min.y, hole.bounds().max.y);
-                let area = wall.footprint_between(hole.left, hole.right);
-                for circuit in &house.electrics.as_ref().unwrap().circuits {
-                    let is_crossing = |point: &Vec3| {
-                        let at = point.xz();
-                        let is_at_hole =
-                            area.contains(at) || area.distance_to(at) < NEAR_WALL_METERS;
-                        is_at_hole && bottom < point.y && point.y < top
-                    };
-                    let samples = circuit.points.iter().flat_map(|point| sampled(&point.run));
-                    if let Some(point) = samples.into_iter().find(is_crossing) {
-                        crossings.push(format!("{} at {point}", circuit.name));
+        for house in house::all() {
+            let mut crossings = Vec::new();
+            for wall in &house.walls {
+                for opening in wall.check_openings(&house.roofs).fitting {
+                    let hole = opening.hole();
+                    let (bottom, top) = (hole.bounds().min.y, hole.bounds().max.y);
+                    let area = wall.footprint_between(hole.left, hole.right);
+                    for circuit in &house.electrics.as_ref().unwrap().circuits {
+                        let is_crossing = |point: &Vec3| {
+                            let at = point.xz();
+                            let is_at_hole =
+                                area.contains(at) || area.distance_to(at) < NEAR_WALL_METERS;
+                            is_at_hole && bottom < point.y && point.y < top
+                        };
+                        let samples = circuit.points.iter().flat_map(|point| sampled(&point.run));
+                        if let Some(point) = samples.into_iter().find(is_crossing) {
+                            crossings.push(format!("{} at {point}", circuit.name));
+                        }
                     }
                 }
             }
+            assert!(crossings.is_empty(), "{crossings:#?}");
         }
-        assert!(crossings.is_empty(), "{crossings:#?}");
     }
 
     #[test]

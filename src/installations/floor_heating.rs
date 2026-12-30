@@ -359,30 +359,31 @@ mod tests {
 
     #[test]
     fn loops_stay_in_their_room_and_within_the_length_limit() {
-        let house = house::askersund();
-        for room in &house.rooms {
-            let loops = room_loops(&room.outline, 11.5);
-            assert!(!loops.is_empty(), "{}", room.name);
-            let mut total = 0.0;
-            for path in loops {
-                for point in &path {
-                    assert!(room.outline.contains(*point), "{}: {point}", room.name);
+        for house in house::all() {
+            for room in &house.rooms {
+                let loops = room_loops(&room.outline, 11.5);
+                assert!(!loops.is_empty(), "{}", room.name);
+                let mut total = 0.0;
+                for path in loops {
+                    for point in &path {
+                        assert!(room.outline.contains(*point), "{}: {point}", room.name);
+                    }
+                    let corners: Vec<Vec3> = path.iter().map(|point| point.extend(0.0)).collect();
+                    let length = tube::length(&corners);
+                    assert!(
+                        length < LONGEST_LOOP_METERS * 1.05,
+                        "{}: {length}",
+                        room.name
+                    );
+                    total += length;
                 }
-                let corners: Vec<Vec3> = path.iter().map(|point| point.extend(0.0)).collect();
-                let length = tube::length(&corners);
+                let expected = room.outline.area() / PIPE_SPACING_METERS;
                 assert!(
-                    length < LONGEST_LOOP_METERS * 1.05,
-                    "{}: {length}",
+                    (total / expected - 1.0).abs() < 0.3,
+                    "{}: {total} {expected}",
                     room.name
                 );
-                total += length;
             }
-            let expected = room.outline.area() / PIPE_SPACING_METERS;
-            assert!(
-                (total / expected - 1.0).abs() < 0.3,
-                "{}: {total} {expected}",
-                room.name
-            );
         }
     }
 }

@@ -32,6 +32,8 @@ const TOLERANCE_METERS: f32 = 0.001;
 pub(crate) enum Roof<Thickness = f32> {
     Gable(Gable<Thickness>),
     Flat(Flat<Thickness>),
+    // why: roof trusses leave a cold attic above a level, insulated ceiling
+    Ceiling(Ceiling<Thickness>),
 }
 
 // why: only a roof without layers gives its thickness, as layers add up to it otherwise
@@ -49,6 +51,8 @@ pub(crate) struct Gable<Thickness = f32> {
     thickness: Thickness,
     #[serde(default)]
     end: RidgeEnd,
+    // why: the side seen from below, which has the color of the trim otherwise
+    soffit: Option<Surface>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq)]
@@ -71,6 +75,14 @@ pub(crate) struct Flat<Thickness = f32> {
     fall: Vec2,
 }
 
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Ceiling<Thickness = f32> {
+    outline: Outline,
+    bottom: f32,
+    thickness: Thickness,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum RoofProblem {
     NotFinite,
@@ -85,6 +97,7 @@ impl RoofEntry {
         self,
         gable_layers: &[MaterialLayer],
         flat_layers: &[MaterialLayer],
+        ceiling_layers: &[MaterialLayer],
     ) -> Result<Roof, String> {
         let roof = match self {
             Self::Gable(gable) => Roof::Gable(Gable {
@@ -95,12 +108,18 @@ impl RoofEntry {
                 pitch: gable.pitch,
                 overhang: gable.overhang,
                 end: gable.end,
+                soffit: gable.soffit,
             }),
             Self::Flat(flat) => Roof::Flat(Flat {
                 thickness: layer::stack_thickness("a roof", flat_layers, flat.thickness)?,
                 outline: flat.outline,
                 top: flat.top,
                 fall: flat.fall,
+            }),
+            Self::Ceiling(ceiling) => Roof::Ceiling(Ceiling {
+                thickness: layer::stack_thickness("a ceiling", ceiling_layers, ceiling.thickness)?,
+                outline: ceiling.outline,
+                bottom: ceiling.bottom,
             }),
         };
         match roof.check() {
@@ -115,21 +134,33 @@ impl Roof {
         match self {
             Self::Gable(gable) => gable.check(),
             Self::Flat(flat) => flat.check(),
+            Self::Ceiling(ceiling) => ceiling.check(),
         }
     }
 
     fn gable(&self) -> Option<&Gable> {
         match self {
             Self::Gable(gable) => Some(gable),
-            Self::Flat(_) => None,
+            Self::Flat(_) | Self::Ceiling(_) => None,
         }
     }
 
     fn flat(&self) -> Option<&Flat> {
         match self {
             Self::Flat(flat) => Some(flat),
-            Self::Gable(_) => None,
+            Self::Gable(_) | Self::Ceiling(_) => None,
         }
+    }
+
+    fn ceiling(&self) -> Option<&Ceiling> {
+        match self {
+            Self::Ceiling(ceiling) => Some(ceiling),
+            Self::Gable(_) | Self::Flat(_) => None,
+        }
+    }
+
+    pub(crate) fn is_ceiling(&self) -> bool {
+        self.ceiling().is_some()
     }
 
     pub(crate) fn infill_above(
@@ -143,7 +174,7 @@ impl Roof {
             Self::Gable(gable) => gable
                 .raised_to_close_wall(to - from, wall_thickness)
                 .infill_above(from, to, base),
-            Self::Flat(_) => None,
+            Self::Flat(_) | Self::Ceiling(_) => None,
         }
     }
 
@@ -153,6 +184,10 @@ impl Roof {
 
     pub(crate) fn flat_area(&self) -> f32 {
         self.flat().map_or(0.0, |flat| flat.outline.area())
+    }
+
+    pub(crate) fn ceiling_area(&self) -> f32 {
+        self.ceiling().map_or(0.0, |ceiling| ceiling.outline.area())
     }
 
     pub(crate) fn ridge_length(&self) -> f32 {
@@ -177,6 +212,15 @@ impl Roof {
         })
     }
 
+    pub(crate) fn ceiling_panel(&self) -> Option<Panel> {
+        self.ceiling().map(|ceiling| Panel {
+            outlines: vec![ceiling.outline.clone()],
+            frame: ceiling.transform(),
+            below: Vec3::NEG_Y,
+            steps_along: Vec2::Y,
+        })
+    }
+
     // why: from the ceiling side to the top of the covering
     pub(crate) fn heights_at(&self, point: Vec2) -> Option<(f32, f32)> {
         let gable = self.gable()?;
@@ -186,11 +230,15 @@ impl Roof {
 
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
-            Self::Gable(gable) => gable.layers(finishes).to_vec(),
+            Self::Gable(gable) => gable.layers(finishes),
             Self::Flat(flat) => flat
                 .layers(finishes)
                 .map(|(surface, mesh)| (Finish::FlatRoof, surface, mesh))
                 .to_vec(),
+            Self::Ceiling(ceiling) => {
+                let mesh = ceiling.outline.solid_mesh_below(ceiling.thickness);
+                vec![(Finish::Ceiling, finishes.ceiling, mesh)]
+            }
         }
     }
 
@@ -210,7 +258,24 @@ impl Roof {
         match self {
             Self::Gable(gable) => gable.transform(),
             Self::Flat(flat) => flat.transform(),
+            Self::Ceiling(ceiling) => ceiling.transform(),
         }
+    }
+}
+
+impl Ceiling {
+    fn check(&self) -> Result<(), RoofProblem> {
+        if !(self.bottom.is_finite() && self.thickness.is_finite()) {
+            Err(RoofProblem::NotFinite)
+        } else if self.thickness <= 0.0 {
+            Err(RoofProblem::NoThickness)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::from_xyz(0.0, self.bottom + self.thickness, 0.0)
     }
 }
 
@@ -405,16 +470,21 @@ impl Gable {
         self.length() + 2.0 * self.overhang
     }
 
-    fn layers(&self, finishes: Finishes) -> [(Finish, Surface, Mesh); 2] {
+    fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         let structure = self.vertical_structure();
-        [
+        let mut layers = vec![
             (Finish::Trim, finishes.trim, self.layer_mesh(0.0, structure)),
             (
                 Finish::Roof,
                 finishes.roof,
                 self.layer_mesh(structure, self.vertical_covering()),
             ),
-        ]
+        ];
+        if let Some(soffit) = self.soffit {
+            let facing = self.layer_mesh(-FLAT_FACING_METERS, FLAT_FACING_METERS);
+            layers.push((Finish::Trim, soffit, facing));
+        }
+        layers
     }
 
     fn layer_mesh(&self, above_underside: f32, up: f32) -> Mesh {
@@ -626,6 +696,7 @@ mod tests {
         overhang: 0.5,
         thickness: 0.2,
         end: RidgeEnd::Gable,
+        soffit: None,
     };
 
     #[test]
@@ -692,12 +763,15 @@ mod tests {
     fn structure_and_covering_together_are_as_thick_as_the_roof() {
         for thickness in [0.01, 0.2, 0.5] {
             let gable = Gable { thickness, ..GABLE };
-            let [(_, _, structure), (_, _, covering)] = gable.layers(Finishes::default());
+            let layers = gable.layers(Finishes::default());
+            let [(_, _, structure), (_, _, covering)] = layers.as_slice() else {
+                panic!("not two layers");
+            };
             let eaves = GABLE.height_beside_ridge(4.5);
             let ridge = GABLE.height_beside_ridge(0.0);
             let top = ridge + thickness * 2.0_f32.sqrt();
-            assert!((heights(&structure).0 - eaves).abs() < 1e-4);
-            assert!((heights(&covering).1 - top).abs() < 1e-4);
+            assert!((heights(structure).0 - eaves).abs() < 1e-4);
+            assert!((heights(covering).1 - top).abs() < 1e-4);
 
             let flat = Flat {
                 outline: Outline::new(vec![Vec2::ZERO, Vec2::X, Vec2::ONE]),
@@ -726,7 +800,7 @@ mod tests {
             ))
             .map(|house| match house.roofs[0] {
                 Roof::Gable(gable) => gable.thickness,
-                Roof::Flat(_) => panic!("not a gable roof"),
+                Roof::Flat(_) | Roof::Ceiling(_) => panic!("not a gable roof"),
             })
             .map_err(|error| error.to_string())
         };

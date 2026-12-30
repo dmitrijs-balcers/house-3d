@@ -10,6 +10,7 @@ use serde::Deserialize;
 const ANTHRACITE: Color = Color::srgb(0.21, 0.215, 0.23);
 pub(crate) const STANDING_SEAM_COLOR: Color = Color::srgb(0.27, 0.275, 0.29);
 const PLASTER: Color = Color::srgb(0.9, 0.89, 0.87);
+const WHITE_PAINT: Color = Color::srgb(0.93, 0.93, 0.92);
 // why: Bevy's default sheen turns lawn and roof white when seen against the sun
 const DULL: f32 = 0.2;
 const ANISOTROPY: u16 = 16;
@@ -39,17 +40,22 @@ surfaces! {
     Anthracite => "Anthracite",
     BathroomTiles => "Bathroom tiles",
     Concrete => "Concrete",
+    CreamTimber => "Cream timber",
     DarkTimber => "Dark timber",
     Deck => "Deck",
     Fabric => "Fabric",
     Grass => "Grass",
     OakFloor => "Oak floor",
     Paving => "Paving",
+    PineBoards => "Pine boards",
     Plaster => "Plaster",
     RoofTiles => "Roof tiles",
     RoofingFelt => "Roofing felt",
     StandingSeam => "Standing seam",
+    SteelTiles => "Steel tiles",
     Timber => "Timber",
+    WeatheredWood => "Weathered wood",
+    WhitePaint => "White paint",
     Wood => "Wood",
 }
 
@@ -150,10 +156,25 @@ impl Surface {
                     roughness: 0.6,
                 };
             }
+            Self::WhitePaint => {
+                return Look::Matte {
+                    color: WHITE_PAINT,
+                    roughness: 0.6,
+                };
+            }
             Self::BathroomTiles => Texture::new("bathroom_tiles", 2.4, Relief::Roughness),
             Self::Concrete => Texture {
                 size_meters: Vec2::new(1.1, 0.55),
                 ..Texture::new("concrete", 1.1, Relief::Roughness)
+            },
+            // why: the image is gray, and brighter than white brings it to the cream of the pictures
+            Self::CreamTimber => Texture {
+                tint: Color::srgb(1.1, 1.13, 1.08),
+                ..Texture::new("timber_cladding", 1.8, Relief::Packed)
+            },
+            Self::PineBoards => Texture {
+                tint: Color::srgb(0.92, 0.82, 0.68),
+                ..Texture::new("timber_cladding", 2.2, Relief::Packed)
             },
             // why: a ceiling stands in shade, where a truer brown hides the boards
             Self::DarkTimber => Texture {
@@ -176,11 +197,21 @@ impl Surface {
                 size_meters: Vec2::new(2.392, 2.608),
                 ..Texture::new("roof_tiles", 2.392, Relief::Packed)
             },
+            // why: the image holds 6 waves and 4 steps of the 1140 mm wide sheet with 330 mm steps, like Ruukki Finnera
+            Self::SteelTiles => Texture {
+                size_meters: Vec2::new(1.14, 1.32),
+                ..Texture::new("steel_tiles", 1.14, Relief::Packed)
+            },
             // why: the image holds 2 strips, each showing 90 cm of the 1 m wide IKO Powerflex 5000
             Self::RoofingFelt => Texture::new("roofing_felt", 1.8, Relief::Packed),
             Self::Timber => Texture {
                 tint: Color::srgb(0.78, 0.82, 0.85),
                 ..Texture::new("timber_cladding", 1.8, Relief::Packed)
+            },
+            Self::WeatheredWood => Texture {
+                grain: Grain::AlongU,
+                tint: Color::srgb(0.42, 0.36, 0.30),
+                ..Texture::new("wood", 1.0, Relief::Packed)
             },
             Self::Wood => Texture {
                 grain: Grain::AlongU,

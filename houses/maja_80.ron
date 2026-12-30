@@ -1,0 +1,514 @@
+House(
+    name: "Māja 80",
+    link: "https://www.majakatram.lv/lv/panelu-majas/maja-80/",
+    ground: -0.3,
+    // why: the pictures of https://www.majakatram.lv/lv/panelu-majas/maja-80/ show these colors, while the kit itself has white windows and no roof covering
+    finishes: Finishes(roof: SteelTiles, trim: Anthracite, posts: WeatheredWood, frames: Anthracite, entrance: Anthracite, doors: WhitePaint),
+    // why: the maker prints no dimensions, so all are measured in its pictures, with rooms of about 80 m² together as the scale
+    wall_height: 2.7,
+    // why: the kit costs 21700 without VAT, delivery, assembly, foundation, roof covering and finishing, so its price cannot be compared with this sum of shop prices from December 2026, https://www.majakatram.lv/lv/pakalpojumi/cenas/
+    prices: Prices(
+        // why: 459 with VAT for planed C24 in Latvia, https://kokubaze.lv
+        stud_cubic_meter: 459,
+        // why: white Salamander 82 mm from a German shop with VAT, as no Baltic one shows prices: 253 with a sash, 170 fixed and 382 sliding, which this house mixes to 253. Anthracite ones cost more
+        window_square_meter: 253,
+        // why: from 589 for a steel door without glass, https://www.baltijasdurvis.lv/en/entrance-doors/no-glass-en/g-00/
+        entrance_door: 589,
+        // why: 229 with its frame and 70 for casings, without a handle, https://www.baltijasdurvis.lv/interior-doors/krashennye-belye/ieksdurvis-blank-baltas-9016-lv/
+        inside_door: 299,
+        trim_meter: 12,
+        post_meter: 17,
+        ridge_cap_meter: 33,
+        mouse_barrier_meter: 2,
+        // why: the same guesses as for Askersund
+        assembly_square_meter: 12.5,
+        water_point: 94,
+        surface_square_meter: {
+            Plaster: 2.5,
+            // why: the boards come with one coat of paint, and this is a guess for the second
+            CreamTimber: 3.3,
+            Timber: 3.3,
+            StandingSeam: 31,
+            BathroomTiles: 48,
+            OakFloor: 44,
+        },
+    ),
+    // why: the maker names Paroc Ultra on one page and Knauf Ecose on another, and gives no brand for what has a similar product here. Prices are mostly from Latvian shops on 30 December 2026
+    materials: {
+        "cladding": Material(name: "Spruce boards UYV 21x120, painted", fill: Wood(0.13), color: (0.86, 0.80, 0.68), link: "https://puumarket.ee/en/toode/valisvoodrilaud-uyv-21x120mm-krunditud-varvitud-1-kiht", price: Area(23.18)),
+        "battens_28x70": Material(name: "Battens 28x70, ventilated", fill: Ventilated, color: (0.86, 0.70, 0.48), link: "https://puumarket.ee/en/product/hoovelpruss-phl-28x70x3000mm/", price: Length(1.99)),
+        "battens_25x50": Material(name: "Battens 25x50, ventilated", fill: Ventilated, color: (0.78, 0.58, 0.36), link: "https://www.salidzini.lv/cena?q=latas+25x50", price: Length(0.74)),
+        // why: 279 for a roll of 75 m²
+        "delta_fassade": Material(name: "Membrane Delta-Fassade 20", fill: Membrane, color: (0.16, 0.17, 0.20), link: "https://doerken.com/global/en/delta-fassade-20-plus", price: Area(3.72)),
+        "paroc": Material(name: "Paroc Ultra, stone wool", fill: Insulation(0.035), link: "https://prof.lv/en/prcxtra1-paroc-ultra-extra-akmens-vate-plaksnes-50x1220x565mm-965m2", price: Volume(47.2)),
+        "vapor_film": Material(name: "Vapor film Homeseal LDS 40", fill: Membrane, color: (0.55, 0.78, 0.70), link: "https://prof.lv/en/knauf-insulation-homeseal-lds-40-tvaika-barjeras-pleve-1-5x50m-75m2", price: Area(1.02)),
+        "osb": Material(name: "OSB 3", fill: Wood(0.13), color: (0.82, 0.66, 0.36), link: "https://kronospan.com/en_LV/products/view/kronobuild/osb/osb-3/osb-3-699", price: Volume(660)),
+        "gypsum": Material(name: "Gypsum board Knauf White 12.5", fill: Board(0.25), color: (0.90, 0.90, 0.88), link: "https://www.salidzini.lv/cena?q=%C4%A3ip%C5%A1kartons+12.5+1200x2600", price: Area(2.75)),
+        "steel_tiles": Material(name: "Steel tiles Ruukki Finnera", fill: Board(50), color: (0.28, 0.29, 0.31), link: "https://prof.lv/en/finnera-ruukki-finnera-metala-jumta-segums-40-pusmatets-050mm-ts52-330-1140rr2h3", price: Area(14.91)),
+        "battens_50x50": Material(name: "Battens 50x50, impregnated", fill: Ventilated, color: (0.82, 0.64, 0.42), link: "https://www.salidzini.lv/cena?q=brusas+50x50", price: Length(0.94)),
+        "delta_vent": Material(name: "Membrane Delta-Vent S Plus", fill: Membrane, color: (0.30, 0.42, 0.62), link: "https://www.salidzini.lv/cena?q=delta+vent+membr%C4%81na", price: Area(1.89)),
+        // why: a guess, as no price of trusses was found: 45x145 of C24 for 3.0, with 2.2 m of timber in a truss for each meter of slope
+        "trusses": Material(name: "Roof trusses 45x145, open", fill: Ventilated, color: (0.84, 0.66, 0.44), price: Length(6.6)),
+        "loose_wool": Material(name: "Paroc BLT 9, loose stone wool", fill: Insulation(0.041), link: "https://prof.lv/en/p-122227-paroc-blt9-berama-akmens-vate-15kg", price: Volume(26.6)),
+        "ceiling_battens": Material(name: "Battens 25x50", fill: Ventilated, color: (0.78, 0.58, 0.36), link: "https://www.salidzini.lv/cena?q=latas+25x50", price: Length(0.69)),
+        "concrete": Material(name: "Concrete C30/37", fill: Board(2.0), color: (0.66, 0.66, 0.65), price: Volume(112)),
+        // why: two layers of 10 mm bars on every 0.2 m both ways, with 10% for laps
+        "rebar": Material(name: "Rebar D10, two layers", fill: Membrane, color: (0.45, 0.26, 0.18), price: Area(14.8)),
+        "heating_pipe": Material(name: "Underfloor heating pipe Uponor 16", fill: HeatingPipe, price: Length(1.5)),
+        "eps": Material(name: "Insulation EPS 100", fill: Insulation(0.036), color: (0.95, 0.95, 0.98), price: Volume(79)),
+        "fine_stone": Material(name: "Crushed stone 2-8", fill: Board(2.0), color: (0.55, 0.54, 0.52), price: Volume(31)),
+        "coarse_stone": Material(name: "Crushed stone 16-40", fill: Board(2.0), color: (0.42, 0.41, 0.40), price: Volume(31)),
+        "sand": Material(name: "Compacted sand", fill: Board(2.0), color: (0.87, 0.76, 0.52), price: Volume(7.3)),
+        "geotextile": Material(name: "Geotextile Fortex Geo PP200", fill: Membrane, color: (0.20, 0.24, 0.22), price: Area(1.4)),
+        "paving": Material(name: "Concrete paving 60 mm", fill: Board(2.0), price: Area(31)),
+        "deck_boards": Material(name: "Terrace boards 28x120", fill: Wood(0.13), color: (0.76, 0.52, 0.36), price: Area(19.17)),
+        "deck_joists": Material(name: "Joists 45x145, impregnated", fill: Ventilated, color: (0.62, 0.56, 0.36), price: Length(5.09)),
+        "deck_beams": Material(name: "Beams 2x(45x145), impregnated", fill: Ventilated, color: (0.54, 0.48, 0.30), price: Length(10.18)),
+    },
+    // why: the maker gives the 45x195 frame, its wool and both films. The battens, the inner 45 mm for cables and the boards are taken from Askersund, and match the 0.33 m thick walls of the pictures
+    wall_types: {
+        "outer": WallType(role: Exterior, thickness: 0.336, surface: CreamTimber, layers: [
+            Layer(material: "cladding", thickness: 0.021),
+            Layer(material: "battens_28x70", thickness: 0.028, spacing: 0.6, width: 0.07, run: Level),
+            Layer(material: "battens_25x50", thickness: 0.025, spacing: 0.6, width: 0.05),
+            Layer(material: "delta_fassade", thickness: 0.0),
+            Layer(material: "paroc", thickness: 0.195, studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "vapor_film", thickness: 0.0),
+            Layer(material: "paroc", thickness: 0.045, studs: Studs(width: 0.045, spacing: 0.6), run: Level),
+            Layer(material: "osb", thickness: 0.01),
+            Layer(material: "gypsum", thickness: 0.0125),
+        ]),
+        // why: trusses rest on the outer walls, so no inner wall carries the roof
+        "inner": WallType(role: Partition, thickness: 0.141, layers: [
+            Layer(material: "gypsum", thickness: 0.0125),
+            Layer(material: "osb", thickness: 0.01),
+            Layer(material: "paroc", thickness: 0.095, studs: Studs(width: 0.045, spacing: 0.6)),
+            Layer(material: "osb", thickness: 0.01),
+            Layer(material: "gypsum", thickness: 0.0125),
+        ]),
+    },
+    walls: [
+        Wall(start: (0.0, 0.168), end: (10.6, 0.168), type: "outer", lining: Right, openings: [
+            Window(at: 1.35, width: 1.5, sill: 1.5, height: 0.6),
+            Door(at: 4.45, width: 1.0, height: 2.1, hinge: Start, opens: Right, kind: Entrance),
+            Window(at: 6.2, width: 1.2, sill: 1.5, height: 0.6),
+            // why: narrower than in the pictures, so that the tank of the heat pump does not stand before it
+            Window(at: 8.4, width: 1.2, sill: 1.5, height: 0.6),
+        ]),
+        Wall(start: (10.432, 0.336), end: (10.432, 8.664), type: "outer", lining: Right, openings: [
+            Window(at: 5.364, width: 1.0, sill: 1.05, height: 0.5),
+        ]),
+        Wall(start: (0.0, 8.832), end: (10.6, 8.832), type: "outer", lining: Left, openings: [
+            Window(at: 1.35, width: 0.95, sill: 1.55, height: 0.55),
+            Window(at: 3.95, width: 1.35, sill: 0.0, height: 2.1),
+            Window(at: 5.5, width: 1.75, sill: 0.0, height: 2.1, columns: 2),
+            Window(at: 7.45, width: 1.35, sill: 0.0, height: 2.1),
+        ], surface: CreamTimber),
+        Wall(start: (0.168, 0.336), end: (0.168, 8.664), type: "outer", lining: Left, openings: [
+            Window(at: 2.014, width: 1.2, sill: 0.9, height: 1.2),
+            Window(at: 6.164, width: 1.2, sill: 0.9, height: 1.2),
+        ], surface: Timber),
+        Wall(start: (3.62, 0.336), end: (3.62, 8.664), type: "inner", openings: [
+            Door(at: 3.064, width: 0.8, height: 2.1, hinge: Start, opens: Right),
+            Door(at: 7.264, width: 0.8, height: 2.1, hinge: End, opens: Right),
+        ]),
+        Wall(start: (0.336, 4.5), end: (3.5495, 4.5), type: "inner"),
+        Wall(start: (5.655, 0.336), end: (5.655, 3.5495), type: "inner", openings: [
+            Door(at: 0.164, width: 0.7, height: 2.1, hinge: Start, opens: Left),
+            Door(at: 2.414, width: 0.7, height: 2.1, hinge: End, opens: Left),
+        ]),
+        Wall(start: (5.7255, 1.5), end: (8.1345, 1.5), type: "inner"),
+        Wall(start: (8.205, 0.336), end: (8.205, 3.5495), type: "inner"),
+        Wall(start: (5.5845, 3.62), end: (10.264, 3.62), type: "inner", openings: [
+            Door(at: 2.8155, width: 0.8, height: 2.1, hinge: Start, opens: Left),
+        ]),
+    ],
+    slab_types: {
+        // why: the maker sells no foundation, so this is the one of Askersund, which holds the floor heating
+        "foundation": SlabType(name: "Foundation", edge_meter: 60, layers: [
+            Layer(material: "concrete", thickness: 0.06),
+            Layer(material: "heating_pipe", thickness: 0.0, spacing: 0.2, width: 0.016),
+            Layer(material: "concrete", thickness: 0.14),
+            Layer(material: "rebar", thickness: 0.0, spacing: 0.2, width: 0.01, run: Both),
+            Layer(material: "eps", thickness: 0.25),
+            Layer(material: "fine_stone", thickness: 0.05),
+            Layer(material: "coarse_stone", thickness: 0.2),
+            Layer(material: "sand", thickness: 0.4),
+            Layer(material: "geotextile", thickness: 0.0),
+        ]),
+        "terrace": SlabType(name: "Terrace", layers: [
+            Layer(material: "deck_boards", thickness: 0.028),
+            Layer(material: "deck_joists", thickness: 0.145, spacing: 0.5, width: 0.045),
+            Layer(material: "deck_beams", thickness: 0.145, spacing: 1.5, width: 0.09, run: Level),
+        ]),
+        "upper_step": SlabType(name: "Entrance step", layers: [
+            Layer(material: "concrete", thickness: 0.25),
+        ]),
+        "lower_step": SlabType(name: "Entrance step", layers: [
+            Layer(material: "concrete", thickness: 0.12),
+        ]),
+        "paving": SlabType(name: "Paving", layers: [
+            Layer(material: "paving", thickness: 0.06),
+        ]),
+    },
+    slabs: [
+        Slab(outline: [(0.0, 0.0), (10.6, 0.0), (10.6, 9.0), (0.0, 9.0)], surface: Concrete, type: "foundation"),
+        Slab(outline: [(0.0, 9.0), (10.6, 9.0), (10.6, 10.85), (0.0, 10.85)], surface: PineBoards, type: "terrace"),
+        Slab(outline: [(0.0, 10.85), (10.6, 10.85), (10.6, 11.2), (0.0, 11.2)], top: -0.15, surface: PineBoards, type: "terrace"),
+        Slab(outline: [(2.95, -1.25), (5.9, -1.25), (5.9, 0.0), (2.95, 0.0)], top: -0.05, surface: Concrete, type: "upper_step"),
+        Slab(outline: [(2.6, -1.6), (5.9, -1.6), (5.9, -1.25), (2.95, -1.25), (2.95, 0.0), (2.6, 0.0)], top: -0.18, surface: Concrete, type: "lower_step"),
+        Slab(outline: [(2.6, -2.9), (11.6, -2.9), (11.6, -5.0), (16.6, -5.0), (16.6, 6.5), (11.6, 6.5), (11.6, -1.6), (2.6, -1.6)], top: -0.25, surface: Paving, type: "paving"),
+    ],
+    rooms: [
+        Room(name: "Bedroom 1", outline: [(0.336, 0.336), (3.5495, 0.336), (3.5495, 4.4295), (0.336, 4.4295)]),
+        Room(name: "Bedroom 2", outline: [(0.336, 4.5705), (3.5495, 4.5705), (3.5495, 8.664), (0.336, 8.664)]),
+        Room(name: "Entrance hall", outline: [(3.6905, 0.336), (5.5845, 0.336), (5.5845, 3.6905), (3.6905, 3.6905)]),
+        Room(name: "Toilet", outline: [(5.7255, 0.336), (8.1345, 0.336), (8.1345, 1.4295), (5.7255, 1.4295)], floor: BathroomTiles),
+        Room(name: "Bathroom", outline: [(5.7255, 1.5705), (8.1345, 1.5705), (8.1345, 3.5495), (5.7255, 3.5495)], floor: BathroomTiles),
+        Room(name: "Technical room", outline: [(8.2755, 0.336), (10.264, 0.336), (10.264, 3.5495), (8.2755, 3.5495)], floor: BathroomTiles),
+        Room(name: "Living room and kitchen", outline: [(3.6905, 3.6905), (10.264, 3.6905), (10.264, 8.664), (3.6905, 8.664)]),
+    ],
+    roofs: [
+        // why: the eaves leave room for the insulation of the attic above the outer walls
+        Gable(ridge: ((0.0, 5.3), (10.6, 5.3)), width: 10.6, eaves: 2.8, pitch: 22, overhang: 0.5, soffit: PineBoards),
+        Ceiling(outline: [(0.336, 0.336), (10.264, 0.336), (10.264, 8.664), (0.336, 8.664)], bottom: 2.7),
+    ],
+    roof_layers: RoofLayers(
+        gable: [
+            Layer(material: "steel_tiles", thickness: 0.0005),
+            Layer(material: "battens_50x50", thickness: 0.05, spacing: 0.33, run: Level),
+            Layer(material: "battens_25x50", thickness: 0.025, spacing: 0.9, width: 0.05),
+            Layer(material: "delta_vent", thickness: 0.0),
+            // why: the maker says only that it uses trusses, so their size and the 0.9 between them are assumptions
+            Layer(material: "trusses", thickness: 0.145, spacing: 0.9, width: 0.045),
+        ],
+        // why: the kit has no insulation of the attic, so this is an assumption with a U-value close to that of the roof of Askersund
+        ceiling: [
+            Layer(material: "loose_wool", thickness: 0.4),
+            Layer(material: "vapor_film", thickness: 0.0),
+            Layer(material: "ceiling_battens", thickness: 0.025, spacing: 0.4, width: 0.05),
+            Layer(material: "gypsum", thickness: 0.0125),
+        ],
+    ),
+    // why: the kit has windows of this kind without naming the maker
+    window_parts: [
+        Part(name: "PVC, 82 mm, triple glazing, Uw 0.8"),
+        Part(name: "Priced as Salamander bluEvolution 82", link: "https://www.widuro.de/konfigurator/salamander-fenster"),
+    ],
+    posts: [
+        Post(at: (0.1, 10.7), bottom: 0.0, top: 2.75, size: 0.16),
+        Post(at: (3.55, 10.7), bottom: 0.0, top: 2.75, size: 0.16),
+        Post(at: (7.05, 10.7), bottom: 0.0, top: 2.75, size: 0.16),
+        Post(at: (10.5, 10.7), bottom: 0.0, top: 2.75, size: 0.16),
+    ],
+    fixtures: [
+        Fixture(kind: Bed, at: (1.95, 1.42), size: (1.8, 2.15)),
+        Fixture(kind: Wardrobe, at: (1.3, 4.12), size: (1.9, 0.6), rotation: 180),
+        Fixture(kind: Bed, at: (2.75, 5.65), size: (1.4, 2.15)),
+        Fixture(kind: Wardrobe, at: (0.646, 5.28), size: (1.4, 0.6), rotation: 270),
+        Fixture(kind: Table, at: (0.646, 7.1), size: (2.0, 0.6), rotation: 270),
+        Fixture(kind: Chair, at: (1.2, 7.1), rotation: 90),
+        Fixture(kind: Wardrobe, at: (4.0, 1.5), size: (2.3, 0.6), rotation: 270),
+        Fixture(kind: Counter, at: (6.75, 1.25), size: (0.5, 0.34), rotation: 180),
+        Fixture(kind: Sink, at: (6.75, 1.25), size: (0.4, 0.3), rotation: 180),
+        Fixture(kind: Toilet, at: (7.83, 0.88), rotation: 90),
+        Fixture(kind: Counter, at: (6.2, 1.8), size: (0.8, 0.46)),
+        Fixture(kind: Sink, at: (6.2, 1.8)),
+        Fixture(kind: Toilet, at: (7.83, 2.05), rotation: 90),
+        Fixture(kind: Shower, at: (7.6845, 3.0995)),
+        Fixture(kind: Counter, at: (9.964, 1.375), size: (0.75, 0.6), rotation: 90),
+        Fixture(kind: Sink, at: (9.964, 1.25), size: (0.45, 0.4), rotation: 90),
+        Fixture(kind: LaundryTower, at: (9.964, 2.36), rotation: 90),
+        Fixture(kind: Sofa, at: (6.95, 5.55), size: (2.7, 1.5), rotation: 180),
+        Fixture(kind: MediaUnit, at: (6.95, 3.8905)),
+        Fixture(kind: Television, at: (6.95, 3.7155)),
+        Fixture(kind: Plant, at: (4.12, 6.6)),
+        Fixture(kind: Table, at: (7.4, 7.5), size: (1.6, 0.9)),
+        Fixture(kind: PendantLamp, at: (7.0, 7.5), ceiling: 2.7),
+        Fixture(kind: PendantLamp, at: (7.8, 7.5), ceiling: 2.7),
+        Fixture(kind: Chair, at: (7.05, 6.88)),
+        Fixture(kind: Chair, at: (7.75, 6.88)),
+        Fixture(kind: Chair, at: (7.05, 8.12), rotation: 180),
+        Fixture(kind: Chair, at: (7.75, 8.12), rotation: 180),
+        Fixture(kind: Chair, at: (6.43, 7.5), rotation: 270),
+        Fixture(kind: Chair, at: (8.37, 7.5), rotation: 90),
+        Fixture(kind: Counter, at: (9.964, 6.625), size: (2.85, 0.6), rotation: 90),
+        Fixture(kind: Sink, at: (9.99, 6.2), rotation: 90),
+        Fixture(kind: Hob, at: (9.97, 7.3), rotation: 90),
+        Fixture(kind: Fridge, at: (9.964, 8.36), rotation: 90),
+        Fixture(kind: LoungeChair, at: (1.1, 9.7), rotation: 270),
+        Fixture(kind: CoffeeTable, at: (1.95, 9.7)),
+        Fixture(kind: LoungeChair, at: (2.8, 9.7), rotation: 90),
+    ],
+    heat_pump: HeatPump(
+        name: "Panasonic Aquarea K 5 kW, All in One",
+        link: "https://www.topsantehnika.lv/store/item/heat-pumps/heat-pumps-panasonic-airwater/heat-pump-panasonic-aquarea-k-5kw-all-in-one-r32-wh-adc0309k3e5an--wh-udz05/",
+        // why: a shop's reduced price for both units, while its usual price is 9881. The manifold and pipes are not in it
+        price: 6690,
+        outdoor_fans: One,
+        indoor: Placement(at: (9.963, 0.6455), rotation: 90),
+        // why: beside the driveway, away from the windows of the bedrooms
+        outdoor: Placement(at: (11.06, 1.6), rotation: 270),
+        manifold: Placement(at: (9.1, 0.396), rotation: 0),
+        // why: corners between both ends, as x and y on the plan and the height above the floor
+        pipes: [
+            Pipe(line: HeatingSupply, corners: [(10.201, 0.421, 1.9), (9.63, 0.421, 1.9), (9.63, 0.421, 1.3), (9.32, 0.421, 1.3)]),
+            Pipe(line: HeatingReturn, corners: [(10.201, 0.495, 2.0), (9.63, 0.495, 2.0), (9.63, 0.495, 1.15), (8.88, 0.495, 1.15), (8.88, 0.381, 1.15)]),
+            Pipe(line: RefrigerantGas, corners: [(10.201, 0.561, 1.95), (10.65, 0.561, 1.95), (10.65, 0.561, 0.14), (11.03, 0.561, 0.14)]),
+            Pipe(line: RefrigerantLiquid, corners: [(10.201, 0.621, 1.9), (10.65, 0.621, 1.9), (10.65, 0.621, 0.22), (11.03, 0.621, 0.22)]),
+            Pipe(line: ColdWater, corners: [(10.205, 0.836, 1.84), (10.205, 0.975, 1.84), (10.205, 0.975, 0.0)]),
+            Pipe(line: HotWater, corners: [(10.205, 0.886, 1.78), (10.15, 0.886, 1.78), (10.15, 0.975, 1.78), (10.15, 0.975, 0.0)]),
+        ],
+        // why: the house loses about 2.8 kW at -20 °C by a rough sum of its areas and U-values, so 9 kW as in Askersund would be too much
+        details: [
+            Details(title: "Performance", rows: [
+                ("Heat at +7 °C, water 35 °C", "5.0 kW, COP 5.10"),
+                ("Heat at +2 °C, water 35 °C", "5.0 kW, COP 3.57"),
+                ("Heat at -7 °C, water 35 °C", "5.0 kW, COP 2.79"),
+                ("SCOP, water 35 / 55 °C", "5.12 / 3.63"),
+                ("Works down to", "-25 °C"),
+                ("Warmest heating water", "60 °C"),
+            ]),
+            Details(title: "Indoor unit WH-ADC0309K3E5", rows: [
+                ("Hot water tank", "185 L, stainless steel"),
+                ("Electric backup heater", "3 kW"),
+                ("Height, width, depth", "1642 × 599 × 602 mm"),
+                ("Heating connections", "R 1¼\""),
+            ]),
+            Details(title: "Outdoor unit WH-UDZ05KE5", rows: [
+                ("Height, width, depth", "795 × 875 × 320 mm"),
+                ("Weight", "55 kg"),
+                ("Sound power", "55 dB(A)"),
+                ("Power supply", "230 V, 1 phase"),
+                ("Refrigerant", "R32, 1.3 kg"),
+                ("Gas / liquid pipe", "5/8\" / 1/4\""),
+            ]),
+        ],
+    ),
+    ventilation: Ventilation(
+        name: "Komfovent Domekt R 350 V C8",
+        link: "https://www.rekuperatoriucentras.lt/rotacinis-rekuperatorius-komfovent-domekt-r-350-v-kopija",
+        prices: VentilationPrices(
+            // why: 1990 for the unit and 100 for the C6.2 panel, which is sold separately
+            unit: 2090,
+            main_duct_meter: 37,
+            silencer: 110,
+            // why: with 35 for its 160 mm connector
+            distribution_box: 220,
+            duct_meter: 3.2,
+            // why: a valve of 6 and its plenum of 20
+            valve: 26,
+            // why: a wall hood, as no price of a roof hood was found, so the roof one costs more
+            outdoor_hood: 32,
+        ),
+        // why: on the outer wall of the technical room, above the sink
+        unit: Placement(at: (10.0165, 1.7), rotation: 90),
+        height: 1.35,
+        // why: corners as x and y on the plan and the height above the floor
+        outdoor: [(10.148, 1.502, 2.3), (10.6, 1.502, 2.3)],
+        exhaust: [(9.919, 1.502, 2.86)],
+        supply: [(10.148, 1.898, 2.45), (10.148, 2.5, 2.45), (8.85, 2.5, 2.45)],
+        extract: [(9.919, 1.898, 2.45), (8.85, 1.898, 2.45)],
+        // why: 15 m³/h per person follows the Latvian LBN 231-15, and the rest is an assumption that balances both sides. A 75 mm duct carries 30 m³/h quietly
+        valves: [
+            Valve(room: "Bedroom 1", air: Supply, at: (1.3, 3.7), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Bedroom 2", air: Supply, at: (1.3, 6.3), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Supply, at: (4.6, 4.7), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Supply, at: (4.6, 7.8), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Supply, at: (6.6, 7.0), cubic_meters_per_hour: 30, ducts: 1),
+            Valve(room: "Living room and kitchen", air: Extract, at: (9.4, 6.2), cubic_meters_per_hour: 60, ducts: 2),
+            Valve(room: "Bathroom", air: Extract, at: (7.4, 2.3), cubic_meters_per_hour: 50, ducts: 2),
+            Valve(room: "Toilet", air: Extract, at: (7.5, 0.85), cubic_meters_per_hour: 25, ducts: 1),
+            Valve(room: "Technical room", air: Extract, at: (9.2, 1.1), cubic_meters_per_hour: 15, ducts: 1),
+        ],
+        details: [
+            Details(title: "Performance", rows: [
+                ("Heat recovery at 240 m³/h", "89 %"),
+                ("Outdoors -23 °C, air to rooms", "17 °C before its heater"),
+                ("Largest airflow", "346 m³/h"),
+                ("Fans at 240 m³/h", "38 W"),
+                ("Built-in air heater", "0.5 kW"),
+                ("Energy class", "A+"),
+            ]),
+            Details(title: "Unit", rows: [
+                ("Height, width, depth", "512 × 598 × 495 mm"),
+                ("Weight", "45 kg"),
+                ("Heat exchanger", "Rotor, no drain"),
+                ("Sound power of the casing", "36 dB(A)"),
+                ("Filters, supply / extract", "ePM1 60 % / ePM10 50 %"),
+                ("Connections", "4 × 160 mm"),
+                ("Free space in front", "600 mm"),
+                ("Power supply", "230 V, 5.3 A"),
+            ]),
+        ],
+    ),
+    // why: a plan and not an electrical design, which a certified electrician must make. Rules, prices and devices are those of Askersund
+    electrics: Electrics(
+        name: "Electrics",
+        // why: an assumption, as the connection to the grid is not agreed yet
+        main_breaker: 25,
+        board: Board(at: (8.2755, 2.2), height: 1.45, modules: 96),
+        prices: ElectricsPrices(
+            // why: the middle of Latvian offers of 0.18 to 0.26 with grid fees
+            kilowatt_hour: 0.22,
+            // why: from Polish price lists of 140 to 200 PLN for each point, as no Latvian one was found
+            work_point: 40,
+            cable_meter: {
+                "3x1.5": 0.97,
+                "3x2.5": 1.50,
+                // why: a guess between its neighbors
+                "3x4": 2.7,
+                "5x2.5": 2.62,
+                "5x4": 4.52,
+                "5x6": 6.43,
+                "5x10": 12.14,
+            },
+            conduit_meter: 0.58,
+            // why: a guess
+            small_parts_point: 3,
+            // why: scaled from 263 for 72 modules
+            board: 351,
+            // why: a guess
+            main_switch: 20,
+            // why: 63 A, 300 mA, selective, which LBN 261-15 asks for in houses since July 2025
+            main_leak_breaker: 176,
+            surge_arrester: 176,
+            breaker: 7,
+            leak_breaker: 30,
+            three_phase_breaker: 22,
+            three_phase_leak_breaker: 34,
+        ),
+        devices: {
+            "socket": Device(name: "Socket", shape: Socket, watts: 200, peak_share: 0.2, kilowatt_hours_per_year: 15, price: 4.5),
+            "sockets": Device(name: "Double socket", shape: DoubleSocket, watts: 200, peak_share: 0.2, kilowatt_hours_per_year: 25, price: 7.5),
+            // why: a guess
+            "outdoor_socket": Device(name: "Outdoor socket IP44", shape: Socket, watts: 1000, peak_share: 0.1, kilowatt_hours_per_year: 30, price: 10),
+            "switch": Device(name: "Switch", shape: Switch, price: 5),
+            "light": Device(name: "Ceiling light", shape: CeilingLight, watts: 18, peak_share: 0.6, kilowatt_hours_per_year: 18, price: 26),
+            // why: a guess for both lamps
+            "mirror_light": Device(name: "Mirror light IP44", shape: WallLight, watts: 10, peak_share: 0.3, kilowatt_hours_per_year: 6, price: 30),
+            "outdoor_light": Device(name: "Outdoor light IP44", shape: WallLight, watts: 10, peak_share: 1, kilowatt_hours_per_year: 20, price: 30),
+            // why: a guess, and the furniture list draws this lamp
+            "pendant": Device(name: "Pendant lamp", shape: Concealed, watts: 15, peak_share: 1, kilowatt_hours_per_year: 18, price: 60),
+            "smoke_alarm": Device(name: "Smoke alarm", shape: SmokeAlarm, watts: 1, kilowatt_hours_per_year: 4, price: 22),
+            "hood": Device(name: "Cooker hood", shape: Connection, watts: 150, kilowatt_hours_per_year: 40, price: 4.5),
+            "fridge": Device(name: "Fridge", shape: Socket, watts: 150, peak_share: 0.6, kilowatt_hours_per_year: 200, price: 4.5),
+            "dishwasher": Device(name: "Dishwasher", shape: Socket, watts: 2100, peak_share: 0.5, kilowatt_hours_per_year: 220, price: 4.5),
+            "oven": Device(name: "Oven", shape: Socket, watts: 3000, peak_share: 0.6, kilowatt_hours_per_year: 150, price: 4.5),
+            "hob": Device(name: "Induction hob", shape: Connection, watts: 7400, peak_share: 0.5, kilowatt_hours_per_year: 220, price: 4.5),
+            "washer": Device(name: "Washing machine", shape: Socket, watts: 2100, peak_share: 0.3, kilowatt_hours_per_year: 150, price: 4.5),
+            "dryer": Device(name: "Tumble dryer", shape: Socket, watts: 900, peak_share: 0.5, kilowatt_hours_per_year: 180, price: 4.5),
+            // why: 0.5 kW of its heater and 0.1 kW of its fans, and the maker gives 5.3 A
+            "ventilation": Device(name: "Ventilation unit", shape: Connection, watts: 640, kilowatt_hours_per_year: 530, price: 4.5),
+            // why: the maker gives 14.9 A at most. The share is its use at -7 °C, and the use in a year is an estimate from the size of the house
+            "heat_pump": Device(name: "Heat pump", shape: Connection, watts: 3360, peak_share: 0.55, kilowatt_hours_per_year: 2000, price: 4.5),
+            // why: the indoor unit feeds it and already counts its use. The price is a guess
+            "outdoor_unit": Device(name: "Outdoor unit of the heat pump", shape: Connection, price: 15),
+            // why: the pump alone covers the coldest days, so the heater rarely runs together with everything else
+            "backup_heater": Device(name: "Backup heater of the heat pump", shape: Connection, watts: 3000, peak_share: 0.33, kilowatt_hours_per_year: 50, price: 4.5),
+            // why: 12,000 km a year with 0.2 kWh per km
+            "wallbox": Device(name: "Car charger", shape: Wallbox, watts: 11000, kilowatt_hours_per_year: 2400, price: 650),
+            "sauna": Device(name: "Sauna or hot tub", shape: Connection, watts: 6000, peak_share: 0.5, kilowatt_hours_per_year: 700, price: 4.5),
+            // why: a negative use is electricity it makes, about 900 kWh a year for each kW of panels
+            "solar": Device(name: "Solar inverter 5 kW", shape: Connection, watts: 5000, peak_share: 0, kilowatt_hours_per_year: -4500, price: 4.5),
+        },
+        // why: the cable runs from the board to each point in this order, above the level ceiling
+        circuits: [
+            Circuit(name: "Lights, bedrooms", phase: L1, breaker: 10, points: [
+                Point(device: "switch", at: (3.5495, 4.33)),
+                Point(device: "light", at: (1.95, 2.4)),
+                Point(device: "smoke_alarm", at: (2.7, 3.2)),
+                Point(device: "switch", at: (3.5495, 7.48)),
+                Point(device: "light", at: (1.95, 6.9)),
+                Point(device: "smoke_alarm", at: (2.7, 7.3)),
+            ]),
+            Circuit(name: "Lights, hall, bathroom, technical room", phase: L2, breaker: 10, points: [
+                Point(device: "switch", at: (9.35, 3.5495)),
+                Point(device: "light", at: (9.35, 3.0)),
+                Point(device: "switch", at: (5.5845, 2.62)),
+                Point(device: "light", at: (6.7, 2.8)),
+                Point(device: "mirror_light", at: (6.2, 1.5705)),
+                Point(device: "switch", at: (5.5845, 1.33)),
+                Point(device: "light", at: (6.9, 0.8)),
+                Point(device: "mirror_light", at: (6.75, 1.4295)),
+                Point(device: "switch", at: (5.5845, 1.43)),
+                Point(device: "light", at: (4.8, 1.9)),
+                Point(device: "smoke_alarm", at: (4.8, 3.1)),
+            ]),
+            Circuit(name: "Lights, living room and kitchen", phase: L3, breaker: 10, points: [
+                Point(device: "switch", at: (5.8, 3.6905)),
+                Point(device: "light", at: (5.1, 5.2)),
+                Point(device: "light", at: (8.5, 5.2)),
+                Point(device: "light", at: (9.2, 6.9)),
+                Point(device: "pendant", at: (7.8, 7.5)),
+                Point(device: "pendant", at: (7.0, 7.5)),
+                Point(device: "smoke_alarm", at: (6.2, 6.4)),
+            ]),
+            Circuit(name: "Lights, outdoors", phase: L2, breaker: 10, points: [
+                Point(device: "switch", at: (5.5845, 1.53)),
+                Point(device: "outdoor_light", at: (5.75, 0.0)),
+                Point(device: "switch", at: (9.0, 8.664)),
+                Point(device: "outdoor_light", at: (9.4, 9.0)),
+                Point(device: "outdoor_light", at: (3.1, 9.0)),
+            ]),
+            Circuit(name: "Sockets, bedroom 1", phase: L1, breaker: 16, points: [
+                Point(device: "sockets", at: (3.5495, 3.1)),
+                Point(device: "sockets", at: (3.1, 0.336)),
+                Point(device: "sockets", at: (0.8, 0.336)),
+            ]),
+            Circuit(name: "Sockets, bedroom 2", phase: L2, breaker: 16, points: [
+                Point(device: "sockets", at: (3.5495, 7.0)),
+                Point(device: "sockets", at: (1.85, 4.5705)),
+                Point(device: "sockets", at: (0.336, 6.3)),
+                Point(device: "sockets", at: (0.336, 7.95)),
+            ]),
+            Circuit(name: "Sockets, hall and bathroom", phase: L3, breaker: 16, points: [
+                Point(device: "sockets", at: (6.75, 1.5705), height: 1.1),
+                Point(device: "socket", at: (7.15, 1.4295), height: 1.1),
+                Point(device: "sockets", at: (3.6905, 2.9)),
+            ]),
+            Circuit(name: "Sockets, living room", phase: L2, breaker: 16, points: [
+                Point(device: "sockets", at: (7.6, 3.6905)),
+                Point(device: "sockets", at: (6.95, 3.6905), cord: [(6.95, 3.725, 0.3), (6.89, 3.725, 0.3), (6.89, 3.725, 1.1)]),
+                Point(device: "sockets", at: (6.3, 3.6905)),
+                Point(device: "sockets", at: (3.6905, 5.0)),
+                Point(device: "sockets", at: (3.6905, 6.6)),
+                Point(device: "sockets", at: (3.6905, 8.55)),
+            ]),
+            Circuit(name: "Sockets, kitchen north", phase: L3, breaker: 16, points: [
+                Point(device: "sockets", at: (10.264, 4.6)),
+                Point(device: "sockets", at: (10.264, 5.42), height: 1.15),
+            ]),
+            Circuit(name: "Sockets, kitchen south", phase: L1, breaker: 16, points: [
+                Point(device: "sockets", at: (10.264, 6.8), height: 1.15),
+                Point(device: "hood", at: (10.264, 7.3), height: 2.2),
+                Point(device: "sockets", at: (10.264, 7.8), height: 1.15),
+                Point(device: "sockets", at: (9.4, 8.664)),
+            ]),
+            Circuit(name: "Sockets, technical room", phase: L2, breaker: 16, points: [
+                Point(device: "sockets", at: (10.264, 1.6), height: 1.15),
+                Point(device: "sockets", at: (10.264, 3.0)),
+                Point(device: "sockets", at: (8.2755, 1.2)),
+            ]),
+            Circuit(name: "Sockets, outdoors", phase: L3, breaker: 16, points: [
+                Point(device: "outdoor_socket", at: (10.6, 2.8), height: 0.5),
+                Point(device: "outdoor_socket", at: (3.3, 9.0), height: 0.5),
+            ]),
+            Circuit(name: "Fridge", phase: L2, breaker: 16, points: [Point(device: "fridge", at: (10.264, 8.36), cord: [(10.0, 8.36, 0.3)])]),
+            Circuit(name: "Dishwasher", phase: L2, breaker: 16, points: [Point(device: "dishwasher", at: (10.264, 5.52), cord: [(10.0, 5.52, 0.3)])]),
+            Circuit(name: "Oven", phase: L1, breaker: 16, points: [Point(device: "oven", at: (10.264, 6.94), cord: [(10.0, 6.94, 0.3)])]),
+            Circuit(name: "Hob", phase: All, breaker: 16, leak_protection: MainOnly, points: [Point(device: "hob", at: (10.264, 7.4), cord: [(10.0, 7.4, 0.3), (10.0, 7.4, 0.88)])]),
+            Circuit(name: "Washing machine", phase: L1, breaker: 16, points: [Point(device: "washer", at: (10.264, 2.25), cord: [(10.0, 2.25, 0.3)])]),
+            Circuit(name: "Tumble dryer", phase: L3, breaker: 16, points: [Point(device: "dryer", at: (10.264, 2.45), height: 1.0, cord: [(10.0, 2.45, 1.0)])]),
+            Circuit(name: "Ventilation", phase: L1, breaker: 10, leak_protection: MainOnly, points: [Point(device: "ventilation", at: (10.264, 2.03), height: 1.7, cord: [(10.252, 2.03, 1.25), (10.252, 1.9, 1.25), (10.0, 1.9, 1.25), (10.0, 1.9, 1.37)])]),
+            Circuit(name: "Heat pump", phase: L3, breaker: 16, points: [
+                Point(device: "heat_pump", at: (10.264, 1.02), height: 1.8, cord: [(10.0, 1.02, 1.8), (10.0, 0.75, 1.8), (10.0, 0.75, 1.64)]),
+                Point(device: "outdoor_unit", at: (10.6, 1.4), height: 0.7, cord: [(10.612, 1.4, 0.5), (11.0, 1.4, 0.5)]),
+            ]),
+            Circuit(name: "Backup heater", phase: L2, breaker: 16, leak_protection: MainOnly, points: [Point(device: "backup_heater", at: (10.264, 1.12), height: 1.9, cord: [(9.9, 1.12, 1.9), (9.9, 0.7, 1.9), (9.9, 0.7, 1.64)])]),
+            Circuit(name: "Car charger", phase: All, breaker: 16, stage: Later, points: [Point(device: "wallbox", at: (10.6, 4.5))]),
+            Circuit(name: "Sauna or hot tub", phase: All, breaker: 16, stage: Later, points: [Point(device: "sauna", at: (2.7, 9.0), height: 0.5)]),
+            Circuit(name: "Solar panels", phase: All, breaker: 16, leak_protection: MainOnly, stage: Later, points: [Point(device: "solar", at: (8.2755, 1.3), height: 1.6)]),
+        ],
+    ),
+)
