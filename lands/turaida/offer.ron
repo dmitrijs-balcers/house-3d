@@ -1,0 +1,14 @@
+(
+    link: "https://www.ss.lv/msg/lv/real-estate/plots-and-lands/riga-region/krimuldas-pag/turaida/ocnjo.html",
+    price: 47999,
+    updated: "28.12.2026",
+    // why: these are the words of the seller, which nobody has checked
+    details: [
+        ("Purpose", "Private house"),
+        ("Area", "4.4 ha, mostly forest"),
+        ("Open meadow", "About 1.2 ha"),
+        ("Water", "Vikmeste stream on the boundary"),
+        ("Terrain", "Hilly"),
+        ("Turaida center", "4 min by car"),
+    ],
+)

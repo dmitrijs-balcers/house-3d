@@ -18,6 +18,9 @@ pub(crate) struct Survey {
     pub(crate) outlines: Vec<Vec<Vec2>>,
     pub(crate) road_edges: Vec<(Vec2, Vec2)>,
     pub(crate) roads: Vec<Road>,
+    // why: a survey imported before streams were read has none
+    #[serde(default)]
+    pub(crate) streams: Vec<Stream>,
     pub(crate) buildings: Vec<Building>,
     pub(crate) trees: Vec<Tree>,
     pub(crate) bushes: Vec<Bush>,
@@ -28,6 +31,13 @@ pub(crate) struct Survey {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Road {
     pub(crate) name: String,
+    pub(crate) width: f32,
+    pub(crate) line: Vec<Vec2>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Stream {
     pub(crate) width: f32,
     pub(crate) line: Vec<Vec2>,
 }

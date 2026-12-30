@@ -213,9 +213,9 @@ fn borders(line: &[Vec2], width: f32) -> Vec<(Vec2, Vec2)> {
         .collect()
 }
 
-fn strip_mesh(line: &[Vec2], width: f32, ground: &ElevationGrid, lift: f32) -> Mesh {
+pub(super) fn strip_rows(line: &[Vec2], width: f32) -> Vec<(Vec2, Vec2)> {
     let borders = borders(line, width);
-    let rows: Vec<(Vec2, Vec2)> = pairs(&borders)
+    pairs(&borders)
         .flat_map(|((left, right), (next_left, next_right))| {
             let length = left.distance(next_left).max(right.distance(next_right));
             points_along(Vec2::ZERO, Vec2::X * length, STRIP_SPACING_METERS)
@@ -224,7 +224,11 @@ fn strip_mesh(line: &[Vec2], width: f32, ground: &ElevationGrid, lift: f32) -> M
                 .map(move |share| (left.lerp(next_left, share), right.lerp(next_right, share)))
         })
         .chain(borders.last().copied())
-        .collect();
+        .collect()
+}
+
+fn strip_mesh(line: &[Vec2], width: f32, ground: &ElevationGrid, lift: f32) -> Mesh {
+    let rows = strip_rows(line, width);
     let positions: Vec<Vec3> = rows
         .iter()
         .flat_map(|&(left, right)| {

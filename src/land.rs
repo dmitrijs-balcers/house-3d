@@ -9,6 +9,7 @@ pub(crate) mod parcel;
 pub(crate) mod road;
 pub(crate) mod scene;
 pub(crate) mod site;
+pub(crate) mod stream;
 pub(crate) mod survey;
 pub(crate) mod terrain;
 pub(crate) mod tool_options;
@@ -87,6 +88,7 @@ pub fn plugin(app: &mut App) {
         site::plugin,
         tree::plugin,
         road::plugin,
+        stream::plugin,
         neighbor::plugin,
         edit::plugin,
         toolbar::plugin,

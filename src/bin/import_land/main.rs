@@ -14,6 +14,8 @@ mod roads;
 #[path = "../../save.rs"]
 mod save;
 mod shapefile;
+mod streams;
+mod street_map;
 #[path = "../../land/survey.rs"]
 mod survey;
 
@@ -26,7 +28,7 @@ use polygon::{area_around, contains, grid_points};
 use raster::Raster;
 use ron::ser::PrettyConfig;
 use std::{env, error::Error, fs, path::Path};
-use survey::{Building, Bush, Heights, LANDS_FOLDER, Road, SURVEY_FILE, Survey, Tree};
+use survey::{Building, Bush, Heights, LANDS_FOLDER, Road, SURVEY_FILE, Stream, Survey, Tree};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -103,7 +105,9 @@ fn import(parcel: &str, name: &str) -> Result<Survey> {
     let scan = laser::scan(origin, parcel_box, area.inflate(SCAN_MARGIN_METERS))?;
     let ground = ground::ground(&scan.points, area)?;
     let points = above_ground(&scan.points, &ground);
-    let roads = roads::roads(origin, area)?;
+    let ways = street_map::ways(origin, area)?;
+    let roads = roads::roads(&ways, origin, area);
+    let streams = streams::streams(&ways, origin, area, &ground);
     let streets = other_parcels
         .iter()
         .filter(|rings| !shared_edges(&outlines, rings).is_empty())
@@ -127,7 +131,7 @@ fn import(parcel: &str, name: &str) -> Result<Survey> {
             format!(
                 "Ground, trees and bushes: Latvian Geospatial Information Agency (LGIA), laser scan {year}, CC0 1.0"
             ),
-            "Roads: OpenStreetMap contributors, ODbL".to_owned(),
+            "Roads and streams: OpenStreetMap contributors, ODbL".to_owned(),
         ],
         road_edges: shared_edges(&outlines, &road_parcels)
             .into_iter()
@@ -138,6 +142,7 @@ fn import(parcel: &str, name: &str) -> Result<Survey> {
             .map(|ring| ring.into_iter().map(rounded).collect())
             .collect(),
         roads: roads.into_iter().map(rounded_road).collect(),
+        streams: streams.into_iter().map(rounded_stream).collect(),
         buildings: buildings.into_iter().map(rounded_building).collect(),
         trees: trees.into_iter().map(rounded_tree).collect(),
         bushes: bushes.into_iter().map(rounded_bush).collect(),
@@ -224,6 +229,13 @@ fn rounded_road(road: Road) -> Road {
     }
 }
 
+fn rounded_stream(stream: Stream) -> Stream {
+    Stream {
+        line: stream.line.into_iter().map(rounded).collect(),
+        ..stream
+    }
+}
+
 fn rounded_building(building: Building) -> Building {
     Building {
         outline: building.outline.into_iter().map(rounded).collect(),
@@ -261,12 +273,13 @@ fn summary(survey: &Survey) -> String {
         count => format!("{count} edges on a road parcel"),
     };
     format!(
-        "{LANDS_FOLDER}/{}/{SURVEY_FILE}: {} trees and {} m2 of bushes on the parcel, {road}; {} trees, {} roads and {} buildings in all",
+        "{LANDS_FOLDER}/{}/{SURVEY_FILE}: {} trees and {} m2 of bushes on the parcel, {road}; {} trees, {} roads, {} streams and {} buildings in all",
         survey.name,
         trees.count(),
         bushes.count(),
         survey.trees.len(),
         survey.roads.len(),
+        survey.streams.len(),
         survey.buildings.len()
     )
 }
