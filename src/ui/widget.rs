@@ -6,7 +6,11 @@ use bevy::{
     picking::hover::{HoverMap, Hovered},
     prelude::*,
     ui::{Checkable, Checked, UiSystems},
-    ui_widgets::{Button, ControlOrientation, ScrollArea, Scrollbar, ScrollbarThumb},
+    ui_widgets::{
+        Button, ControlOrientation, ScrollArea, Scrollbar, ScrollbarThumb, Slider,
+        SliderOrientation, SliderPrecision, SliderRange, SliderStep, SliderThumb, SliderValue,
+        TrackClick,
+    },
     window::RequestRedraw,
 };
 
@@ -45,6 +49,8 @@ const BLEED_PIXELS: f32 = 6.0;
 const RING_PIXELS: f32 = 2.0;
 const SWITCH_WIDTH_PIXELS: f32 = 26.0;
 const THUMB_PIXELS: f32 = 12.0;
+const SLIDER_PIXELS: f32 = 16.0;
+const SLIDER_TRACK_PIXELS: f32 = 4.0;
 const SCROLLBAR_PIXELS: f32 = 4.0;
 const SHORTEST_SCROLL_THUMB_PIXELS: f32 = 16.0;
 const GRIP_PIXELS: f32 = 16.0;
@@ -59,6 +65,7 @@ enum Variant {
     Item,
     Tab,
     Thumbnail,
+    Slider,
 }
 
 impl Variant {
@@ -86,7 +93,12 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                (style_controls, style_tab_labels, style_switches)
+                (
+                    style_controls,
+                    style_tab_labels,
+                    style_switches,
+                    place_slider_thumbs,
+                )
                     .in_set(Style)
                     .before(UiSystems::Prepare),
                 color_scrollbars.after(UiSystems::Layout),
@@ -160,6 +172,20 @@ fn style_switches(
             track.justify_content = side;
         }
         background.set_if_neq(BackgroundColor(color));
+    }
+}
+
+fn place_slider_thumbs(
+    sliders: Query<(Entity, &SliderValue, &SliderRange), Changed<SliderValue>>,
+    children: Query<&Children>,
+    mut thumbs: Query<&mut Node, With<SliderThumb>>,
+) {
+    for (slider, value, range) in &sliders {
+        for child in children.iter_descendants(slider) {
+            if let Ok(mut thumb) = thumbs.get_mut(child) {
+                thumb.left = percent(range.thumb_position(value.0) * 100.0);
+            }
+        }
     }
 }
 
@@ -598,6 +624,78 @@ pub(crate) fn small_button(name: &str) -> impl Bundle {
         ),
         BorderColor::all(BORDER),
         children![label(name)],
+    )
+}
+
+pub(crate) fn slider(name: &str, largest: f32, step: f32) -> impl Bundle {
+    let line = |right_pixels, height_pixels| Node {
+        position_type: PositionType::Absolute,
+        left: px(0),
+        right: px(right_pixels),
+        height: px(height_pixels),
+        border_radius: BorderRadius::MAX,
+        ..default()
+    };
+    (
+        // why: a screen reader cannot tell what the slider changes
+        AccessibleLabel::new(name),
+        Slider {
+            track_click: TrackClick::Snap,
+            orientation: SliderOrientation::Horizontal,
+        },
+        SliderRange::new(0.0, largest),
+        SliderStep(step),
+        SliderPrecision(0),
+        TabIndex(0),
+        Hovered::default(),
+        Variant::Slider,
+        Node {
+            height: px(SLIDER_PIXELS),
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::MAX,
+            ..default()
+        },
+        BackgroundColor(Color::NONE),
+        focus_ring(Color::NONE),
+        children![
+            (line(0.0, SLIDER_TRACK_PIXELS), BackgroundColor(INPUT)),
+            // why: the thumb travels its own width less than the track
+            (
+                line(THUMB_PIXELS, THUMB_PIXELS),
+                children![(
+                    SliderThumb,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(THUMB_PIXELS),
+                        height: px(THUMB_PIXELS),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BackgroundColor(PRIMARY),
+                )],
+            ),
+        ],
+    )
+}
+
+pub(crate) fn dial(name: &str, pixels: f32) -> impl Bundle {
+    (
+        // why: a screen reader cannot read a needle
+        AccessibleLabel::new(name),
+        control(
+            Variant::Ghost,
+            Node {
+                width: px(pixels),
+                height: px(pixels),
+                flex_shrink: 0.0,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::MAX,
+                ..default()
+            },
+        ),
+        BorderColor::all(INPUT),
     )
 }
 

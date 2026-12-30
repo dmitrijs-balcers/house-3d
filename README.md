@@ -33,6 +33,15 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | E | Show or hide the electrics in either view: cables, circuits, load, use and price |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 
+The card at the top in the middle holds the compass and, in the 3D view, the clock:
+
+| Input | Action |
+| --- | --- |
+| Drag the upper slider, or click on it | Change the time of day in steps of 5 minutes. ← and → do the same after Tab |
+| Drag the lower slider, or click on it | Change the day of the year |
+| Now | Set the clock to the current date and time |
+| Click the compass | Turn the 3D view to the north |
+
 With a land, the 3D view has more controls:
 
 | Input | Action |
@@ -73,6 +82,17 @@ The cable of a circuit is the thinnest that its breaker protects in an insulated
 The card at the top left shows the house name and total room area. Its controls do the same as P, T, H, O, W and E, and it lists only the controls and mouse gestures that work in the current view.
 
 While the walls are colored by type, a card beside it explains the colors: exterior, load-bearing interior, non-load-bearing interior and outdoor walls. For each type in the house it shows the number of walls in the house file, their thickness and the price of their materials. Walls without a role in the house file keep their textures. The card of a selected wall names its type too.
+
+## Sun, moon and night
+
+The sun and the moon stand where they really are at the date and time of the clock, so the shadows show which rooms and which parts of the garden get sun. The app starts on 21 June at 16:00. The clock shows Latvian time, with summer time. With a land, the place comes from its survey and north follows the turn of the house. Without one, the house stands in Riga with the top of its plan to the north.
+
+The compass shows north, and a yellow and a blue dot for the directions of the sun and the moon while they are above the horizon. The lines below the clock give their direction and height, and how much of the moon is lit.
+
+From sunset to sunrise the lights in the `electrics` of the house file are on, without those planned for later. A house without electrics stays dark. The plan view always has the same daylight.
+
+- Trees, slopes and the neighboring houses on the land cast shadows. Everything beyond it is a flat horizon.
+- The sun and the moon are drawn about three times as large as they look in reality. Moonlight and lamps are much stronger than real ones beside daylight, so this does not show how well a room is lit.
 
 ## Land
 
@@ -168,10 +188,21 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 - `src/land/tree.rs`: trees and bushes, and which of them must go
 - `src/land/tree_model.rs`: guesses the species of a tree from its shape, and grows its model
 - `src/land/foliage.rs`: paints the twigs and bark for the tree models
-- `src/land/scene.rs`: lawn, sun and sky
+- `src/land/scene.rs`: the flat lawn of a house without a land
 - `src/land/edit.rs`: clicks that choose the driveway entry and edit trees
 - `src/land/card.rs`: the card with the numbers and controls of the land, and the offer beside it
 - `src/land/offer.rs`: reads `offer.ron`, the price and link of a land for sale
+
+### `src/sky/`, sun, moon and night
+
+- `src/sky.rs`: the directions of the sun, the moon and north in the 3D view
+- `src/sky/clock.rs`: the date and time in Latvia
+- `src/sky/orbits.rs`: where the sun and the moon stand at a time and place
+- `src/sky/daylight.rs`: sunlight, moonlight, the color of the sky and shadows
+- `src/sky/bodies.rs`: draws the sun and the moon with its phase
+- `src/sky/lamps.rs`: turns on the lights of the house at night
+- `src/sky/compass.rs`: the compass
+- `src/sky/card.rs`: the card with the compass and the clock
 
 ### `src/inspect/`, looking into a selected part
 
@@ -197,6 +228,7 @@ Each folder in `src` holds one area, and the file with the same name beside it c
 - `src/ui/link.rs`: links in the cards that open in the browser
 - `src/ui/details.rs`: the rows of text that a house file gives for its equipment
 - `src/geometry/polygon.rs`: polygon math, shared by the app and the importer
+- `src/geometry/projection.rs`: turns places in the Latvian grid into latitude and longitude, shared by the app and the importer
 - `src/geometry/outline.rs`: simple polygons, their area and meshes
 - `src/geometry/mesh.rs`: triangle meshes from rows of points
 - `src/geometry/placement.rs`: turns a place on the plan into a place in the 3D view

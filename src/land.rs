@@ -170,7 +170,7 @@ mod tests {
             survey::Heights,
             terrain::Boundary,
         },
-        save,
+        save, sky,
         surfaces::surface::Surfaces,
         view::{camera::Orbit, layers::LAWN_LAYER},
     };
@@ -232,7 +232,7 @@ mod tests {
         .init_resource::<Surfaces>()
         .add_message::<RequestRedraw>()
         .insert_resource(house::askersund())
-        .add_plugins((camera::plugin, scene::plugin, site::plugin));
+        .add_plugins((camera::plugin, scene::plugin, site::plugin, sky::plugin));
         app
     }
 

@@ -26,7 +26,7 @@ const PANEL_METERS: f32 = 0.02;
 const PANEL_GAP_METERS: f32 = 0.01;
 const LEG_METERS: f32 = 0.035;
 const PLINTH_HEIGHT_METERS: f32 = 0.08;
-const PENDANT_BOTTOM_METERS: f32 = 1.75;
+pub(crate) const PENDANT_BOTTOM_METERS: f32 = 1.75;
 const CORD_METERS: f32 = 0.01;
 // why: door panels seen from above would only double the edge of their cabinet
 const THINNEST_DRAWN_METERS: f32 = PANEL_METERS + 0.001;

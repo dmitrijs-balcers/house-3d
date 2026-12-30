@@ -57,7 +57,7 @@ pub fn plugin(app: &mut App) {
                 move_land
                     .run_if(resource_exists_and_changed::<HousePlace>)
                     .after(LandSystems::Place)
-                    .before(TransformSystems::Propagate),
+                    .before(LandSystems::Grade),
                 grade.in_set(LandSystems::Grade),
                 (drape_terrain, drape_boundary)
                     .run_if(resource_exists_and_changed::<Ground>)

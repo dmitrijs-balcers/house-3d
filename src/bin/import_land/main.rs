@@ -7,6 +7,7 @@ mod laser;
 mod plants;
 #[path = "../../geometry/polygon.rs"]
 mod polygon;
+#[path = "../../geometry/projection.rs"]
 mod projection;
 mod raster;
 mod roads;

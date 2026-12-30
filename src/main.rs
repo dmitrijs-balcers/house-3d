@@ -8,6 +8,7 @@ mod installations;
 mod land;
 mod plan;
 mod save;
+mod sky;
 mod surfaces;
 mod ui;
 mod view;
@@ -37,6 +38,7 @@ fn main() -> AppExit {
             hud::plugin,
             inspect::plugin,
             land::plugin,
+            sky::plugin,
             #[cfg(feature = "hotpatching")]
             code_reload::plugin,
         ))

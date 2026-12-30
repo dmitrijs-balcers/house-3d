@@ -150,6 +150,10 @@ impl Orbit {
         self.yaw += turned;
     }
 
+    pub(crate) fn face(&mut self, heading: Vec3) {
+        self.yaw = (-heading.x).atan2(-heading.z);
+    }
+
     fn has_lost_house(&self) -> bool {
         self.target.length() > LOST_HOUSE_METERS || self.distance > LOST_HOUSE_DISTANCE
     }
@@ -282,6 +286,16 @@ mod tests {
 
         assert!((to_target.length() - ORBIT.distance).abs() < 1e-4);
         assert!(transform.forward().dot(to_target.normalize()) > 0.9999);
+    }
+
+    #[test]
+    fn camera_faces_the_heading_it_is_turned_to() {
+        for heading in [Vec3::NEG_Z, Vec3::X, Vec3::new(-0.6, 0.0, 0.8)] {
+            let mut orbit = ORBIT;
+            orbit.face(heading);
+            let forward = orbit.transform(View::Orbit).forward().with_y(0.0);
+            assert!(forward.normalize().abs_diff_eq(heading, 1e-5));
+        }
     }
 
     #[test]
