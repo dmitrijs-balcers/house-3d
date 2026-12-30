@@ -1,0 +1,14 @@
+(
+    link: "https://www.city24.lv/real-estate/land-lots-for-sale/adazu-pag-baltezers-baltezera-iela/1491132",
+    price: 110000,
+    updated: "24.06.2026",
+    // why: these are the words of the seller, which nobody has checked
+    details: [
+        ("Purpose", "Private house"),
+        ("Electricity", "On the plot"),
+        ("Water and sewage", "On the plot"),
+        ("Gas", "At the boundary"),
+        ("Access road", "Asphalt"),
+        ("Building permit", "Yes"),
+    ],
+)

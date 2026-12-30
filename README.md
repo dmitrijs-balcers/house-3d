@@ -6,9 +6,13 @@ A small, light house planner for macOS, made with Rust and Bevy.
 
     cargo run --release
 
-This opens `houses/askersund.ron`. To open another house, give its file:
+This opens `houses/askersund.ron` on a flat lawn. To change the house or the land, click its name at the top left. The lists show every file in `houses/` and every folder in `lands/`. Any house goes with any land.
 
-    cargo run --release -- houses/my-house.ron
+To start with another house and land, give their paths:
+
+    cargo run --release -- houses/askersund.ron lands/baltezers
+
+Without a land the house stands on a flat lawn.
 
 The first build compiles all of Bevy and takes a few minutes. Later builds are much faster.
 
@@ -20,13 +24,27 @@ The first build compiles all of Bevy and takes a few minutes. Later builds are m
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
 | Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the card at the top right, and see its layers in the 3D view. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the distribution board, a socket, a switch or a light to see the electrics |
-| Escape, or a click elsewhere | Close the texture card |
+| Escape, or a click elsewhere | Close the texture card, or the list of houses or lands |
+| Tab, then Space or Enter | Move between the controls and use them |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
 | H | Show or hide the roofs. The plan view always hides them |
 | O | Open or close all doors, the front door included |
 | E | Show or hide the electrics in either view: cables, circuits, load, use and price |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
+
+With a land, the 3D view has more controls:
+
+| Input | Action |
+| --- | --- |
+| G, then left-drag | Move the house. The land is graded again when the house rests |
+| Q and R | Turn the house by 5° to the left and right, or by 1° with Shift |
+| ↑ and ↓ | Raise or lower the floor by 0.1 m. Auto in the card lets it follow the ground again |
+| D, then click | Move the driveway entry to the nearest point where a road touches the parcel, drawn in blue |
+| F, then click | Click a tree that is gone in reality to remove it, or empty ground to add a tree of 15 m with a crown of 5 m. To move a tree, remove it and add it elsewhere |
+| Z | Undo the last edit of a tree, while editing trees |
+| C | Hide or show the trees and bushes to clear, to see the land after the work |
+| Escape, or the same key again | Stop moving, choosing or editing |
 
 The house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays.
 
@@ -56,57 +74,139 @@ The card at the top left shows the house name and total room area. Its controls 
 
 While the walls are colored by type, a card beside it explains the colors: exterior, load-bearing interior, non-load-bearing interior and outdoor walls. For each type in the house it shows the number of walls in the house file, their thickness and the price of their materials. Walls without a role in the house file keep their textures. The card of a selected wall names its type too.
 
+## Land
+
+The land shows the ground, trees and bushes of a laser scan, the parcel boundary in red, the roads, and the neighboring houses as gray blocks. North is at the top of the house plan until the house is turned. The plan view shows only the house.
+
+The ground is graded around the house: level up to 1 m from it, then with banks that rise or fall 1 m over 2 m. A driveway 3.5 m wide runs from the road to the house with an even slope. The floor follows the mean height of the ground under the house until it is raised or lowered.
+
+The card at the bottom left shows the parcel number and area, the distance from the walls to the boundary, the plants to clear, the soil to dig and to fill, and the length and slope of the driveway. It warns when any part of the house, its terrace or its paving crosses the boundary. While a part of the house is selected, the cards of the part take its place.
+
+Trees on the parcel have a color. Red ones must go, because their trunk is within 3 m of the house or the driveway. Orange ones are at risk, because the work reaches their roots, which are taken to be as wide as the crown. The others keep their natural colors and stay. The card counts only trees and bushes on the parcel.
+
+Each land has a folder in `lands/`. `survey.ron` holds the open data and `site.ron` holds your decisions: the place of the house, the driveway entry and the edited trees. The app writes `site.ron` after each change, and a new import does not touch it. To start over, delete it.
+
+If the land is for sale, write `offer.ron` in the same folder by hand, as in `lands/baltezers/offer.ron`: the link to the advertisement, the price in euros, the day it was updated, and any details. The arrow beside the title of the card then opens the advertisement, and a card beside it shows the price and the details. The app does not follow later changes of the advertisement.
+
+### Import another plot
+
+Find the 11-digit cadastral number of the land parcel, for example on [kadastrs.lv](https://www.kadastrs.lv/), and choose a folder name:
+
+    cargo run --release --bin import_land -- 80440130409 baltezers
+
+This works for plots in Latvia. It downloads the parcels and buildings of the municipality, the laser scan around the plot and the roads, and writes `lands/baltezers/survey.ron`. The downloads stay in `target/land-cache`. Delete that folder to get newer data.
+
+### Limits
+
+- The ground and plants are as old as the scan, and the card shows its year. For Baltezers it is 2015, so trees have grown, fallen or been felled since. If the plot lies on scans of several years, it is the oldest.
+- The import reads one municipality. Near its border, houses and road parcels on the other side are missing, and the import says so.
+- Where no scan is published, as at the sea, the ground is a guess without plants, and the import says so.
+- Trees are estimated from the shape of their crowns. Crowns that touch can count as one tree, wide crowns as two, and small trees under tall ones are missed. Count the trees on site before planning to fell them.
+- The height, the width of the crown and the height where it starts are measured for each tree, but the species is a guess from that shape: a tall bare trunk makes a pine, a slender crown a spruce, a wide one a birch, and a low wide one a young broadleaf tree.
+- Bushes are square meters with low plants, and may include fences.
+- This is not a surveyor's plan. The boundary and heights are not precise enough to build by, and the scan knows nothing about pipes, cables, protection zones or building rules.
+- Private streets are ordinary land in the cadastre. A neighboring parcel counts as a street when a road from OpenStreetMap covers more than 15 % of it, so check the blue line on site.
+- A road beside the parcel is not a permit to connect a driveway to it. The owner of the road decides about that.
+- The soil leaves out the pit of the foundation and topsoil. The driveway does not avoid trees, and its slope is not checked.
+- Road widths are mostly typical values, and buildings missing in the scan are drawn 4 m high.
+
+Parcels and buildings are open data of the State Land Service of Latvia (CC BY 4.0), the scan is from the Latvian Geospatial Information Agency (CC0), and roads are © OpenStreetMap contributors (ODbL). Links are in `assets/CREDITS.md`.
+
 ## Code
 
+Each folder in `src` holds one area, and the file with the same name beside it combines its plugins.
+
+### Start
+
 - `src/main.rs`: window and app setup
-- `src/camera.rs`: orbit and plan cameras
-- `src/scene.rs`: lawn, sun and sky
-- `src/surface.rs`: textured materials that all parts share
-- `src/mipmap.rs`: smaller texture copies, so distant patterns do not shimmer
-- `src/loading.rs`: redraws until textures and models are loaded
+- `src/save.rs`: replaces a file as a whole, so a crash cannot leave half of it
 - `src/code_reload.rs`: rebuilds the house and the card after a code change, only with the `hotpatching` feature
+
+### `src/house/`, the parts of the house
+
 - `src/house.rs`: house files, shared values, loading and reload
-- `src/wall.rs`: wall block, split around its openings
-- `src/cutaway.rs`: the layers of the selected part in the 3D view
-- `src/wall_role.rs`: colors walls by type, and the card that explains the colors
-- `src/opening.rs`: windows with frames, doors and gaps
-- `src/door.rs`: opens and closes all doors, with the animation
-- `src/outline.rs`: simple polygons, their area and meshes
-- `src/slab.rs`: floor slabs, terraces and steps
-- `src/room.rs`: rooms, their floors and areas
+- `src/house/wall.rs`: wall block, split around its openings
+- `src/house/opening.rs`: windows with frames, doors and gaps
+- `src/house/door.rs`: opens and closes all doors, with the animation
+- `src/house/slab.rs`: floor slabs, terraces and steps
+- `src/house/room.rs`: rooms, their floors and areas
+- `src/house/roof.rs`: gable and flat roofs, and the walls raised under them
+- `src/house/post.rs`: posts
+- `src/house/fence.rs`: terrace fences
+- `src/house/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes or glTF models
+- `src/house/layer.rs`: materials, the layers of walls, roofs and slabs, and their U-value
+- `src/house/panel.rs`: the flat faces of a part, cut into steps that show its layers
+- `src/house/price.rs`: estimates the price of materials for a part and for the whole house
+- `src/house/paintable.rs`: parts that can be selected, and the textures that suit them
+- `src/house/repaint.rs`: writes a new texture into the text of a house file, and keeps the rest of the file as it is
+
+### `src/installations/`, what runs through the house
+
+- `src/installations/heat_pump.rs`: the heat pump of the house file, its pipes and the card with its details
+- `src/installations/heat_pump_model.rs`: the shapes of the indoor and outdoor unit and their connections
+- `src/installations/floor_heating.rs`: the manifold, and the pipe loops of each room
+- `src/installations/ventilation.rs`: the ventilation of the house file, the routes of its ducts and the cards with its details
+- `src/installations/ventilation_model.rs`: the shapes of the unit, distribution boxes, valves and hoods
+- `src/installations/electrics.rs`: the electrics of the house file, their load, use, price and checks, and their cables in the 3D view
+- `src/installations/electrics_model.rs`: the shapes of the distribution board and the devices
+- `src/installations/electrics_card.rs`: the cards with the load, use, price and circuits
+- `src/installations/electrics_plan.rs`: the symbols, cables and circuit numbers in the plan view
+- `src/installations/circuit.rs`: circuits with their devices, cable routes, cable sizes and voltage drop
+- `src/installations/circuit_hover.rs`: shows only the cables of the circuit under the mouse in a card
+- `src/installations/equipment.rs`: metal, plastic and foam pieces such as valves and nuts, merged into one mesh per material
+
+### `src/land/`, everything around the house
+
+- `src/land.rs`: opens a land and holds its survey, parcel and ground
+- `src/land/survey.rs`: the format of `survey.ron`, shared by the app and the importer
+- `src/land/site.rs`: the place of the house on the land, moving it, and `site.ron`
+- `src/land/parcel.rs`: the shape of the parcel, which may have holes
+- `src/land/grading.rs`: heights of the ground, banks around the house and driveway, and the soil moved
+- `src/land/terrain.rs`: shapes and draws the ground, draws the boundary, and moves the land under the house
+- `src/land/road.rs`: roads and the driveway
+- `src/land/neighbor.rs`: the neighboring houses
+- `src/land/tree.rs`: trees and bushes, and which of them must go
+- `src/land/tree_model.rs`: guesses the species of a tree from its shape, and grows its model
+- `src/land/foliage.rs`: paints the twigs and bark for the tree models
+- `src/land/scene.rs`: lawn, sun and sky
+- `src/land/edit.rs`: clicks that choose the driveway entry and edit trees
+- `src/land/card.rs`: the card with the numbers and controls of the land, and the offer beside it
+- `src/land/offer.rs`: reads `offer.ron`, the price and link of a land for sale
+
+### `src/inspect/`, looking into a selected part
+
+- `src/inspect/selection.rs`: what a click does, the selected part and its blue edges
+- `src/inspect/reveal.rs`: shows cards and insides for the selected part, and removes them with the selection
+- `src/inspect/cutaway.rs`: the layers of the selected part in the 3D view
+- `src/inspect/build_up.rs`: the card that shows the layers of the selected part
+- `src/inspect/measure.rs`: the card with the area of the selected part and the price
+- `src/inspect/picker.rs`: the card that changes the texture of the selected part
+- `src/inspect/wall_role.rs`: colors walls by type, and the card that explains the colors
+
+### The rest
+
 - `src/plan.rs`: the plan view, a flat black and white drawing made from the same house
-- `src/roof.rs`: gable and flat roofs, and the walls raised under them
-- `src/post.rs`: posts
-- `src/fence.rs`: terrace fences
-- `src/fixture.rs`: furniture, kitchen, bathroom and technical fixtures, built from boxes or glTF models
-- `src/heat_pump.rs`: the heat pump of the house file, its pipes and the card with its details
-- `src/heat_pump_model.rs`: the shapes of the indoor and outdoor unit and their connections
-- `src/floor_heating.rs`: the manifold, and the pipe loops of each room
-- `src/ventilation.rs`: the ventilation of the house file, the routes of its ducts and the cards with its details
-- `src/ventilation_model.rs`: the shapes of the unit, distribution boxes, valves and hoods
-- `src/electrics.rs`: the electrics of the house file, their load, use, price and checks, and their cables in the 3D view
-- `src/circuit.rs`: circuits with their devices, cable routes, cable sizes and voltage drop
-- `src/circuit_hover.rs`: shows only the cables of the circuit under the mouse in a card
-- `src/electrics_card.rs`: the cards with the load, use, price and circuits
-- `src/electrics_plan.rs`: the symbols, cables and circuit numbers in the plan view
-- `src/electrics_model.rs`: the shapes of the distribution board and the devices
-- `src/details.rs`: the rows of text that a house file gives for its equipment
-- `src/equipment.rs`: metal, plastic and foam pieces such as valves and nuts, merged into one mesh per material
-- `src/tube.rs`: pipes with rounded bends
-- `src/rounded.rs`: boxes with rounded edges
-- `src/placement.rs`: turns a place on the plan into a place in the 3D view
-- `src/link.rs`: links in the cards that open in the browser
 - `src/hud.rs`: the card over the view, with the house name, controls and mouse hints
-- `src/selection.rs`: the part selected by a click, and its blue edges
-- `src/picker.rs`: the card that changes the texture of the selected part
-- `src/measure.rs`: the card with the area of the selected part and the price
-- `src/price.rs`: estimates the price of materials for a part and for the whole house
-- `src/layer.rs`: materials, the layers of walls, roofs and slabs, and their U-value
-- `src/build_up.rs`: the card that shows the layers of the selected part
-- `src/reveal.rs`: shows cards and insides for the selected part, and removes them with the selection
-- `src/paintable.rs`: parts whose texture can change, the textures that suit them, and the edit of the house file
-- `src/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
+- `src/hud/switcher.rs`: the lists that open another house or land
+- `src/view/camera.rs`: orbit and plan cameras, and the style of the plan
+- `src/view/layers.rs`: render layers, and the surroundings that hide while a slab is open
+- `src/surfaces/surface.rs`: textured materials that all parts share
+- `src/surfaces/mipmap.rs`: smaller texture copies, so distant patterns do not shimmer
+- `src/surfaces/loading.rs`: redraws until textures and models are loaded
+- `src/ui/widget.rs`: colors, font, switches and tabs in the style of [shadcn/ui](https://ui.shadcn.com/)
+- `src/ui/link.rs`: links in the cards that open in the browser
+- `src/ui/details.rs`: the rows of text that a house file gives for its equipment
+- `src/geometry/polygon.rs`: polygon math, shared by the app and the importer
+- `src/geometry/outline.rs`: simple polygons, their area and meshes
+- `src/geometry/mesh.rs`: triangle meshes from rows of points
+- `src/geometry/placement.rs`: turns a place on the plan into a place in the 3D view
+- `src/geometry/tube.rs`: pipes with rounded bends
+- `src/geometry/rounded.rs`: boxes with rounded edges
+- `src/bin/import_land/`: a separate program that makes `survey.ron` from open data
+### Other folders
+
 - `assets/`: textures and models, all CC0, and the Geist font under the OFL. Sources are in `assets/CREDITS.md`
+- `lands/`: one folder per land, with `survey.ron` from open data `site.ron` with your decisions and `offer.ron` with the price
 - `houses/`: one text file per house, including its finishes and the height of the ground. Coordinates are meters on the plan: `x` to the right, `y` down the drawing. An opening's `at` is its distance from the start of its wall.
 
 1 unit = 1 meter. Y is up.
@@ -179,6 +279,10 @@ To see code changes without restarting the app, install the Dioxus CLI once. Its
 Then start the app with it:
 
     touch src/main.rs && dx serve --hot-patch --features hotpatching
+
+To open the house on a land, pass both paths, because `dx` starts the app without them:
+
+    touch src/main.rs && dx serve --hot-patch --features hotpatching --args "houses/askersund.ron lands/baltezers"
 
 Without the `touch`, `dx` 0.7.10 fails with "Missing linker args" when nothing has changed since its last build.
 

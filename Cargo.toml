@@ -3,6 +3,7 @@ name = "house-3d"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
+default-run = "house-3d"
 
 [dependencies]
 # why: default features are off to keep the app small, and "multi_threaded" is left out to save memory
@@ -27,6 +28,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
 ] }
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [features]
 # why: swaps edited code into the running app during development, so never enable it in release builds
@@ -54,6 +56,18 @@ todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 unwrap_used = "deny"
+exit = "deny"
+get_unwrap = "deny"
+mem_forget = "deny"
+panic_in_result_fn = "deny"
+string_slice = "deny"
+unchecked_time_subtraction = "deny"
+
+# why: a new variant must fail the build wherever it is not handled yet
+wildcard_enum_match_arm = "deny"
+
+# why: a swallowed error hides the reason why something is missing on the screen
+map_err_ignore = "deny"
 
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"

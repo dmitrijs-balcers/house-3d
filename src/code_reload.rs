@@ -1,8 +1,6 @@
 use crate::{
-    camera::View,
     house::House,
     hud::{self, Hud},
-    roof::Roofs,
 };
 use bevy::{
     ecs::HotPatched,
@@ -27,18 +25,10 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn remove_hud(
-    huds: Query<Entity, With<Hud>>,
-    mut commands: Commands,
-    mut view: ResMut<View>,
-    mut roofs: ResMut<Roofs>,
-) {
+fn remove_hud(huds: Query<Entity, With<Hud>>, mut commands: Commands) {
     for hud in &huds {
         commands.entity(hud).despawn();
     }
-    // why: the new HUD shows the current view and switches only after these change
-    view.set_changed();
-    roofs.set_changed();
 }
 
 fn rebuild_house(mut house: ResMut<House>) {

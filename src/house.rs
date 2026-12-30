@@ -1,26 +1,48 @@
+pub(crate) mod door;
+pub(crate) mod fence;
+pub(crate) mod fixture;
+pub(crate) mod layer;
+pub(crate) mod opening;
+pub(crate) mod paintable;
+pub(crate) mod panel;
+pub(crate) mod post;
+pub(crate) mod price;
+mod repaint;
+pub(crate) mod roof;
+pub(crate) mod room;
+pub(crate) mod slab;
+pub(crate) mod wall;
+
 use crate::{
-    build_up::Part,
-    electrics::{Electrics, ElectricsEntry},
-    fence::Fence,
-    fixture::Fixture,
-    heat_pump::HeatPump,
-    layer::{self, Material, MaterialLayer, RoofLayers},
-    opening::{DoorKind, Opening},
-    paintable::{Finish, Paintable},
-    post::Post,
-    price::Prices,
-    roof::{Roof, RoofEntry},
-    room::Room,
-    slab::{Slab, SlabEntry, SlabType},
-    surface::Surface,
-    ventilation::Ventilation,
-    wall::{Wall, WallEntry, WallType},
+    geometry::polygon::area_around,
+    house::{
+        fence::Fence,
+        fixture::Fixture,
+        layer::{Material, MaterialLayer, Part, RoofLayers},
+        opening::{DoorKind, Opening},
+        paintable::{Finish, Paintable},
+        post::Post,
+        price::Prices,
+        roof::{Roof, RoofEntry},
+        room::Room,
+        slab::{Slab, SlabEntry, SlabType},
+        wall::{Wall, WallEntry, WallType},
+    },
+    installations::{
+        electrics::{Electrics, ElectricsEntry},
+        heat_pump::HeatPump,
+        ventilation::Ventilation,
+    },
+    save,
+    surfaces::surface::Surface,
+    view::layers::Scenery,
 };
 use bevy::{
     prelude::*,
     window::PrimaryWindow,
     winit::{EventLoopProxyWrapper, WinitUserEvent},
 };
+use repaint::repainted;
 use ron::{error::SpannedResult, extensions::Extensions};
 use serde::Deserialize;
 use std::{
@@ -136,6 +158,12 @@ impl TryFrom<HouseEntry> for House {
     type Error = String;
 
     fn try_from(entry: HouseEntry) -> Result<Self, String> {
+        if !entry.ground.is_finite() {
+            return Err("the ground has no height".into());
+        }
+        entry.fixtures.iter().try_for_each(Fixture::validate)?;
+        entry.posts.iter().try_for_each(Post::validate)?;
+        entry.fences.iter().try_for_each(Fence::validate)?;
         let metal_price = entry.prices.surface_price(Surface::StandingSeam);
         let walls = entry
             .walls
@@ -190,11 +218,7 @@ impl TryFrom<HouseEntry> for House {
 
 impl House {
     pub(crate) fn bounds(&self) -> Option<Rect> {
-        let corners = || self.walls.iter().flat_map(Wall::footprint);
-        corners()
-            .reduce(Vec2::min)
-            .zip(corners().reduce(Vec2::max))
-            .map(|(min, max)| Rect { min, max })
+        area_around(self.walls.iter().flat_map(Wall::footprint))
     }
 
     pub(crate) fn floor_area(&self) -> f32 {
@@ -231,28 +255,28 @@ impl House {
             .collect()
     }
 
-    fn center(&self) -> Vec2 {
+    pub(crate) fn center(&self) -> Vec2 {
         self.bounds().map_or(Vec2::ZERO, |bounds| bounds.center())
     }
 }
 
 #[derive(Component)]
+#[require(Scenery)]
 pub(crate) struct HouseRoot;
 
-#[derive(Resource)]
-pub(crate) struct HouseFile(PathBuf);
+#[derive(Resource, PartialEq)]
+pub(crate) struct HouseFile(pub(crate) PathBuf);
 
 impl HouseFile {
     pub(crate) fn repaint(&self, part: Paintable, surface: Surface) -> io::Result<()> {
-        let repainted = part
-            .repainted(&fs::read_to_string(&self.0)?, surface)
+        let repainted = repainted(part, &fs::read_to_string(&self.0)?, surface)
             .ok_or_else(|| io::Error::other("the part was not found"))?;
         let house = parse(&repainted).map_err(io::Error::other)?;
         // why: a file written in an unexpected way must stay as it is
         if part.surface(&house) != Some(surface) {
             return Err(io::Error::other("the surface was not found"));
         }
-        fs::write(&self.0, repainted)
+        save::replace_file(&self.0, &repainted)
     }
 }
 
@@ -263,26 +287,39 @@ pub fn plugin(app: &mut App) {
     let path = env::args_os()
         .nth(1)
         .map_or_else(|| DEFAULT_HOUSE.into(), PathBuf::from);
-    app.insert_resource(HouseFile(path))
-        .init_resource::<UnreadChange>()
-        .add_systems(Startup, (watch_file, load).chain())
-        .add_systems(
-            Update,
-            (
-                load.run_if(file_changed),
-                show.run_if(resource_exists_and_changed::<House>),
-            )
-                .chain(),
-        );
+    app.add_plugins((
+        wall::plugin,
+        opening::plugin,
+        door::plugin,
+        slab::plugin,
+        room::plugin,
+        roof::plugin,
+        post::plugin,
+        fence::plugin,
+        fixture::plugin,
+    ))
+    .insert_resource(HouseFile(path))
+    .init_resource::<UnreadChange>()
+    .add_systems(
+        Update,
+        (
+            watch_file.run_if(resource_changed::<HouseFile>),
+            load.run_if(resource_changed::<HouseFile>.or_eager(file_changed)),
+            show.run_if(resource_exists_and_changed::<House>),
+        )
+            .chain(),
+    );
 }
 
 fn watch_file(
     file: Res<HouseFile>,
-    change: Res<UnreadChange>,
+    mut change: ResMut<UnreadChange>,
     event_loop: Res<EventLoopProxyWrapper>,
 ) -> Result {
     let path = file.0.clone();
-    let change = change.0.clone();
+    // why: the watcher of the previous house stops once nobody reads its changes
+    *change = UnreadChange::default();
+    let change = Arc::downgrade(&change.0);
     let event_loop = event_loop.clone();
     let mut seen = modified_at(&path);
     thread::Builder::new()
@@ -290,6 +327,9 @@ fn watch_file(
         .spawn(move || {
             loop {
                 thread::sleep(FILE_CHECK_INTERVAL);
+                let Some(change) = change.upgrade() else {
+                    break;
+                };
                 let current = modified_at(&path);
                 // why: some editors remove the file for a moment while saving
                 if current.is_none() || current == seen {
@@ -376,17 +416,6 @@ mod tests {
                 let rejected = wall.check_openings(&house.roofs).rejected;
                 assert!(rejected.is_empty(), "{}: {rejected:?}", path.display());
             }
-            let slabs = house.slabs.iter().map(|slab| &slab.outline);
-            let rooms = house.rooms.iter().map(|room| &room.outline);
-            for outline in slabs.chain(rooms) {
-                assert_eq!(outline.check(), Ok(()), "{}: {outline:?}", path.display());
-            }
-            for roof in &house.roofs {
-                assert_eq!(roof.check(), Ok(()), "{}: {roof:?}", path.display());
-            }
-            for fixture in &house.fixtures {
-                assert_eq!(fixture.check(), Ok(()), "{}: {fixture:?}", path.display());
-            }
             files += 1;
         }
         assert!(files > 0);
@@ -434,6 +463,46 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("outer"), "{error}");
+    }
+
+    #[test]
+    fn impossible_parts_stop_the_house_from_loading() {
+        for (part, problem) in [
+            (
+                "slabs: [Slab(outline: [(0, 0), (1, 0)], thickness: 1, surface: Deck)]",
+                "TooFewPoints",
+            ),
+            (
+                "rooms: [Room(name: \"Hall\", outline: [(0, 0), (1, 1), (1, 0), (0, 1)])]",
+                "TouchesItself",
+            ),
+            (
+                "roofs: [Gable(ridge: ((0, 0), (9, 0)), width: 8, eaves: 3, pitch: 95, overhang: 0, thickness: 1)]",
+                "PitchOutOfRange",
+            ),
+            ("fixtures: [Fixture(kind: Bed, at: (NaN, 0))]", "NotFinite"),
+            (
+                "posts: [Post(at: (0, 0), bottom: 1, top: 0, size: 1)]",
+                "post",
+            ),
+            (
+                "fences: [Fence(start: (0, 0), end: (0, 0), height: 1)]",
+                "fence",
+            ),
+            ("ground: inf", "ground"),
+        ] {
+            let error = parse(&format!("House(name: \"Test\", walls: [], {part})")).unwrap_err();
+            assert!(error.to_string().contains(problem), "{error}");
+        }
+        for size in [
+            "end: (0, 0), thickness: 1, height: 3",
+            "end: (1, 0), thickness: -1, height: 3",
+        ] {
+            let error = parse(&format!(
+                "House(name: \"Test\", walls: [Wall(start: (0, 0), {size})])"
+            ));
+            assert!(error.unwrap_err().to_string().contains("no size"), "{size}");
+        }
     }
 
     #[test]

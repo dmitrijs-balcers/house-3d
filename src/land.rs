@@ -1,0 +1,406 @@
+pub(crate) mod card;
+pub(crate) mod edit;
+pub(crate) mod foliage;
+pub(crate) mod grading;
+pub(crate) mod neighbor;
+pub(crate) mod offer;
+pub(crate) mod parcel;
+pub(crate) mod road;
+pub(crate) mod scene;
+pub(crate) mod site;
+pub(crate) mod survey;
+pub(crate) mod terrain;
+pub(crate) mod tree;
+pub(crate) mod tree_model;
+
+use crate::{
+    land::{
+        grading::{Driveway, Earthworks, ElevationGrid, Soil},
+        offer::Offer,
+        parcel::Parcel,
+        survey::{SURVEY_FILE, Survey},
+    },
+    view::{
+        camera::{self, Surroundings},
+        layers::Scenery,
+    },
+};
+use bevy::prelude::*;
+use serde::de::DeserializeOwned;
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Resource, PartialEq)]
+pub(crate) struct LandFolder(pub(crate) Option<PathBuf>);
+
+#[derive(Resource)]
+pub(crate) struct Land {
+    pub(crate) survey: Survey,
+    pub(crate) parcel: Parcel,
+}
+
+impl Land {
+    fn new(survey: Survey) -> io::Result<Self> {
+        let parcel = Parcel::try_from(survey.outlines.clone()).map_err(io::Error::other)?;
+        Ok(Self { survey, parcel })
+    }
+}
+
+// why: Place runs on every frame of a move, and the rest only once the house rests
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum LandSystems {
+    Place,
+    Grade,
+    Drape,
+}
+
+// why: changes only when the house rests, so everything that lies on the ground can follow it
+#[derive(Resource)]
+pub(crate) struct Ground {
+    pub(crate) natural: ElevationGrid,
+    pub(crate) graded: ElevationGrid,
+    pub(crate) soil: Soil,
+    works: Option<Earthworks>,
+}
+
+// why: children use land coordinates, with x to the east, z to the south and y above sea level
+#[derive(Component)]
+#[require(Scenery)]
+pub(crate) struct LandRoot;
+
+impl Ground {
+    fn driveway(&self) -> Option<&Driveway> {
+        self.works.as_ref()?.driveway.as_ref()
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    open(app, env::args_os().nth(2).map(PathBuf::from));
+    app.add_plugins((
+        scene::plugin,
+        site::plugin,
+        tree::plugin,
+        road::plugin,
+        neighbor::plugin,
+        edit::plugin,
+        card::plugin,
+    ));
+}
+
+fn open(app: &mut App, folder: Option<PathBuf>) {
+    app.insert_resource(LandFolder(folder))
+        .init_resource::<Surroundings>()
+        .add_plugins(terrain::plugin)
+        .add_systems(
+            Update,
+            load.run_if(resource_changed::<LandFolder>)
+                .before(camera::control),
+        );
+}
+
+pub(crate) fn is_land(folder: &Path) -> bool {
+    folder.join(SURVEY_FILE).is_file()
+}
+
+fn load(
+    folder: Res<LandFolder>,
+    previous: Query<Entity, With<LandRoot>>,
+    mut surroundings: ResMut<Surroundings>,
+    mut commands: Commands,
+) {
+    for root in &previous {
+        commands.entity(root).despawn();
+    }
+    commands.remove_resource::<Land>();
+    commands.remove_resource::<Ground>();
+    commands.remove_resource::<Offer>();
+
+    let Some(folder) = &folder.0 else {
+        surroundings.set_if_neq(Surroundings::Lawn);
+        return;
+    };
+    let path = folder.join(SURVEY_FILE);
+    match read(&path) {
+        Ok((land, ground)) => {
+            offer::load(folder, &mut commands);
+            commands.insert_resource(land);
+            commands.insert_resource(ground);
+            commands.spawn((LandRoot, Transform::default()));
+            // why: the camera starts over on every land, even when it comes from another one
+            *surroundings = Surroundings::Land;
+        }
+        Err(error) => {
+            surroundings.set_if_neq(Surroundings::Lawn);
+            error!("Cannot open {}: {error}", path.display());
+        }
+    }
+}
+
+fn read_ron<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
+    ron::from_str(&fs::read_to_string(path)?).map_err(io::Error::other)
+}
+
+fn read(path: &Path) -> io::Result<(Land, Ground)> {
+    let survey: Survey = read_ron(path)?;
+    let natural = ElevationGrid::from_survey(&survey.heights)
+        .map_err(io::Error::other)?
+        .refined();
+    Ok((
+        Land::new(survey)?,
+        Ground {
+            graded: natural.clone(),
+            natural,
+            soil: Soil::default(),
+            works: None,
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        geometry::outline::{Outline, rectangle},
+        house,
+        inspect::selection::{ClickMode, Selection},
+        land::{
+            site::{HousePlace, Site},
+            survey::Heights,
+            terrain::Boundary,
+        },
+        save,
+        surfaces::surface::Surfaces,
+        view::{camera::Orbit, layers::LAWN_LAYER},
+    };
+    use bevy::{
+        camera::visibility::RenderLayers,
+        input::InputPlugin,
+        light::DirectionalLightShadowMap,
+        picking::{
+            backend::{
+                PointerHits,
+                ray::{RayId, RayMap},
+            },
+            hover::HoverMap,
+            pointer::PointerId,
+        },
+        window::{PrimaryWindow, RequestRedraw},
+    };
+
+    fn survey() -> Survey {
+        Survey {
+            name: "Test".into(),
+            parcel: "0".into(),
+            outlines: vec![
+                rectangle(Vec2::splat(-20.0), Vec2::splat(20.0))
+                    .points()
+                    .to_vec(),
+            ],
+            heights: Heights {
+                corner: Vec2::splat(-30.0),
+                step: 1.0,
+                columns: 61,
+                centimeters: (0..61)
+                    .flat_map(|_| 0..61)
+                    .map(|east| 500 + east * 10)
+                    .collect(),
+            },
+            ..default()
+        }
+    }
+
+    fn app_without_land() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            InputPlugin,
+            TransformPlugin,
+            AssetPlugin::default(),
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<GizmoAsset>()
+        .init_resource::<DirectionalLightShadowMap>()
+        .init_resource::<HoverMap>()
+        .init_resource::<RayMap>()
+        .add_message::<PointerHits>()
+        .init_resource::<Selection>()
+        .init_resource::<ClickMode>()
+        .init_resource::<Surfaces>()
+        .add_message::<RequestRedraw>()
+        .insert_resource(house::askersund())
+        .add_plugins((camera::plugin, scene::plugin, site::plugin));
+        app
+    }
+
+    fn app_on_land(test: &str) -> (App, PathBuf) {
+        let folder = env::temp_dir().join(format!("house-3d-{test}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let contents = ron::to_string(&survey()).unwrap();
+        save::replace_file(&folder.join(SURVEY_FILE), &contents).unwrap();
+
+        let mut app = app_without_land();
+        open(&mut app, Some(folder.clone()));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+        (app, folder)
+    }
+
+    #[test]
+    fn grass_catches_the_mouse_and_the_boundary_is_drawn_only_while_the_land_is_shown() {
+        let (mut app, folder) = app_on_land("mouse");
+        fs::remove_dir_all(&folder).unwrap();
+        let world = app.world_mut();
+        let mut lands = world.query_filtered::<Entity, With<LandRoot>>();
+        let land = lands.single(world).unwrap();
+        let mut boundaries = world.query_filtered::<&RenderLayers, With<Boundary>>();
+        let lawn =
+            world.resource::<HousePlace>().pad.level - world.resource::<HousePlace>().floor();
+        let above_house = Ray3d::new(Vec3::Y * 10.0, Dir3::NEG_Y);
+        let id = RayId::new(Entity::PLACEHOLDER, PointerId::Mouse);
+        world.resource_mut::<RayMap>().map.insert(id, above_house);
+
+        for (visibility, inherited, layer, hit_count) in [
+            (
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+                LAWN_LAYER,
+                1,
+            ),
+            (
+                Visibility::Hidden,
+                InheritedVisibility::HIDDEN,
+                RenderLayers::none(),
+                0,
+            ),
+            (
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+                LAWN_LAYER,
+                1,
+            ),
+        ] {
+            let world = app.world_mut();
+            world.entity_mut(land).insert((visibility, inherited));
+            world.resource_mut::<Messages<PointerHits>>().clear();
+            app.update();
+            assert_eq!(*boundaries.single(app.world()).unwrap(), layer);
+            let hits: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<PointerHits>>()
+                .drain()
+                .collect();
+            assert_eq!(hits.len(), hit_count);
+            for (entity, hit) in hits.iter().flat_map(|hit| &hit.picks) {
+                assert_eq!(*entity, land);
+                assert!((hit.depth - 10.0 + lawn).abs() < 0.01, "{hit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn moving_the_house_regrades_and_saves_while_the_land_stays_still_on_screen() {
+        let (mut app, folder) = app_on_land("move");
+        let mut lands = app
+            .world_mut()
+            .query_filtered::<&Transform, With<LandRoot>>();
+        let mut cameras = app.world_mut().query_filtered::<&Transform, With<Orbit>>();
+        let mut lawns = app.world_mut().query_filtered::<(), With<scene::Lawn>>();
+        let mut camera_on_land = |world: &World| {
+            let land = lands.single(world).unwrap().to_isometry();
+            land.inverse() * cameras.single(world).unwrap().translation
+        };
+        let before = camera_on_land(app.world());
+        let soil = app.world().resource::<Ground>().soil;
+        assert_eq!(lawns.iter(app.world()).count(), 0);
+        assert!(soil.dig > 1.0 && soil.fill > 1.0, "{soil:?}");
+        assert!(!folder.join("site.ron").exists());
+
+        let mut site = app.world_mut().resource_mut::<Site>();
+        site.position = Vec2::new(5.0, -3.0);
+        site.turn(30.0);
+        app.update();
+        let after = camera_on_land(app.world());
+        let place = app.world().resource::<HousePlace>();
+        let ground = app.world().resource::<Ground>();
+        let is_saved = folder.join("site.ron").exists();
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(after.abs_diff_eq(before, 1e-3), "{before} {after}");
+        let under_house = ground.graded.height(Vec2::new(5.0, -3.0));
+        assert!((under_house - place.pad.level).abs() < 1e-3);
+        assert!(is_saved);
+    }
+
+    #[test]
+    fn leaving_a_land_takes_everything_of_it_away_and_entering_it_again_brings_it_back() {
+        let (mut app, folder) = app_on_land("switch");
+        let mut lands = app.world_mut().query_filtered::<(), With<LandRoot>>();
+        let mut lawns = app.world_mut().query_filtered::<(), With<scene::Lawn>>();
+        let mut suns = app
+            .world_mut()
+            .query_filtered::<(), With<DirectionalLight>>();
+        for (chosen, land_count) in [(None, 0), (Some(folder.clone()), 1), (None, 0)] {
+            app.insert_resource(LandFolder(chosen));
+            app.update();
+            let world = app.world();
+            assert_eq!(lands.iter(world).count(), land_count);
+            assert_eq!(lawns.iter(world).count(), 1 - land_count);
+            assert_eq!(suns.iter(world).count(), 1);
+            let is_loaded = land_count == 1;
+            assert_eq!(world.contains_resource::<Land>(), is_loaded);
+            assert_eq!(world.contains_resource::<Ground>(), is_loaded);
+            assert_eq!(world.contains_resource::<Site>(), is_loaded);
+            assert_eq!(world.contains_resource::<site::SiteFile>(), is_loaded);
+            assert_eq!(world.contains_resource::<HousePlace>(), is_loaded);
+        }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn house_without_a_land_stands_on_the_flat_lawn() {
+        let mut app = app_without_land();
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((
+                tree::plugin,
+                road::plugin,
+                neighbor::plugin,
+                card::plugin,
+                edit::plugin,
+            ));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+        app.update();
+        let mut lawns = app.world_mut().query_filtered::<(), With<scene::Lawn>>();
+        assert_eq!(lawns.iter(app.world()).count(), 1);
+    }
+
+    #[test]
+    fn every_land_opens() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("lands");
+        let mut lands = 0;
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path().join(SURVEY_FILE);
+            if !path.exists() {
+                continue;
+            }
+            let (land, ground) =
+                read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let area = ground.natural.area();
+            let corners = land.parcel.sides().map(|(corner, _)| corner);
+            let trees = land.survey.trees.iter().map(|tree| tree.at);
+            for point in corners.chain(trees) {
+                assert!(area.contains(point), "{}: {point}", path.display());
+            }
+            for building in &land.survey.buildings {
+                if let Err(error) = Outline::try_from(building.outline.clone()) {
+                    panic!("{}: {error}", path.display());
+                }
+            }
+            lands += 1;
+        }
+        assert!(lands > 0);
+    }
+}

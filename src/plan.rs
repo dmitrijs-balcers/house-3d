@@ -1,16 +1,15 @@
 use crate::{
-    camera::View,
-    electrics_plan,
-    fixture::Fixture,
-    heat_pump::HeatPump,
-    house::{House, HouseRoot},
-    opening::Opening,
-    outline::Outline,
-    roof::Roof,
-    room::Room,
-    slab::Slab,
-    surface::Surface,
-    wall::Wall,
+    geometry::{outline::Outline, placement::at_level},
+    house::{
+        House, HouseRoot, fixture::Fixture, opening::Opening, roof::Roof, room::Room, slab::Slab,
+        wall::Wall,
+    },
+    installations::{electrics_plan, heat_pump::HeatPump},
+    surfaces::surface::Surface,
+    view::{
+        camera::{PlanStyle, View},
+        layers::{DRAWING_LAYER, IN_FRONT_OF_EVERYTHING, LAWN_LAYER, NOTES_LAYER},
+    },
 };
 use bevy::{
     camera::visibility::{RenderLayers, VisibilitySystems},
@@ -23,12 +22,7 @@ use bevy::{
 use std::f32::consts::FRAC_PI_2;
 
 const STYLE_KEY: KeyCode = KeyCode::KeyT;
-const DRAWING_LAYER: RenderLayers = RenderLayers::layer(1);
-pub(crate) const NOTES_LAYER: RenderLayers = RenderLayers::layer(2);
-// why: dark notes around the plan cannot be read on grass
-pub(crate) const LAWN_LAYER: RenderLayers = RenderLayers::layer(3);
 const PAPER_COLOR: Color = Color::WHITE;
-pub(crate) const IN_FRONT_OF_EVERYTHING: f32 = -1.0;
 const LINE_LIFT_METERS: f32 = 0.002;
 // why: a floor level with the slab below it would be hidden by the slab
 const FLOOR_LEVEL_METERS: f32 = 0.01;
@@ -48,22 +42,6 @@ const ROOM_DIMENSION_INSET_METERS: f32 = 0.35;
 // why: in a narrower strip the dimension would run through the room name
 const NARROWEST_NAMED_STRIP_METERS: f32 = 1.4;
 const HALF_TICK_METERS: f32 = 0.1;
-
-#[derive(Resource, Default, Clone, Copy, PartialEq)]
-pub(crate) enum PlanStyle {
-    #[default]
-    Drawing,
-    Textured,
-}
-
-impl PlanStyle {
-    pub(crate) fn toggled(self) -> Self {
-        match self {
-            Self::Drawing => Self::Textured,
-            Self::Textured => Self::Drawing,
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Shade {
@@ -169,17 +147,17 @@ impl Drawing {
 
     fn house(house: &House) -> Result<Self, MeshMergeError> {
         let mut drawing = Self::default();
-        for slab in house.slabs.iter().filter(|s| s.outline.check().is_ok()) {
+        for slab in &house.slabs {
             drawing.slab(slab)?;
         }
-        for room in house.rooms.iter().filter(|r| r.outline.check().is_ok()) {
+        for room in &house.rooms {
             drawing.fill(Shade::Floor, FLOOR_LEVEL_METERS, &room.outline)?;
             drawing.label(room);
             for dimension in Dimension::of_room(&room.outline) {
                 drawing.dimension(&dimension);
             }
         }
-        for fixture in house.fixtures.iter().filter(|f| f.check().is_ok()) {
+        for fixture in &house.fixtures {
             drawing.fixture(fixture)?;
         }
         for (level, footprint) in house.heat_pump.iter().flat_map(HeatPump::footprints) {
@@ -227,14 +205,16 @@ impl Drawing {
     }
 
     fn slab(&mut self, slab: &Slab) -> Result<(), MeshMergeError> {
-        let mut hatch = match slab.surface {
-            Surface::Deck => slab.outline.level_lines(DECK_BOARD_METERS),
-            Surface::Paving => slab.outline.level_lines(PAVING_STONE_METERS),
-            _ => Vec::new(),
+        let outline = &slab.outline;
+        let hatch = if slab.surface == Surface::Deck {
+            outline.level_lines(DECK_BOARD_METERS)
+        } else if slab.surface == Surface::Paving {
+            let mut stones = outline.level_lines(PAVING_STONE_METERS);
+            stones.extend(outline.upright_lines(PAVING_STONE_METERS));
+            stones
+        } else {
+            Vec::new()
         };
-        if slab.surface == Surface::Paving {
-            hatch.extend(slab.outline.upright_lines(PAVING_STONE_METERS));
-        }
         for (from, to) in hatch {
             self.line(Pen::Hatch, slab.top, from, to);
         }
@@ -495,10 +475,6 @@ fn millimeters(meters: f32) -> String {
         Some((thousands, rest)) if !thousands.is_empty() => format!("{thousands} {rest}"),
         _ => digits,
     }
-}
-
-pub(crate) fn at_level(point: Vec2, level: f32) -> Vec3 {
-    Vec3::new(point.x, level, point.y)
 }
 
 #[cfg(test)]

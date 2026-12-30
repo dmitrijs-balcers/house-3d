@@ -23,16 +23,22 @@ When code seems to need explaining, rename things, name a constant with its unit
 - Keep items private. Use `pub(crate)` only when another module needs the item.
 - Put calculations in plain functions or methods. Systems read input, call them, and write results.
 - Use types for meaning: enums over booleans and strings, small components over one large one.
+- Check input once, where it is read. Turn a file entry into a valid type with `TryFrom` or `resolve`, and return an error with the place of the mistake. Code that gets a `House`, `Parcel` or `ElevationGrid` must not check it again.
+- Match every variant of an enum by name. `_` is denied, so that a new variant fails the build wherever it is not handled. Use `if` when only one variant matters.
+- Keep facts about a variant in one place. Do not keep a second list of variants by hand, as `surfaces!` shows.
+- Never hide a failure behind a default. Log it or return it. A default is right only when the missing value is normal.
+- Write files only with `save::replace_file`, so that a crash cannot leave half a file.
 - Do not add an abstraction, option or dependency before something needs it. Delete unused code.
 
 ## Bevy
 
 - Bevy's API changes every release, so do not trust memory. Check the 0.20.1 source and examples in `~/.cargo/registry/src/*/bevy-0.20.1/examples` and the sibling `bevy_*-0.20.1` folders. When old code does not compile, read the [0.19 to 0.20 migration guide](https://bevy.org/learn/migration-guides/0-19-to-0-20/).
 - Default features are off. If a Bevy type is missing, look for its feature in Bevy's `docs/cargo_features.md` and add only that one.
-- Systems that can fail return `Result` and use `?`. Never `unwrap`, `expect`, index with `[]` or `panic!` outside tests: Clippy denies them. Use `get`, `let else` or `?`. Use `Single` when exactly one entity must match.
+- Systems that can fail return `Result` and use `?`. Never `unwrap`, `expect`, index with `[]` or `panic!` outside tests: Clippy denies them. Use `get`, `let else` or `?`. Use `Single` when exactly one entity must match. Errors from systems are logged and the app goes on, so stop with `?` before changing anything halfway.
+- Do not call `clamp` with computed limits, because it panics when they cross. Use `.max(low).min(high)`.
 - Use observers for reactions to one entity, messages for streams that systems read in batches, and plain systems for continuous work.
 - Order systems explicitly with `.chain()`, `.before()` or `.after()` when one needs another's result.
-- The app redraws only on input (`WinitSettings::desktop_app`). Anything that animates must request redraws.
+- The app redraws only on input (`WinitSettings::desktop_app`). Anything that animates, or finishes later such as a loaded file, must request redraws.
 - Do not create meshes or materials every frame. Reuse their handles.
 
 ## Tests
