@@ -39,7 +39,10 @@ The card at the top in the middle holds the compass and, in the 3D view, the clo
 | --- | --- |
 | Drag the upper slider, or click on it | Change the time of day in steps of 5 minutes. ← and → do the same after Tab |
 | Drag the lower slider, or click on it | Change the day of the year |
-| Now | Set the clock to the current date and time |
+| Play, or K | Run the clock by 10 minutes each second, to see the shadows and the daylight move. K again pauses it |
+| Fast forward, or L | Run the clock by an hour each second. L again returns to the normal speed |
+| Pause | Stop the clock. It also rests in the plan view |
+| Now | Stop the clock and set it to the current date and time |
 | Click the compass | Turn the 3D view to the north |
 
 With a land, the 3D view has more controls:

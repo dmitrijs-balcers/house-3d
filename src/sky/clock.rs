@@ -31,7 +31,8 @@ pub(crate) struct Clock {
     year: i32,
     // why: 0 is the first of January
     pub(crate) day: u16,
-    pub(crate) minute: u16,
+    // why: whole minutes would make the shadows jump while the clock plays
+    pub(crate) minute: f32,
 }
 
 impl Clock {
@@ -48,7 +49,7 @@ impl Clock {
         Self {
             year,
             day: 171,
-            minute: 16 * 60,
+            minute: 16.0 * 60.0,
         }
     }
 
@@ -76,7 +77,7 @@ impl Clock {
         Ok(Self {
             year,
             day: u16::try_from(days - new_year(year))?,
-            minute: u16::try_from(minutes_since_1970 % minutes_per_day)?,
+            minute: f32::from(u16::try_from(minutes_since_1970 % minutes_per_day)?),
         })
     }
 
@@ -84,6 +85,19 @@ impl Clock {
         let minutes = f64::from(self.minute) - f64::from(self.offset_minutes());
         f64::from(new_year(self.year) + i32::from(self.day)) - NOON_OF_NEW_YEAR_2000
             + minutes / f64::from(MINUTES_PER_DAY)
+    }
+
+    pub(crate) fn advance(&mut self, minutes: f32) {
+        self.minute += minutes;
+        while self.minute >= f32::from(MINUTES_PER_DAY) {
+            self.minute -= f32::from(MINUTES_PER_DAY);
+            if self.day < self.last_day() {
+                self.day += 1;
+            } else {
+                self.day = 0;
+                self.year += 1;
+            }
+        }
     }
 
     pub(crate) fn last_day(self) -> u16 {
@@ -101,7 +115,9 @@ impl Clock {
     }
 
     pub(crate) fn time_text(self) -> String {
-        format!("{:02}:{:02}", self.minute / 60, self.minute % 60)
+        let hours = (self.minute / 60.0).floor();
+        let minutes = (self.minute % 60.0).floor();
+        format!("{hours:02.0}:{minutes:02.0}")
     }
 
     pub(crate) fn date_text(self) -> String {
@@ -168,7 +184,7 @@ mod tests {
         let on = |day| Clock {
             year: 2026,
             day,
-            minute: 0,
+            minute: 0.0,
         };
         for (date, day, offset) in [
             ("28 March", 86, WINTER_OFFSET_MINUTES),
@@ -187,10 +203,25 @@ mod tests {
             let mut clock = Clock {
                 year,
                 day: 0,
-                minute: 0,
+                minute: 0.0,
             };
             clock.day = clock.last_day();
             assert_eq!(clock.date_text(), "31 December");
+        }
+    }
+
+    #[test]
+    fn a_clock_that_runs_past_midnight_starts_the_next_day_or_year() {
+        for (day, year, date) in [(0, 2026, "2 January"), (364, 2027, "1 January")] {
+            let mut clock = Clock {
+                year: 2026,
+                day,
+                minute: 1439.75,
+            };
+            assert_eq!(clock.time_text(), "23:59");
+            clock.advance(1.5);
+            assert_eq!(clock.time_text(), "00:01");
+            assert_eq!((clock.year, clock.date_text()), (year, date.into()));
         }
     }
 }

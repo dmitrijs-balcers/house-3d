@@ -57,6 +57,7 @@ const GRIP_PIXELS: f32 = 16.0;
 const GRIP_MARK_PIXELS: f32 = 7.0;
 pub(crate) const SWATCH_PIXELS: f32 = 18.0;
 const DOT_PIXELS: f32 = 10.0;
+const ICON_PIXELS: f32 = 14.0;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Variant {
@@ -583,7 +584,7 @@ pub(crate) fn tab_list() -> impl Bundle {
     )
 }
 
-pub(crate) fn tab(name: &str) -> impl Bundle {
+fn tab_control() -> impl Bundle {
     (
         Checkable,
         control(
@@ -595,7 +596,26 @@ pub(crate) fn tab(name: &str) -> impl Bundle {
                 ..default()
             },
         ),
-        children![label(name)],
+    )
+}
+
+pub(crate) fn tab(name: &str) -> impl Bundle {
+    (tab_control(), children![label(name)])
+}
+
+pub(crate) fn icon_tab(name: &str, image: Handle<Image>) -> impl Bundle + use<> {
+    (
+        // why: a screen reader cannot read a picture
+        AccessibleLabel::new(name),
+        tab_control(),
+        children![(
+            Node {
+                width: px(ICON_PIXELS),
+                height: px(ICON_PIXELS),
+                ..default()
+            },
+            ImageNode::new(image).with_color(FOREGROUND),
+        )],
     )
 }
 

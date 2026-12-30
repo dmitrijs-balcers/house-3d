@@ -1,5 +1,8 @@
 use crate::{
-    sky::{Sky, SkySystems, clock::Clock, clock::MINUTES_PER_DAY, compass, height_degrees},
+    sky::{
+        Sky, SkySystems, clock::Clock, clock::MINUTES_PER_DAY, compass, height_degrees,
+        playback::Playback,
+    },
     ui::widget,
     view::camera::View,
 };
@@ -8,9 +11,9 @@ use bevy::{
     ui_widgets::{Activate, SliderRange, SliderValue, ValueChange},
 };
 
-const WIDTH_PIXELS: f32 = 340.0;
+const WIDTH_PIXELS: f32 = 360.0;
 const PLAN_WIDTH_PIXELS: f32 = 122.0;
-const MINUTE_STEP: u16 = 5;
+const MINUTE_STEP: f32 = 5.0;
 const WINDS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 #[derive(Component)]
@@ -21,6 +24,9 @@ struct ClockControls;
 
 #[derive(Component)]
 struct NowButton;
+
+#[derive(Component)]
+struct PlaybackButton(Playback);
 
 #[derive(Component, Clone, Copy)]
 enum ClockSlider {
@@ -72,18 +78,27 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, spawn)
         .add_observer(set_clock)
         .add_observer(set_to_now)
+        .add_observer(set_playback)
         .add_systems(
             PostUpdate,
             (
                 show_controls_of_view.run_if(resource_changed::<View>),
                 state_facts.run_if(resource_changed::<Clock>.or_eager(resource_changed::<Sky>)),
                 move_sliders.run_if(resource_changed::<Clock>),
+                check_playback.run_if(resource_changed::<Playback>),
             )
                 .in_set(SkySystems),
         );
 }
 
-fn spawn(mut commands: Commands) {
+fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) -> Result {
+    let mut with_icon =
+        |playback: Playback| Ok::<_, BevyError>((playback, images.add(playback.icon().image()?)));
+    let icons = [
+        with_icon(Playback::Paused)?,
+        with_icon(Playback::Playing)?,
+        with_icon(Playback::FastForward)?,
+    ];
     let place = centered_at_top(WIDTH_PIXELS);
     widget::spawn_card(&mut commands, SkyCard, place, WIDTH_PIXELS, |card| {
         card.spawn(Node {
@@ -102,9 +117,10 @@ fn spawn(mut commands: Commands) {
                     ..default()
                 },
             ))
-            .with_children(fill_with_clock);
+            .with_children(|controls| fill_with_clock(controls, icons));
         });
     });
+    Ok(())
 }
 
 fn centered_at_top(width_pixels: f32) -> Node {
@@ -116,18 +132,25 @@ fn centered_at_top(width_pixels: f32) -> Node {
     }
 }
 
-fn fill_with_clock(controls: &mut ChildSpawnerCommands) {
-    controls.spawn((
-        widget::spread_row(),
-        children![
-            (Fact::Time, widget::title("")),
-            (NowButton, widget::small_button("Now")),
-        ],
-    ));
-    let last_step = f32::from(MINUTES_PER_DAY - MINUTE_STEP);
+fn fill_with_clock(controls: &mut ChildSpawnerCommands, icons: [(Playback, Handle<Image>); 3]) {
+    controls.spawn(widget::spread_row()).with_children(|row| {
+        row.spawn((Fact::Time, widget::title("")));
+        row.spawn(widget::inline_row()).with_children(|buttons| {
+            buttons.spawn(widget::tab_list()).with_children(|tabs| {
+                for (playback, image) in icons {
+                    tabs.spawn((
+                        PlaybackButton(playback),
+                        widget::icon_tab(playback.name(), image),
+                    ));
+                }
+            });
+            buttons.spawn((NowButton, widget::small_button("Now")));
+        });
+    });
+    let last_step = f32::from(MINUTES_PER_DAY) - MINUTE_STEP;
     controls.spawn((
         ClockSlider::Time,
-        widget::slider("Time of day", last_step, f32::from(MINUTE_STEP)),
+        widget::slider("Time of day", last_step, MINUTE_STEP),
     ));
     controls.spawn((Fact::Date, widget::label("")));
     controls.spawn((
@@ -166,9 +189,7 @@ fn move_sliders(clock: Res<Clock>, sliders: Query<(Entity, &ClockSlider)>, mut c
     for (entity, slider) in &sliders {
         match slider {
             ClockSlider::Time => {
-                commands
-                    .entity(entity)
-                    .insert(SliderValue(clock.minute.into()));
+                commands.entity(entity).insert(SliderValue(clock.minute));
             }
             ClockSlider::Date => {
                 let year = SliderRange::new(0.0, clock.last_day().into());
@@ -184,9 +205,9 @@ fn set_clock(change: On<ValueChange<f32>>, sliders: Query<&ClockSlider>, mut clo
     let mut changed = *clock;
     match sliders.get(change.source) {
         Ok(ClockSlider::Time) => {
-            changed.minute = whole(change.value / f32::from(MINUTE_STEP)) * MINUTE_STEP;
+            changed.minute = (change.value / MINUTE_STEP).round() * MINUTE_STEP;
         }
-        Ok(ClockSlider::Date) => changed.day = whole(change.value),
+        Ok(ClockSlider::Date) => changed.day = whole_day(change.value),
         Err(_) => return,
     }
     clock.set_if_neq(changed);
@@ -195,9 +216,9 @@ fn set_clock(change: On<ValueChange<f32>>, sliders: Query<&ClockSlider>, mut clo
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "the range of a slider keeps its value between 0 and the minutes of a day"
+    reason = "the range of a slider keeps its value between 0 and the last day of a year"
 )]
-fn whole(slider_value: f32) -> u16 {
+fn whole_day(slider_value: f32) -> u16 {
     slider_value.round() as u16
 }
 
@@ -205,11 +226,33 @@ fn set_to_now(
     activated: On<Activate>,
     buttons: Query<(), With<NowButton>>,
     mut clock: ResMut<Clock>,
+    mut playback: ResMut<Playback>,
 ) -> Result {
     if buttons.contains(activated.entity) {
         *clock = Clock::now()?;
+        *playback = Playback::Paused;
     }
     Ok(())
+}
+
+fn set_playback(
+    activated: On<Activate>,
+    buttons: Query<&PlaybackButton>,
+    mut playback: ResMut<Playback>,
+) {
+    if let Ok(button) = buttons.get(activated.entity) {
+        playback.set_if_neq(button.0);
+    }
+}
+
+fn check_playback(
+    playback: Res<Playback>,
+    buttons: Query<(Entity, &PlaybackButton)>,
+    mut commands: Commands,
+) {
+    for (entity, button) in &buttons {
+        widget::check(&mut commands, entity, button.0 == *playback);
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 pub(crate) mod details;
+pub(crate) mod icon;
 pub(crate) mod link;
 pub(crate) mod widget;
 

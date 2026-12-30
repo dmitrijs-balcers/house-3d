@@ -5,6 +5,7 @@ pub(crate) mod compass;
 pub(crate) mod daylight;
 pub(crate) mod lamps;
 pub(crate) mod orbits;
+pub(crate) mod playback;
 
 use crate::{
     geometry::projection::{Degrees, to_degrees},
@@ -88,6 +89,7 @@ pub fn plugin(app: &mut App) {
             compass::plugin,
             daylight::plugin,
             lamps::plugin,
+            playback::plugin,
         ));
 }
 
