@@ -14,7 +14,11 @@ use bevy::{
 
 pub(crate) const DAY_SHADOW_MAP_PIXELS: usize = 4096;
 const SHADOW_DISTANCE_METERS: f32 = 60.0;
+const SHADOW_CASCADES: usize = 2;
 const LAND_SHADOW_DISTANCE_METERS: f32 = 500.0;
+const LAND_SHADOW_CASCADES: usize = 3;
+// why: the sharpest shadows then reach across most of the house in the view the app starts with
+const SHARPEST_SHADOW_DISTANCE_METERS: f32 = 35.0;
 const DAY_SKY_COLOR: Color = Color::srgb(0.72, 0.83, 0.94);
 const HORIZON_COLOR: Color = Color::srgb(0.95, 0.95, 0.93);
 const LAWN_GLOW_COLOR: Color = Color::srgb(0.42, 0.45, 0.36);
@@ -119,13 +123,15 @@ fn spawn(mut commands: Commands) {
             shadow_maps_enabled: true,
             ..default()
         },
-        shadows_up_to(SHADOW_DISTANCE_METERS),
+        shadows_up_to(SHADOW_DISTANCE_METERS, SHADOW_CASCADES),
     ));
 }
 
-fn shadows_up_to(maximum_distance: f32) -> CascadeShadowConfig {
+fn shadows_up_to(maximum_distance: f32, num_cascades: usize) -> CascadeShadowConfig {
     CascadeShadowConfigBuilder {
         maximum_distance,
+        num_cascades,
+        first_cascade_far_bound: SHARPEST_SHADOW_DISTANCE_METERS,
         ..default()
     }
     .build()
@@ -135,11 +141,11 @@ fn reach_with_shadows(
     land: Option<Res<Land>>,
     mut shadows: Single<&mut CascadeShadowConfig, With<DirectionalLight>>,
 ) {
-    **shadows = shadows_up_to(if land.is_some() {
-        LAND_SHADOW_DISTANCE_METERS
+    **shadows = if land.is_some() {
+        shadows_up_to(LAND_SHADOW_DISTANCE_METERS, LAND_SHADOW_CASCADES)
     } else {
-        SHADOW_DISTANCE_METERS
-    });
+        shadows_up_to(SHADOW_DISTANCE_METERS, SHADOW_CASCADES)
+    };
 }
 
 // why: trees and slopes cast shadows only on their own layer, and none may fall on the plan
@@ -170,6 +176,7 @@ fn shine(
     let (mut light, mut transform) = light.into_inner();
     light.color = daylight.color;
     light.illuminance = daylight.lux;
+    light.shadow_maps_enabled = daylight.lux > 0.0;
     *transform = Transform::default().looking_to(-daylight.towards_light, Vec3::Y);
     surroundings.intensity = daylight.sky_brightness;
     background.0 = daylight.sky_color;

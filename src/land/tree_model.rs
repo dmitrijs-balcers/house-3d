@@ -15,6 +15,9 @@ use std::f32::consts::TAU;
 const GOLDEN_ANGLE_RADIANS: f32 = 2.399_963;
 const TRUNK_SIDES: u8 = 8;
 const TRUNK_RINGS: u8 = 14;
+const DISTANT_TRUNK_SIDES: u8 = 5;
+const DISTANT_TRUNK_RINGS: u8 = 6;
+const BRANCHES_PER_DISTANT_BRANCH: u8 = 4;
 const BRANCH_SIDES: u8 = 3;
 const TRUNK_RADIUS_PER_CROWN: f32 = 0.026;
 // why: the foot goes a little into the ground, which may slope
@@ -27,6 +30,14 @@ const SLENDER_CROWN_SHARE: f32 = 0.33;
 const HULL_SUBDIVISIONS: u32 = 1;
 const BIRCH_BRANCH_COLOR: Vec3 = Vec3::new(0.16, 0.11, 0.09);
 const BUSH_SPRAYS: u8 = 10;
+
+// why: fewer but larger twigs keep a distant crown as dense as a near one
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Detail {
+    #[default]
+    Near,
+    Distant,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Species {
@@ -93,6 +104,14 @@ impl Species {
             Self::Spruce => Cell::SpruceTwig,
             Self::Birch => Cell::BirchTwig,
             Self::Broadleaf => Cell::BroadleafTwig,
+        }
+    }
+
+    // why: shares no factor with the cards of a tuft or twig, so that all their directions stay in the crown
+    fn twigs_per_distant_twig(self) -> u16 {
+        match self {
+            Self::Pine => 4,
+            Self::Spruce | Self::Birch | Self::Broadleaf => 3,
         }
     }
 
@@ -192,17 +211,15 @@ impl Shape {
     }
 
     // why: 1 m high and wide, so that the size of a tree is the scale of its entity
-    pub(crate) fn grown(&self) -> Plant {
-        let mut plant = Plant::default();
+    pub(crate) fn grown(&self, detail: Detail) -> Plant {
+        let mut plant = Plant {
+            detail,
+            ..default()
+        };
         let mut dice = Dice::new(self.seed());
         self.grow_trunk(&mut plant);
-        let branches = self.species.branches();
-        for number in 0..branches {
-            let share = (f32::from(number) + dice.roll()) / f32::from(branches);
-            // why: the narrow top needs fewer branches than the wide middle
-            let up = 1.0 - (1.0 - share).powf(0.75);
-            let turn = f32::from(number) * GOLDEN_ANGLE_RADIANS + dice.between(-0.3..0.3);
-            self.grow_branch(&mut plant, &mut dice, up, turn);
+        for number in 0..self.species.branches() {
+            self.grow_branch(&mut plant, &mut dice, number);
         }
         self.grow_tip(&mut plant);
         plant.fit();
@@ -210,19 +227,27 @@ impl Shape {
     }
 
     fn grow_trunk(&self, plant: &mut Plant) {
-        let rings: Vec<(Vec3, f32)> = (0..=TRUNK_RINGS)
+        let (rings, sides) = match plant.detail {
+            Detail::Near => (TRUNK_RINGS, TRUNK_SIDES),
+            Detail::Distant => (DISTANT_TRUNK_RINGS, DISTANT_TRUNK_SIDES),
+        };
+        let rings: Vec<(Vec3, f32)> = (0..=rings)
             .map(|ring| {
-                let share = f32::from(ring) / f32::from(TRUNK_RINGS);
+                let share = f32::from(ring) / f32::from(rings);
                 let height = (share * (1.0 + BURIED_SHARE) - BURIED_SHARE) * self.height * 0.97;
                 (self.trunk_place(height), self.trunk_radius(height))
             })
             .collect();
-        plant.add_wood(&rings, TRUNK_SIDES, self.species.bark(), |height| {
+        plant.add_wood(&rings, sides, self.species.bark(), |height| {
             self.species.trunk_color(height / self.height)
         });
     }
 
-    fn grow_branch(&self, plant: &mut Plant, dice: &mut Dice, up: f32, turn: f32) {
+    fn grow_branch(&self, plant: &mut Plant, dice: &mut Dice, number: u8) {
+        let share = (f32::from(number) + dice.roll()) / f32::from(self.species.branches());
+        // why: the narrow top needs fewer branches than the wide middle
+        let up = 1.0 - (1.0 - share).powf(0.75);
+        let turn = f32::from(number) * GOLDEN_ANGLE_RADIANS + dice.between(-0.3..0.3);
         let depth = self.height - self.crown_start;
         let widest = self.crown / 2.0;
         let uneven = match self.species {
@@ -247,12 +272,18 @@ impl Shape {
             }
         };
         let thick = (self.trunk_radius(foot_height) * 0.45).min(reach * 0.03);
-        plant.add_wood(
-            &[(foot, thick), (end, thick * 0.3)],
-            BRANCH_SIDES,
-            Cell::RoughBark,
-            |_| color,
-        );
+        let has_wood = match plant.detail {
+            Detail::Near => true,
+            Detail::Distant => number.is_multiple_of(BRANCHES_PER_DISTANT_BRANCH),
+        };
+        if has_wood {
+            plant.add_wood(
+                &[(foot, thick), (end, thick * 0.3)],
+                BRANCH_SIDES,
+                Cell::RoughBark,
+                |_| color,
+            );
+        }
         self.grow_twigs(plant, dice, foot, end);
     }
 
@@ -275,10 +306,10 @@ impl Shape {
                 let middle = foot.lerp(end, 0.55);
                 let droop = Vec3::NEG_Y * dice.between(0.05..0.3);
                 let (level, hanging) = ((along + droop).normalize(), size * 0.36);
-                self.add_twig(plant, middle, level * size * 0.55, sideways * hanging);
+                self.add_crown_twig(plant, middle, level * size * 0.55, sideways * hanging);
                 let down = (Vec3::NEG_Y + along * 0.4).normalize();
                 let below = middle + Vec3::NEG_Y * size * 0.08;
-                self.add_twig(plant, below, level * size * 0.5, down * hanging * 0.7);
+                self.add_crown_twig(plant, below, level * size * 0.5, down * hanging * 0.7);
             }
             Species::Birch | Species::Broadleaf => {
                 let hang = if self.species == Species::Birch {
@@ -297,9 +328,9 @@ impl Shape {
                     let hanging =
                         (along * 0.5 + random * 0.7 + Vec3::NEG_Y * hang).normalize_or(along);
                     let across = hanging.cross(random.yzx()).normalize_or(sideways);
-                    self.add_twig(plant, middle, hanging * size, across * size);
+                    self.add_crown_twig(plant, middle, hanging * size, across * size);
                     let other = hanging.cross(across);
-                    self.add_twig(plant, middle, hanging * size, other * size);
+                    self.add_crown_twig(plant, middle, hanging * size, other * size);
                 }
             }
         }
@@ -318,8 +349,20 @@ impl Shape {
             (Vec3::Y * flat, Vec3::X),
             (Vec3::Y * flat, Vec3::Z),
         ] {
-            self.add_twig(plant, middle, turn * along * size, turn * across * size);
+            self.add_crown_twig(plant, middle, turn * along * size, turn * across * size);
         }
+    }
+
+    fn add_crown_twig(&self, plant: &mut Plant, middle: Vec3, along: Vec3, across: Vec3) {
+        let twigs_per_card = match plant.detail {
+            Detail::Near => 1,
+            Detail::Distant => self.species.twigs_per_distant_twig(),
+        };
+        if plant.crown_twigs.is_multiple_of(twigs_per_card) {
+            let larger = f32::from(twigs_per_card).sqrt();
+            self.add_twig(plant, middle, along * larger, across * larger);
+        }
+        plant.crown_twigs += 1;
     }
 
     fn grow_tip(&self, plant: &mut Plant) {
@@ -398,6 +441,8 @@ pub(crate) fn bush(seed: u32) -> Plant {
 
 #[derive(Default)]
 pub(crate) struct Plant {
+    detail: Detail,
+    crown_twigs: u16,
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
     uvs: Vec<Vec2>,
@@ -550,8 +595,13 @@ mod tests {
 
     #[test]
     fn tree_models_are_one_meter_high_and_wide_and_pines_have_a_bare_trunk() {
-        for shape in &SHAPES {
-            let mesh = shape.grown().mesh();
+        // why: the larger twigs of a distant tree reach a little farther out and hang a little lower
+        let details = [(Detail::Near, 0.75, 0.1), (Detail::Distant, 0.8, 0.15)];
+        for (shape, (detail, farthest, hanging)) in SHAPES
+            .iter()
+            .flat_map(|shape| details.map(|detail| (shape, detail)))
+        {
+            let mesh = shape.grown(detail).mesh();
             let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
             let positions = positions.as_float3().unwrap();
             let top = positions.iter().map(|place| place[1]).reduce(f32::max);
@@ -559,11 +609,15 @@ mod tests {
             let reach = positions.iter().map(|place| place[0].hypot(place[2]));
             let reach = reach.reduce(f32::max).unwrap();
             // why: the longest twigs reach out of a round crown of the measured size
-            assert!((0.5..0.75).contains(&reach), "{:?} {reach}", shape.species);
+            assert!(
+                (0.5..farthest).contains(&reach),
+                "{:?} {reach}",
+                shape.species
+            );
             let start = shape.crown_start / shape.height;
             let twigs_below = positions
                 .iter()
-                .filter(|place| place[1] < start - 0.1 && place[0].hypot(place[2]) > 0.1);
+                .filter(|place| place[1] < start - hanging && place[0].hypot(place[2]) > 0.1);
             // why: the twigs of the other species may hang far below their branches
             if shape.species == Species::Pine {
                 assert_eq!(twigs_below.count(), 0, "{start}");

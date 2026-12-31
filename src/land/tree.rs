@@ -7,7 +7,7 @@ use crate::{
         parcel::Parcel,
         site::Site,
         survey::{Bush, Tree},
-        tree_model::{SHAPES, Shape, bush},
+        tree_model::{Detail, SHAPES, Shape, bush},
     },
     view::{
         camera::View,
@@ -15,9 +15,17 @@ use crate::{
     },
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    light::NotShadowCaster, picking::mesh_picking::ray_cast::SimplifiedMesh, prelude::*,
+    camera::{
+        primitives::{Aabb, MeshAabb},
+        visibility::{VisibilityRange, VisibilitySystems},
+    },
+    input::common_conditions::input_just_pressed,
+    light::NotShadowCaster,
+    picking::mesh_picking::ray_cast::SimplifiedMesh,
+    platform::collections::HashMap,
+    prelude::*,
 };
+use std::ops::Range;
 
 const CLEARED_PLANTS_KEY: KeyCode = KeyCode::KeyC;
 // why: machines and foundation work need this much room around the building and the driveway
@@ -25,6 +33,11 @@ const WORKING_MARGIN_METERS: f32 = 3.0;
 const SMALLEST_ROOT_RADIUS_METERS: f32 = 2.0;
 // why: a new import may move a tree a little, while neighboring trees stand much farther apart
 const SAME_TREE_METERS: f32 = 0.5;
+
+// why: below the 63 m between the ground and the first camera on a land, so that it sees only distant models
+const DISTANT_FROM_METERS: Range<f32> = 45.0..55.0;
+// why: shadow maps cannot fade, so the shadow changes in the middle, where neither model stands out
+const DISTANT_SHADOW_FROM_METERS: f32 = 50.0;
 
 const AT_RISK_COLOR: Color = Color::srgb(0.95, 0.5, 0.05);
 const REMOVED_COLOR: Color = Color::srgb(0.8, 0.08, 0.06);
@@ -39,13 +52,29 @@ enum Fate {
     Remove,
 }
 
+// why: only entities with a mesh of their own get Pickable by themselves, and this one has just a hull
 #[derive(Component)]
+#[require(Pickable)]
 pub(crate) struct LandTree {
     pub(crate) at: Vec2,
 }
 
+// why: a tree that differs from the last one in its place must grow anew
 #[derive(Component)]
-struct Bushes;
+struct Grown {
+    tree: Tree,
+    fate: Option<Fate>,
+}
+
+#[derive(Component)]
+struct Leaves;
+
+// why: merging them again is slow, and most edits change none of their places
+#[derive(Component)]
+struct Bushes {
+    fate: Fate,
+    places: Vec<Transform>,
+}
 
 // why: a tree or the bushes that the works need out of the way
 #[derive(Component)]
@@ -77,16 +106,54 @@ pub(crate) struct Clearing {
     pub(crate) bush_square_meters: usize,
 }
 
+impl Clearing {
+    fn count(&mut self, fate: Option<Fate>) {
+        match fate {
+            Some(Fate::Remove) => self.trees_to_remove += 1,
+            Some(Fate::AtRisk) => self.trees_at_risk += 1,
+            Some(Fate::Keep) => self.trees_to_keep += 1,
+            None => {}
+        }
+    }
+}
+
 struct BushModel {
     mesh: Mesh,
     shadow: Mesh,
 }
 
-struct TreeModel {
-    shape: &'static Shape,
+struct Look {
     mesh: Handle<Mesh>,
     shadow: Handle<Mesh>,
+}
+
+struct TreeModel {
+    shape: &'static Shape,
+    near: Look,
+    distant: Look,
     hull: Handle<Mesh>,
+    bounds: Aabb,
+}
+
+impl TreeModel {
+    fn new(shape: &'static Shape, meshes: &mut Assets<Mesh>) -> Result<Self> {
+        let mut look = |detail| {
+            let plant = shape.grown(detail);
+            Look {
+                shadow: meshes.add(only_for_drawing(plant.shadow_mesh())),
+                mesh: meshes.add(only_for_drawing(plant.mesh())),
+            }
+        };
+        let (near, distant) = (look(Detail::Near), look(Detail::Distant));
+        let hull = shape.hull()?;
+        Ok(Self {
+            shape,
+            near,
+            distant,
+            bounds: hull.get_aabb().ok_or("a tree needs a hull")?,
+            hull: meshes.add(hull),
+        })
+    }
 }
 
 #[derive(Resource)]
@@ -113,6 +180,42 @@ impl TreeModels {
             Mesh3d(mesh),
             MeshMaterial3d(self.shadow_material.clone()),
         )
+    }
+
+    fn leaves(&self, mesh: Handle<Mesh>, fate: Option<Fate>) -> impl Bundle + use<> {
+        (
+            Leaves,
+            LAWN_LAYER,
+            Pickable::IGNORE,
+            Mesh3d(mesh),
+            NotShadowCaster,
+            self.material(fate),
+        )
+    }
+
+    fn looks(&self, model: &TreeModel, fate: Option<Fate>) -> impl Bundle + use<> {
+        let near = VisibilityRange {
+            start_margin: 0.0..0.0,
+            end_margin: DISTANT_FROM_METERS,
+            use_aabb: false,
+        };
+        let distant = VisibilityRange {
+            start_margin: DISTANT_FROM_METERS,
+            end_margin: f32::MAX..f32::MAX,
+            use_aabb: false,
+        };
+        children![
+            (self.leaves(model.near.mesh.clone(), fate), near),
+            (self.leaves(model.distant.mesh.clone(), fate), distant),
+            (
+                self.shadow(model.near.shadow.clone()),
+                VisibilityRange::abrupt(0.0, DISTANT_SHADOW_FROM_METERS),
+            ),
+            (
+                self.shadow(model.distant.shadow.clone()),
+                VisibilityRange::abrupt(DISTANT_SHADOW_FROM_METERS, f32::MAX),
+            ),
+        ]
     }
 
     fn material(&self, fate: Option<Fate>) -> MeshMaterial3d<StandardMaterial> {
@@ -169,10 +272,10 @@ fn toggle_cleared(mut cleared: ResMut<ClearedPlants>) {
 
 fn show_cleared(cleared: Res<ClearedPlants>, mut plants: Query<&mut Visibility, With<ToClear>>) {
     for mut visibility in &mut plants {
-        *visibility = match *cleared {
+        visibility.set_if_neq(match *cleared {
             ClearedPlants::Shown => Visibility::Inherited,
             ClearedPlants::Hidden => Visibility::Hidden,
-        };
+        });
     }
 }
 
@@ -196,15 +299,7 @@ fn prepare_models(
             ..default()
         })
     };
-    let trees = SHAPES.iter().map(|shape| {
-        let plant = shape.grown();
-        Ok(TreeModel {
-            shape,
-            shadow: meshes.add(only_for_drawing(plant.shadow_mesh())),
-            mesh: meshes.add(only_for_drawing(plant.mesh())),
-            hull: meshes.add(shape.hull()?),
-        })
-    });
+    let trees = (SHAPES.iter()).map(|shape| TreeModel::new(shape, &mut meshes));
     commands.insert_resource(TreeModels {
         trees: trees.collect::<Result<_>>()?,
         bushes: (0..BUSH_MODELS)
@@ -233,46 +328,80 @@ fn grow_trees(
     ground: Res<Ground>,
     models: Res<TreeModels>,
     root: Single<Entity, With<LandRoot>>,
-    previous: Query<Entity, With<LandTree>>,
+    mut grown: Query<(Entity, &mut Grown, &mut Transform, &Children)>,
+    mut leaves: Query<&mut MeshMaterial3d<StandardMaterial>, With<Leaves>>,
     mut clearing: ResMut<Clearing>,
     mut commands: Commands,
 ) {
     let Some(works) = &ground.works else {
         return;
     };
-    for tree in &previous {
-        commands.entity(tree).despawn();
+    let mut previous = HashMap::new();
+    for (entity, grown, ..) in &grown {
+        if let Some(twin) = previous.insert(identity(&grown.tree), entity) {
+            commands.entity(twin).despawn();
+        }
     }
-    let (mut remove, mut at_risk, mut keep) = (0, 0, 0);
+    let mut now = Clearing {
+        bush_square_meters: clearing.bush_square_meters,
+        ..default()
+    };
     for tree in standing(&land.survey.trees, &site) {
         let fate = fate(tree, &land.parcel, works);
-        match fate {
-            Some(Fate::Remove) => remove += 1,
-            Some(Fate::AtRisk) => at_risk += 1,
-            Some(Fate::Keep) => keep += 1,
-            None => {}
-        }
-        let Some(model) = models.nearest(tree) else {
-            continue;
-        };
-        let mut plant = commands.spawn((
-            LandTree { at: tree.at },
-            LAWN_LAYER,
-            ChildOf(*root),
-            Mesh3d(model.mesh.clone()),
-            SimplifiedMesh(model.hull.clone()),
-            NotShadowCaster,
-            models.material(fate),
-            planted(tree.at, tree.height, tree.crown, &ground.graded),
-            children![models.shadow(model.shadow.clone())],
-        ));
-        if fate == Some(Fate::Remove) {
-            plant.insert(ToClear);
+        now.count(fate);
+        let place = planted(tree.at, tree.height, tree.crown, &ground.graded);
+        let kept = previous.remove(&identity(tree));
+        if let Some((entity, mut grown, mut transform, children)) =
+            kept.and_then(|entity| grown.get_mut(entity).ok())
+        {
+            transform.set_if_neq(place);
+            if grown.fate != fate {
+                grown.fate = fate;
+                let mut materials = leaves.iter_many_mut(children).matched();
+                while let Some(mut material) = materials.fetch_next() {
+                    *material = models.material(fate);
+                }
+                mark(&mut commands.entity(entity), fate);
+            }
+        } else if let Some(model) = models.nearest(tree) {
+            let mut plant = commands.spawn((
+                LandTree { at: tree.at },
+                Grown { tree: *tree, fate },
+                LAWN_LAYER,
+                ChildOf(*root),
+                // why: clicks need one entity that stays in view at every distance, unlike the models
+                SimplifiedMesh(model.hull.clone()),
+                model.bounds,
+                place,
+                models.looks(model, fate),
+            ));
+            mark(&mut plant, fate);
         }
     }
-    clearing.trees_to_remove = remove;
-    clearing.trees_at_risk = at_risk;
-    clearing.trees_to_keep = keep;
+    for gone in previous.into_values() {
+        commands.entity(gone).despawn();
+    }
+    clearing.set_if_neq(now);
+}
+
+fn identity(tree: &Tree) -> [u32; 5] {
+    [
+        tree.at.x,
+        tree.at.y,
+        tree.height,
+        tree.crown,
+        tree.crown_start,
+    ]
+    .map(f32::to_bits)
+}
+
+fn mark(plant: &mut EntityCommands, fate: Option<Fate>) {
+    if fate == Some(Fate::Remove) {
+        plant.insert(ToClear);
+    } else {
+        // why: the tree may have been hidden together with the others to remove
+        plant.remove::<ToClear>().insert(Visibility::Inherited);
+    }
 }
 
 fn grow_bushes(
@@ -280,7 +409,7 @@ fn grow_bushes(
     ground: Res<Ground>,
     models: Res<TreeModels>,
     root: Single<Entity, With<LandRoot>>,
-    previous: Query<Entity, With<Bushes>>,
+    previous: Query<(Entity, &Bushes)>,
     mut clearing: ResMut<Clearing>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
@@ -288,20 +417,32 @@ fn grow_bushes(
     let Some(works) = &ground.works else {
         return Ok(());
     };
-    for bushes in &previous {
-        commands.entity(bushes).despawn();
-    }
     let (cleared, kept): (Vec<&Bush>, Vec<&Bush>) = land.survey.bushes.iter().partition(|bush| {
         land.parcel.contains(bush.at) && works.distance_to(bush.at) <= WORKING_MARGIN_METERS
     });
-    clearing.bush_square_meters = cleared.len();
+    if clearing.bush_square_meters != cleared.len() {
+        clearing.bush_square_meters = cleared.len();
+    }
     for (bushes, fate) in [(cleared, Fate::Remove), (kept, Fate::Keep)] {
-        let clumps = || bushes.iter().zip(models.bushes.iter().cycle());
-        let grown = clumps().map(|(bush, model)| in_place(&model.mesh, bush, &ground));
-        let shadows = clumps().map(|(bush, model)| in_place(&model.shadow, bush, &ground));
-        if let (Some(mesh), Some(shadow)) = (merged(grown)?, merged(shadows)?) {
+        let places: Vec<Transform> = bushes
+            .iter()
+            .map(|bush| planted(bush.at, bush.height, BUSH_RADIUS_METERS, &ground.graded))
+            .collect();
+        let previous = previous.iter().find(|(_, bushes)| bushes.fate == fate);
+        if previous.is_some_and(|(_, bushes)| bushes.places == places) {
+            continue;
+        }
+        let clumps = || places.iter().zip(models.bushes.iter().cycle());
+        let grown =
+            merged(clumps().map(|(&place, model)| model.mesh.clone().transformed_by(place)))?;
+        let shadows =
+            merged(clumps().map(|(&place, model)| model.shadow.clone().transformed_by(place)))?;
+        if let Some((entity, _)) = previous {
+            commands.entity(entity).despawn();
+        }
+        if let (Some(mesh), Some(shadow)) = (grown, shadows) {
             let mut plants = commands.spawn((
-                Bushes,
+                Bushes { fate, places },
                 LAWN_LAYER,
                 ChildOf(*root),
                 Pickable::IGNORE,
@@ -316,11 +457,6 @@ fn grow_bushes(
         }
     }
     Ok(())
-}
-
-fn in_place(model: &Mesh, bush: &Bush, ground: &Ground) -> Mesh {
-    let place = planted(bush.at, bush.height, BUSH_RADIUS_METERS, &ground.graded);
-    model.clone().transformed_by(place)
 }
 
 fn standing<'a>(surveyed: &'a [Tree], site: &'a Site) -> impl Iterator<Item = &'a Tree> {
@@ -361,7 +497,16 @@ mod tests {
     use super::*;
     use crate::{
         geometry::outline::rectangle,
-        land::grading::{Driveway, Pad},
+        land::{
+            grading::{Driveway, Pad},
+            survey::{Heights, Survey},
+        },
+    };
+    use bevy::{
+        camera::CameraPlugin,
+        ecs::system::RunSystemOnce,
+        mesh::skinning::SkinnedMeshInverseBindposes,
+        picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings},
     };
 
     fn tree(x: f32, y: f32, crown: f32) -> Tree {
@@ -373,21 +518,141 @@ mod tests {
         }
     }
 
-    fn fate_near_house(tree: &Tree, driveway: Option<&Driveway>) -> Option<Fate> {
-        let parcel = Parcel::try_from(vec![
-            rectangle(Vec2::splat(-30.0), Vec2::splat(30.0))
-                .points()
-                .to_vec(),
-        ])
-        .unwrap();
-        let works = Earthworks {
+    fn parcel() -> Parcel {
+        let outline = rectangle(Vec2::splat(-30.0), Vec2::splat(30.0));
+        Parcel::try_from(vec![outline.points().to_vec()]).unwrap()
+    }
+
+    fn works_around(house: Vec2) -> Earthworks {
+        Earthworks {
             pad: Pad {
-                outlines: vec![rectangle(Vec2::splat(-5.0), Vec2::splat(5.0))],
+                outlines: vec![rectangle(house - 5.0, house + 5.0)],
                 level: 8.0,
             },
+            driveway: None,
+        }
+    }
+
+    fn fate_near_house(tree: &Tree, driveway: Option<&Driveway>) -> Option<Fate> {
+        let works = Earthworks {
             driveway: driveway.cloned(),
+            ..works_around(Vec2::ZERO)
         };
-        fate(tree, &parcel, &works)
+        fate(tree, &parcel(), &works)
+    }
+
+    fn flat_ground(house: Vec2, centimeters: i32) -> Ground {
+        let heights = Heights {
+            corner: Vec2::splat(-40.0),
+            step: 40.0,
+            columns: 3,
+            centimeters: vec![centimeters; 9],
+        };
+        let natural = ElevationGrid::from_survey(&heights).unwrap();
+        Ground {
+            works: Some(works_around(house)),
+            ..Ground::new(natural)
+        }
+    }
+
+    // why: one tree to remove, one at risk and one to keep, while the house stands in the middle
+    fn app_with_trees() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            CameraPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<SkinnedMeshInverseBindposes>()
+        .init_resource::<Clearing>()
+        .init_resource::<ClearedPlants>()
+        .init_resource::<Site>()
+        .insert_resource(flat_ground(Vec2::ZERO, 0))
+        .insert_resource(Land {
+            survey: Survey {
+                trees: [0.0, 9.0, 20.0].map(|x| tree(x, 0.0, 4.0)).to_vec(),
+                bushes: [0.0, 20.0]
+                    .map(|x| Bush {
+                        at: Vec2::new(x, 3.0),
+                        height: 1.0,
+                    })
+                    .to_vec(),
+                ..default()
+            },
+            parcel: parcel(),
+        })
+        .add_systems(
+            Update,
+            (
+                grow_trees.run_if(
+                    resource_exists_and_changed::<Ground>.or_eager(resource_changed::<Site>),
+                ),
+                grow_bushes.run_if(resource_exists_and_changed::<Ground>),
+                show_cleared,
+            )
+                .chain(),
+        );
+        let world = app.world_mut();
+        world.spawn((LandRoot, Transform::default()));
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        let trees = SHAPES
+            .iter()
+            .map(|shape| TreeModel::new(shape, &mut meshes));
+        let trees = trees.collect::<Result<_>>().unwrap();
+        let plant = bush(0);
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        let mut material = || materials.add(StandardMaterial::default());
+        let models = TreeModels {
+            trees,
+            bushes: vec![BushModel {
+                shadow: plant.shadow_mesh(),
+                mesh: plant.mesh(),
+            }],
+            shadow_material: material(),
+            keep: material(),
+            at_risk: material(),
+            remove: material(),
+        };
+        app.insert_resource(models);
+        app.update();
+        app
+    }
+
+    fn tree_at(app: &mut App, x: f32) -> Option<Entity> {
+        let mut trees = app.world_mut().query::<(Entity, &LandTree)>();
+        let mut trees = trees.iter(app.world());
+        trees.find_map(|(entity, tree)| (tree.at.x.to_bits() == x.to_bits()).then_some(entity))
+    }
+
+    fn bush_entities(app: &mut App) -> Vec<Entity> {
+        let mut bushes = app.world_mut().query_filtered::<Entity, With<Bushes>>();
+        bushes.iter(app.world()).collect()
+    }
+
+    fn tree_counts(app: &App) -> [usize; 3] {
+        let clearing = app.world().resource::<Clearing>();
+        [
+            clearing.trees_to_remove,
+            clearing.trees_at_risk,
+            clearing.trees_to_keep,
+        ]
+    }
+
+    fn assert_look(app: &App, tree: Entity, fate: Fate) {
+        let world = app.world();
+        let expected = world.resource::<TreeModels>().material(Some(fate));
+        let leaves: Vec<_> = (world.get::<Children>(tree).unwrap().iter())
+            .filter(|&child| world.get::<Leaves>(child).is_some())
+            .map(|child| {
+                world
+                    .get::<MeshMaterial3d<StandardMaterial>>(child)
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(leaves, [&expected, &expected]);
     }
 
     #[test]
@@ -444,5 +709,124 @@ mod tests {
         };
         let standing: Vec<Tree> = standing(&surveyed, &site).copied().collect();
         assert_eq!(standing, [surveyed[1], added]);
+    }
+
+    #[test]
+    fn adding_and_removing_a_tree_leaves_the_others_untouched() {
+        #[derive(Resource, Default)]
+        struct Touched(usize);
+        let count =
+            |changed: Query<
+                (),
+                Or<(
+                    Changed<Transform>,
+                    Changed<MeshMaterial3d<StandardMaterial>>,
+                    Changed<Visibility>,
+                    Changed<Grown>,
+                )>,
+            >,
+             mut touched: ResMut<Touched>| touched.0 = changed.iter().count();
+        let mut app = app_with_trees();
+        app.init_resource::<Touched>().add_systems(Last, count);
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Touched>().0, 0);
+        let before = [0.0, 9.0, 20.0].map(|x| tree_at(&mut app, x));
+        let bushes = bush_entities(&mut app);
+
+        let added = tree(-20.0, 0.0, 4.0);
+        app.world_mut().resource_mut::<Site>().added_trees = vec![added];
+        app.update();
+        assert_eq!(tree_counts(&app), [1, 1, 2]);
+        assert!(tree_at(&mut app, -20.0).is_some());
+        // why: the new tree with its two models and two shadows
+        assert_eq!(app.world().resource::<Touched>().0, 5);
+
+        let mut site = app.world_mut().resource_mut::<Site>();
+        site.added_trees.clear();
+        site.gone_trees = vec![Vec2::new(9.0, 0.0)];
+        app.update();
+        assert_eq!(app.world().resource::<Touched>().0, 0);
+        assert_eq!(tree_counts(&app), [1, 0, 1]);
+        assert_eq!(tree_at(&mut app, -20.0), None);
+        let [removed, _, kept] = before;
+        let after = [0.0, 9.0, 20.0].map(|x| tree_at(&mut app, x));
+        assert_eq!(after, [removed, None, kept]);
+        assert_eq!(bush_entities(&mut app), bushes);
+    }
+
+    #[test]
+    fn trees_added_twice_in_one_place_both_count_and_never_pile_up() {
+        let mut app = app_with_trees();
+        let twin = tree(-20.0, 0.0, 4.0);
+        app.world_mut().resource_mut::<Site>().added_trees = vec![twin, twin];
+        for _ in 0..3 {
+            app.world_mut().resource_mut::<Site>().set_changed();
+            app.update();
+            let mut trees = app.world_mut().query::<&LandTree>();
+            assert_eq!(trees.iter(app.world()).count(), 5);
+            assert_eq!(tree_counts(&app), [1, 1, 3]);
+        }
+    }
+
+    #[test]
+    fn moving_the_house_changes_the_fate_and_height_of_the_same_trees() {
+        let mut app = app_with_trees();
+        let [first, _, last] = [0.0, 9.0, 20.0].map(|x| tree_at(&mut app, x).unwrap());
+        let bushes = bush_entities(&mut app);
+        assert_look(&app, first, Fate::Remove);
+        app.insert_resource(ClearedPlants::Hidden);
+        app.update();
+        let visibility = |app: &App, tree| *app.world().get::<Visibility>(tree).unwrap();
+        assert_eq!(visibility(&app, first), Visibility::Hidden);
+        assert_eq!(visibility(&app, last), Visibility::Inherited);
+
+        app.insert_resource(flat_ground(Vec2::new(20.0, 0.0), 200));
+        app.update();
+        assert_eq!(tree_at(&mut app, 0.0), Some(first));
+        assert_eq!(tree_at(&mut app, 20.0), Some(last));
+        assert_look(&app, first, Fate::Keep);
+        assert_look(&app, last, Fate::Remove);
+        assert_eq!(visibility(&app, first), Visibility::Inherited);
+        assert_eq!(visibility(&app, last), Visibility::Hidden);
+        assert_eq!(tree_counts(&app), [1, 0, 2]);
+        let height = app.world().get::<Transform>(first).unwrap().translation.y;
+        assert!((height - 2.0).abs() < 1e-3, "{height}");
+        let regrown = bush_entities(&mut app);
+        assert_eq!(regrown.len(), 2);
+        assert!(!regrown.iter().any(|entity| bushes.contains(entity)));
+    }
+
+    #[test]
+    fn a_ray_hits_the_same_tree_from_every_distance_while_only_its_model_changes() {
+        let mut app = app_with_trees();
+        let tree = tree_at(&mut app, 20.0).unwrap();
+        let camera = app
+            .world_mut()
+            .spawn((Camera3d::default(), LAWN_LAYER))
+            .id();
+        for (distance, expected) in [
+            (20.0, [true, false]),
+            (50.0, [true; 2]),
+            (300.0, [false, true]),
+        ] {
+            let place = Transform::from_xyz(20.0, 0.0, distance);
+            let place = place.looking_to(Vec3::new(0.0, 10.0 / distance, -1.0), Vec3::Y);
+            app.world_mut().entity_mut(camera).insert(place);
+            app.update();
+            let shown: Vec<bool> = (app.world().get::<Children>(tree).unwrap().iter())
+                .filter(|&child| app.world().get::<Leaves>(child).is_some())
+                .map(|child| app.world().get::<ViewVisibility>(child).unwrap().get())
+                .collect();
+            assert_eq!(shown, expected, "{distance}");
+            let ray = Ray3d::new(place.translation, place.forward());
+            let trees_only = move |mut rays: MeshRayCast, trees: Query<(), With<LandTree>>| {
+                let is_tree = |entity| trees.contains(entity);
+                let settings = MeshRayCastSettings::default().with_filter(&is_tree);
+                rays.cast_ray(ray, &settings).first().map(|(hit, _)| *hit)
+            };
+            let hit = app.world_mut().run_system_once(trees_only).unwrap();
+            assert_eq!(hit, Some(tree), "{distance}");
+        }
     }
 }

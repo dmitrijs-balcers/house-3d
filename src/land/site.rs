@@ -351,8 +351,19 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-fn place_house(site: Res<Site>, house: Res<House>, ground: Res<Ground>, mut commands: Commands) {
-    commands.insert_resource(HousePlace::new(&site, &house, &ground.natural));
+fn place_house(
+    site: Res<Site>,
+    house: Res<House>,
+    ground: Res<Ground>,
+    previous: Option<ResMut<HousePlace>>,
+    mut commands: Commands,
+) {
+    let place = HousePlace::new(&site, &house, &ground.natural);
+    if let Some(mut previous) = previous {
+        previous.set_if_neq(place);
+    } else {
+        commands.insert_resource(place);
+    }
 }
 
 fn save(site: Res<Site>, mut file: ResMut<SiteFile>) {

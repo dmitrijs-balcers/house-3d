@@ -70,50 +70,65 @@ impl ElevationGrid {
             size: (self.size - 1) * parts + 1,
             heights: Vec::new(),
         };
-        fine.heights = fine.points().map(|point| self.height(point)).collect();
+        fine.heights = nodes_in(fine.whole())
+            .map(|node| self.height(fine.point(node)))
+            .collect();
         fine
     }
 
-    pub(crate) fn size(&self) -> UVec2 {
-        self.size
+    // why: both corners of a part belong to it
+    pub(crate) fn whole(&self) -> URect {
+        URect::from_corners(UVec2::ZERO, self.size - 1)
     }
 
     pub(crate) fn area(&self) -> Rect {
+        self.area_of(self.whole())
+    }
+
+    pub(crate) fn area_of(&self, part: URect) -> Rect {
+        Rect::from_corners(self.point(part.min), self.point(part.max))
+    }
+
+    fn part_around(&self, area: Rect) -> URect {
         let last = (self.size - 1).as_vec2();
-        Rect::from_corners(self.corner, self.corner + last * self.step)
+        let place = |point: Vec2| {
+            ((point - self.corner) / self.step)
+                .max(Vec2::ZERO)
+                .min(last)
+        };
+        URect::from_corners(
+            place(area.min).floor().as_uvec2(),
+            place(area.max).ceil().as_uvec2(),
+        )
     }
 
-    fn points(&self) -> impl Iterator<Item = Vec2> + use<> {
-        let (corner, step, size) = (self.corner, self.step, self.size);
-        (0..size.y).flat_map(move |row| {
-            (0..size.x).map(move |column| corner + UVec2::new(column, row).as_vec2() * step)
-        })
+    fn point(&self, node: UVec2) -> Vec2 {
+        self.corner + node.as_vec2() * self.step
     }
 
-    pub(crate) fn nodes(&self) -> impl Iterator<Item = Vec3> {
-        self.points()
-            .zip(&self.heights)
-            .map(|(point, &height)| at_level(point, height))
+    pub(crate) fn nodes(&self, part: URect) -> impl Iterator<Item = Vec3> {
+        nodes_in(part).map(|node| at_level(self.point(node), self.at(node)))
     }
 
-    pub(crate) fn normals(&self) -> impl Iterator<Item = Vec3> {
+    // why: slopes come from the whole grid, so that light shows no seam between two parts
+    pub(crate) fn normals(&self, part: URect) -> impl Iterator<Item = Vec3> {
         let last = self.size - 1;
-        (0..self.size.y).flat_map(move |row| {
-            (0..self.size.x).map(move |column| {
-                let node = UVec2::new(column, row);
-                let rise = |along: UVec2| {
-                    let (before, after) = (node.saturating_sub(along), (node + along).min(last));
-                    let run = (after - before).as_vec2().element_sum() * self.step;
-                    (self.at(after) - self.at(before)) / run
-                };
-                Vec3::new(-rise(UVec2::X), 1.0, -rise(UVec2::Y)).normalize()
-            })
+        nodes_in(part).map(move |node| {
+            let rise = |along: UVec2| {
+                let (before, after) = (node.saturating_sub(along), (node + along).min(last));
+                let run = (after - before).as_vec2().element_sum() * self.step;
+                (self.at(after) - self.at(before)) / run
+            };
+            Vec3::new(-rise(UVec2::X), 1.0, -rise(UVec2::Y)).normalize()
         })
+    }
+
+    fn index(&self, node: UVec2) -> Option<usize> {
+        usize::try_from(node.y * self.size.x + node.x).ok()
     }
 
     fn at(&self, node: UVec2) -> f32 {
-        usize::try_from(node.y * self.size.x + node.x)
-            .ok()
+        self.index(node)
             .and_then(|index| self.heights.get(index))
             .copied()
             .unwrap_or_default()
@@ -165,30 +180,79 @@ impl ElevationGrid {
     }
 
     pub(crate) fn graded(&self, works: &Earthworks) -> Self {
+        let mut graded = self.clone();
+        graded.grade_part(self.whole(), self, works);
+        graded
+    }
+
+    // why: gives the same heights as graded, but measures only the ground that the old or new works can reach
+    pub(crate) fn regraded(&self, before: &Self, old: &Earthworks, new: &Earthworks) -> Self {
+        let mut graded = before.clone();
+        if let Some(area) = self.reached_by([old, new]) {
+            graded.grade_part(self.part_around(area), self, new);
+        }
+        graded
+    }
+
+    fn grade_part(&mut self, part: URect, natural: &Self, works: &Earthworks) {
         let pad = works.pad.reach();
         let driveway = works.driveway.as_ref().and_then(Driveway::reach);
-        let heights = self
-            .points()
-            .zip(&self.heights)
-            .map(|(point, &natural)| {
-                let mut height = natural;
-                if (driveway.iter()).any(|reach| !reach.spares(point, height))
-                    && let Some((distance, level)) =
-                        works.driveway.as_ref().and_then(|way| way.nearest(point))
-                {
-                    height = banked(height, level, distance);
-                }
-                // why: the pad comes last, because the house must stand level where both meet
-                if pad.iter().any(|reach| !reach.spares(point, height)) {
-                    height = banked(height, works.pad.level, works.pad.distance_to(point));
-                }
-                height
-            })
-            .collect();
-        Self {
-            heights,
-            ..self.clone()
+        for node in nodes_in(part) {
+            let point = natural.point(node);
+            let mut height = natural.at(node);
+            if (driveway.iter()).any(|reach| !reach.spares(point, height))
+                && let Some((distance, level)) =
+                    works.driveway.as_ref().and_then(|way| way.nearest(point))
+            {
+                height = banked(height, level, distance);
+            }
+            // why: the pad comes last, because the house must stand level where both meet
+            if pad.iter().any(|reach| !reach.spares(point, height)) {
+                height = banked(height, works.pad.level, works.pad.distance_to(point));
+            }
+            if let Some(graded) = (self.index(node)).and_then(|index| self.heights.get_mut(index)) {
+                *graded = height;
+            }
         }
+    }
+
+    // why: a bank ends at the latest where it has climbed or dropped over all heights of the land
+    fn reached_by(&self, works: [&Earthworks; 2]) -> Option<Rect> {
+        let reaches: Vec<Reach> = works.into_iter().flat_map(Earthworks::reaches).collect();
+        let heights = self.heights.iter().copied();
+        let lowest = (reaches.iter().map(|reach| reach.lowest)).fold(f32::INFINITY, f32::min);
+        let highest = (reaches.iter().map(|reach| reach.highest)).fold(f32::NEG_INFINITY, f32::max);
+        let lowest = heights.clone().fold(lowest, f32::min);
+        let highest = heights.fold(highest, f32::max);
+        let farthest_bank = (highest - lowest) / BANK_SLOPE;
+        reaches
+            .iter()
+            .map(|reach| reach.area)
+            .reduce(|area, other| area.union(other))
+            // why: one more step keeps rounding from sparing a node at the very end
+            .map(|area| area.inflate(farthest_bank + self.step))
+    }
+
+    // why: a node bends the light on its neighbors, and half a step more keeps rounding from missing them
+    pub(crate) fn areas_changed_since(&self, before: &Self) -> Vec<Rect> {
+        let columns = usize::try_from(self.size.x).unwrap_or(usize::MAX);
+        let rows = self
+            .heights
+            .chunks(columns)
+            .zip(before.heights.chunks(columns));
+        (0..)
+            .zip(rows)
+            .filter_map(|(row, (heights, before))| {
+                let mut changed = (0..)
+                    .zip(heights.iter().zip(before))
+                    .filter(|(_, (height, before))| height.to_bits() != before.to_bits())
+                    .map(|(column, _)| UVec2::new(column, row));
+                let first = changed.next()?;
+                let last = changed.last().unwrap_or(first);
+                Some(self.area_of(URect::from_corners(first, last)))
+            })
+            .map(|area| area.inflate(self.step * 1.5))
+            .collect()
     }
 
     pub(crate) fn soil_moved_to(&self, graded: &Self) -> Soil {
@@ -201,6 +265,11 @@ impl ElevationGrid {
         }
         soil
     }
+}
+
+fn nodes_in(part: URect) -> impl Iterator<Item = UVec2> {
+    (part.min.y..=part.max.y)
+        .flat_map(move |row| (part.min.x..=part.max.x).map(move |column| UVec2::new(column, row)))
 }
 
 // why: in cubic meters, without the pit of the foundation
@@ -321,6 +390,11 @@ impl Earthworks {
             .map_or(f32::INFINITY, |(distance, _)| distance);
         self.pad.distance_to_building(point).min(to_driveway)
     }
+
+    fn reaches(&self) -> impl Iterator<Item = Reach> {
+        let driveway = self.driveway.as_ref().and_then(Driveway::reach);
+        self.pad.reach().into_iter().chain(driveway)
+    }
 }
 
 // why: a quick check of a rectangle avoids measuring every node of the land against every wall
@@ -407,7 +481,10 @@ mod tests {
         let ground = sloping_ground(0.15).refined();
         let pad = square_pad(6.0, 10.4);
         let graded = ground.graded(&works(pad.clone()));
-        for (node, natural) in graded.nodes().zip(ground.nodes()) {
+        for (node, natural) in graded
+            .nodes(graded.whole())
+            .zip(ground.nodes(ground.whole()))
+        {
             let (low, high) = (natural.y.min(pad.level), natural.y.max(pad.level));
             assert!((low..=high).contains(&node.y), "{node} {natural}");
             let distance = pad.distance_to(node.xz());
@@ -441,6 +518,45 @@ mod tests {
             let height = graded.height(point);
             assert!((height - expected).abs() < 1e-3, "{point}: {height}");
         }
+    }
+
+    #[test]
+    fn regrading_after_a_move_equals_grading_from_scratch() {
+        let ground = sloping_ground(0.02).refined();
+        let works = |x: f32, level: f32, driveway: bool| Earthworks {
+            pad: Pad {
+                outlines: vec![rectangle(Vec2::new(x, -3.0), Vec2::new(x + 6.0, 5.0))],
+                level,
+            },
+            driveway: driveway.then(|| Driveway {
+                line: vec![Vec3::new(-38.0, 9.0, 1.0), Vec3::new(x, level, 1.0)],
+                width: 3.5,
+            }),
+        };
+        let mut before = works(-20.0, 11.5, true);
+        let mut graded = ground.graded(&before);
+        for next in [
+            works(-15.0, 9.5, true),
+            works(20.0, 12.0, false),
+            works(36.0, 8.0, false),
+            works(80.0, 13.0, true),
+            works(0.0, 10.0, true),
+        ] {
+            graded = ground.regraded(&graded, &before, &next);
+            assert_eq!(graded.heights, ground.graded(&next).heights, "{next:?}");
+            before = next;
+        }
+    }
+
+    #[test]
+    fn a_small_edit_does_not_measure_the_whole_land() {
+        let ground = sloping_ground(0.0).refined();
+        let works = works(square_pad(4.0, 11.0));
+        let area = ground.reached_by([&works, &works]).unwrap();
+        assert_eq!(
+            area,
+            Rect::from_center_half_size(Vec2::ZERO, Vec2::splat(6.5))
+        );
     }
 
     #[test]

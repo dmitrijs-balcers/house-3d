@@ -19,7 +19,7 @@ rm -rf target/wasm32-unknown-unknown/web-release/snippets "$bundle"
 # why: Cargo does not notice files added to houses/ or lands/, which this module compiles into the app
 touch src/files/bundle.rs
 
-bevy build --locked --release --bin house-3d web --bundle --wasm-opt=-Oz --wasm-opt=--strip-debug
+bevy build --locked --release --bin house-3d web --bundle --wasm-opt=-Os --wasm-opt=--strip-debug
 
 find "$bundle" -name .DS_Store -delete
 compress() {

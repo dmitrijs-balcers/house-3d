@@ -69,6 +69,8 @@ pub(crate) struct Ground {
     pub(crate) graded: ElevationGrid,
     pub(crate) soil: Soil,
     works: Option<Earthworks>,
+    // why: whatever lies on other ground keeps its mesh
+    changed_areas: Vec<Rect>,
 }
 
 // why: children use land coordinates, with x to the east, z to the south and y above sea level
@@ -77,6 +79,50 @@ pub(crate) struct Ground {
 pub(crate) struct LandRoot;
 
 impl Ground {
+    fn new(natural: ElevationGrid) -> Self {
+        Self {
+            graded: natural.clone(),
+            natural,
+            soil: Soil::default(),
+            works: None,
+            changed_areas: Vec::new(),
+        }
+    }
+
+    fn regrade(&mut self, works: Earthworks) {
+        let before = self.works.as_ref();
+        let graded = before.map_or_else(
+            || self.natural.graded(&works),
+            |before| self.natural.regraded(&self.graded, before, &works),
+        );
+        self.changed_areas = if before.is_some() {
+            graded.areas_changed_since(&self.graded)
+        } else {
+            vec![graded.area()]
+        };
+        self.soil = self.natural.soil_moved_to(&graded);
+        self.graded = graded;
+        self.works = Some(works);
+    }
+
+    // why: ground beyond the survey continues at the height of its edge, so an area there follows the edge
+    fn has_changed_in(&self, area: Rect) -> bool {
+        let known = self.graded.area();
+        let min = area.min.max(known.min).min(known.max);
+        let max = area.max.max(known.min).min(known.max);
+        self.changed_areas
+            .iter()
+            .any(|changed| changed.min.cmple(max).all() && min.cmple(changed.max).all())
+    }
+
+    fn has_changed_along(
+        &self,
+        mut sides: impl Iterator<Item = (Vec2, Vec2)>,
+        margin: f32,
+    ) -> bool {
+        sides.any(|(from, to)| self.has_changed_in(Rect::from_corners(from, to).inflate(margin)))
+    }
+
     fn driveway(&self) -> Option<&Driveway> {
         self.works.as_ref()?.driveway.as_ref()
     }
@@ -158,15 +204,7 @@ fn read(path: &Path) -> io::Result<(Land, Ground)> {
     let natural = ElevationGrid::from_survey(&survey.heights)
         .map_err(io::Error::other)?
         .refined();
-    Ok((
-        Land::new(survey)?,
-        Ground {
-            graded: natural.clone(),
-            natural,
-            soil: Soil::default(),
-            works: None,
-        },
-    ))
+    Ok((Land::new(survey)?, Ground::new(natural)))
 }
 
 #[cfg(test)]
@@ -350,6 +388,44 @@ mod tests {
         let under_house = ground.graded.height(Vec2::new(5.0, -3.0));
         assert!((under_house - place.pad.level).abs() < 1e-3);
         assert!(is_saved);
+    }
+
+    #[test]
+    fn a_land_opened_again_lies_where_it_lay_before() {
+        let (mut app, folder) = app_on_land("again");
+        let mut lands = app
+            .world_mut()
+            .query_filtered::<&Transform, With<LandRoot>>();
+        let before = *lands.single(app.world()).unwrap();
+        assert_ne!(before, Transform::default());
+        app.insert_resource(LandFolder(None));
+        app.update();
+        app.insert_resource(LandFolder(Some(folder.clone())));
+        app.update();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(*lands.single(app.world()).unwrap(), before);
+    }
+
+    #[test]
+    fn a_site_change_that_leaves_the_house_in_place_does_not_touch_the_land() {
+        let (mut app, folder) = app_on_land("same-place");
+        let mut lands = app
+            .world_mut()
+            .query_filtered::<Ref<Transform>, With<LandRoot>>();
+        let mut changes = |world: &World| {
+            (
+                world.resource_ref::<HousePlace>().last_changed(),
+                world.resource_ref::<Ground>().last_changed(),
+                lands.single(world).unwrap().last_changed(),
+            )
+        };
+        let before = changes(app.world());
+        let mut site = app.world_mut().resource_mut::<Site>();
+        site.gone_trees.push(Vec2::ZERO);
+        app.update();
+        let after = changes(app.world());
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(after, before);
     }
 
     #[test]

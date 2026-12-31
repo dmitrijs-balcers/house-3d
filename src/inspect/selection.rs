@@ -47,6 +47,8 @@ pub(crate) struct Deselect;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MeshPickingPlugin)
+        // why: a mesh without it does not end the search for the mouse, so every mesh behind it would be searched too
+        .register_required_components::<Mesh3d, Pickable>()
         .init_resource::<Selection>()
         .init_resource::<ClickMode>()
         .add_observer(select)

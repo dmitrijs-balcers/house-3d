@@ -2,6 +2,7 @@ use crate::{
     geometry::{
         mesh::{grid_triangles, only_for_drawing, triangle_mesh},
         outline,
+        polygon::pairs,
     },
     land::{Ground, Land, LandRoot, LandSystems, grading::ElevationGrid, road::strip_rows},
     view::layers::LAWN_LAYER,
@@ -51,8 +52,12 @@ fn fill_streams(
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
 ) -> Result {
-    let surfaces = land.survey.streams.iter();
-    let surfaces = surfaces.map(|stream| water_mesh(&stream.line, stream.width, &ground.graded));
+    let streams_on_land = land.survey.streams.iter();
+    if !(streams_on_land.clone()).any(|stream| ground.has_changed_along(pairs(&stream.line), 0.0)) {
+        return Ok(());
+    }
+    let surfaces =
+        streams_on_land.map(|stream| water_mesh(&stream.line, stream.width, &ground.graded));
     if let Some(mesh) = outline::merged(surfaces)? {
         commands
             .entity(*streams)

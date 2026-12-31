@@ -70,6 +70,10 @@ fn drape_roads(
     mut commands: Commands,
 ) -> Result {
     let roads = land.survey.roads.iter();
+    // why: a miter can push a corner of the strip as far as its whole width away from the middle
+    if !(roads.clone()).any(|road| ground.has_changed_along(pairs(&road.line), road.width)) {
+        return Ok(());
+    }
     let strips =
         roads.map(|road| strip_mesh(&road.line, road.width, &ground.graded, ROAD_LIFT_METERS));
     if let Some(mesh) = outline::merged(strips)? {
@@ -156,7 +160,9 @@ fn entry(road_edges: &[(Vec2, Vec2)], wanted: Option<Vec2>, pad: &Pad) -> Option
                 .map(move |&corner| nearest_on_side(from, to, corner))
                 .chain([from, to])
         })
-        .min_by(|a, b| pad.distance_to(*a).total_cmp(&pad.distance_to(*b)))
+        .map(|point| (point, pad.distance_to(point)))
+        .min_by(|(_, distance), (_, other)| distance.total_cmp(other))
+        .map(|(point, _)| point)
 }
 
 pub(crate) fn nearest_entry(road_edges: &[(Vec2, Vec2)], point: Vec2) -> Option<Vec2> {

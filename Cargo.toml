@@ -96,10 +96,10 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# why: visitors download the web version, so its size matters more than its speed
+# why: visitors download the web version, and "z" saves a fifth of the download but makes each frame a third slower
 [profile.web-release]
 inherits = "release"
-opt-level = "z"
+opt-level = "s"
 lto = "fat"
 # why: a full strip removes the list of WebAssembly features, and wasm-opt then rejects the file
 strip = "debuginfo"

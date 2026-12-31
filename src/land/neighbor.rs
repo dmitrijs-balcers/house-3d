@@ -1,5 +1,8 @@
 use crate::{
-    geometry::outline::{self, Outline},
+    geometry::{
+        outline::{self, Outline},
+        polygon::sides,
+    },
     land::{Ground, Land, LandRoot, LandSystems, grading::ElevationGrid, survey::Building},
     surfaces::surface::matte,
     view::layers::LAWN_LAYER,
@@ -43,11 +46,12 @@ fn stand_on_ground(
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
 ) -> Result {
-    let blocks = land
-        .survey
-        .buildings
-        .iter()
-        .filter_map(|building| block(building, &ground.graded));
+    let buildings = land.survey.buildings.iter();
+    if !(buildings.clone()).any(|building| ground.has_changed_along(sides(&building.outline), 0.0))
+    {
+        return Ok(());
+    }
+    let blocks = buildings.filter_map(|building| block(building, &ground.graded));
     if let Some(mesh) = outline::merged(blocks)? {
         commands.entity(*neighbors).insert(Mesh3d(meshes.add(mesh)));
     }
