@@ -110,6 +110,11 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "askersund-living-room",
+        opening: ASKERSUND,
+        prepare: look_into_living_room,
+    },
+    Scene {
         name: "askersund-living-room-night",
         opening: ASKERSUND,
         prepare: |stage| {
