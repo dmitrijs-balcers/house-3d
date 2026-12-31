@@ -14,7 +14,7 @@ mod heat_pump_panel;
 mod installation_page;
 pub(crate) mod ventilation;
 pub(crate) mod ventilation_model;
-mod ventilation_panel;
+pub(crate) mod ventilation_panel;
 
 use bevy::prelude::*;
 

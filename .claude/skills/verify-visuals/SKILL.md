@@ -1,0 +1,50 @@
+---
+name: verify-visuals
+description: Check what House 3D draws and how it reacts to the mouse, using off-screen pictures, simulated clicks and a flicker test. Use after any change to rendering, materials, textures, models, lighting, the camera, the HUD, panels, houses or lands, before committing such a change, and when asked whether the app looks right.
+---
+
+# Verify visuals
+
+Repeat these steps until everything is clean.
+
+## 1. Run
+
+    scripts/visual.sh check
+
+It takes under a minute once built. While fixing one thing, name the checks: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Finish with a run of everything, because `click-every-control` runs only then.
+
+## 2. Look
+
+Open the pictures with the Read tool. Passing is not enough: the comparison cannot tell that an approved picture was wrong, or that a new scene shows the wrong thing.
+
+- For each failure, open the file named in the message. In `target/visual/diff`, changed pixels are red. Compare `target/visual/actual/NAME.png` with `visual/references/NAME.png`.
+- For each scene your change should affect, open `target/visual/actual/NAME.png` even if it passed. Check that the scene shows what its name says, and look for overlapping or cut text, missing parts, wrong textures and wrong shadows.
+
+| Message | Meaning |
+| --- | --- |
+| `pixels differ from the reference` | The picture changed. Decide whether the change was intended. |
+| `no approved reference picture` | A new scene. Show it to the user. |
+| `the frame is blank` | Nothing is drawn between the bars. |
+| `Path not found`, `was never loaded` | An asset is missing. |
+| `did not change`, `selected` | A click or hover did not do its job. |
+| `pixels flash in frame` | Something flickers. `target/visual/failed` has the frames before, during and after. |
+| `no test clicks` | A control without a test. Add one to `src/visual_check/interactions.rs`. |
+| `never came to rest` | The app keeps drawing or loading. |
+
+`target/visual/log.txt` has the output of the app.
+
+## 3. Fix
+
+Fix the cause in the app. Do not raise a tolerance, remove a scene or weaken a test to make a check pass. If a check itself is wrong, say so and explain why. Then return to step 1.
+
+## 4. Approve intended changes
+
+When the only failures left are changes the user wanted, show the user the new pictures, with the old ones beside them, and ask. Only after they agree:
+
+    scripts/visual.sh approve NAME...
+
+Always pass names. Then run everything once more, and commit the new references together with the change that caused them.
+
+## 5. Report
+
+Say what ran, which pictures you opened, what you fixed, and anything that still looks wrong. Commit only if everything passed and the user asked for a commit.

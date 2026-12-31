@@ -18,6 +18,8 @@ pub fn plugin(app: &mut App) {
         Update,
         watch_file
             .run_if(resource_changed::<HouseFile>)
+            // why: the visual check runs without a window, so there is no event loop to wake up
+            .run_if(resource_exists::<EventLoopProxyWrapper>)
             .before(load),
     );
 }

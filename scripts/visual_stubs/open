@@ -1,0 +1,3 @@
+#!/bin/sh
+# why: takes the place of the "open" of macOS during the visual check, so that links do not open a browser
+printf '%s' "$1" >opened_page

@@ -240,4 +240,4 @@ Without the `touch`, `dx` 0.7.10 fails with "Missing linker args" when nothing h
 
 The first start compiles Bevy again and takes about five minutes. Once the window is open, saved changes inside systems and observers appear in it within a few seconds. The house and the bars are rebuilt after each change, so edits to their layout, sizes and text show too. Restart after changing a struct's fields, startup code, or which systems and plugins are registered.
 
-`scripts/check.sh` runs every check: formatting, comments, lints for macOS and the web, and tests. Rules for people and coding agents are in `AGENTS.md`. Claude Code formats Rust files after each edit and runs the checks before it finishes.
+`scripts/check.sh` runs every check: formatting, comments, lints for macOS and the web, and tests. `scripts/visual.sh check` draws the app off-screen, compares it with the approved pictures in `visual/references`, and tests the buttons and camera with a simulated mouse. Rules for people and coding agents are in `AGENTS.md`. Claude Code formats Rust files after each edit and runs the checks before it finishes.

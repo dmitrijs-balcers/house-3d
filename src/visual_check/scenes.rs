@@ -1,0 +1,298 @@
+use crate::{
+    house::{
+        door::Doors,
+        paintable::{Finish, Installation, Paintable},
+        roof::Roofs,
+    },
+    inspect::selection::Selection,
+    installations::ventilation_panel::VentilationTab,
+    sky::clock::Clock,
+    view::camera::{PlanStyle, View},
+    visual_check::{
+        ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_if_blank,
+        fail_on_problems,
+        picture::Picture,
+        picture_path,
+        stage::{Opening, Stage},
+    },
+};
+use bevy::prelude::*;
+use std::path::Path;
+
+const MOST_CHANGED_PIXELS: usize = 60;
+const VIEW_CENTER: Vec2 = Vec2::new(640.0, 400.0);
+
+struct Scene {
+    name: &'static str,
+    opening: Opening,
+    prepare: fn(&mut Stage) -> Result,
+}
+
+fn set<R: Resource>(stage: &mut Stage, value: R) {
+    stage.app.insert_resource(value);
+}
+
+fn set_time(stage: &mut Stage, day: u16, hour: f32) {
+    let mut clock = stage.app.world_mut().resource_mut::<Clock>();
+    clock.day = day;
+    clock.minute = hour * 60.0;
+}
+
+fn low_sun(stage: &mut Stage) {
+    set_time(stage, 171, 21.0);
+}
+
+fn night(stage: &mut Stage) {
+    set_time(stage, 356, 22.0);
+}
+
+fn select(stage: &mut Stage, part: Paintable) -> Result {
+    // why: the app clears the selection when the roofs change
+    stage.settle()?;
+    set(stage, Selection(Some(part)));
+    stage.settle()?;
+    if stage.get::<Selection>()?.0 == Some(part) {
+        Ok(())
+    } else {
+        Err(format!("{part:?} did not stay selected").into())
+    }
+}
+
+const SCENES: &[Scene] = &[
+    Scene {
+        name: "askersund-day",
+        opening: ASKERSUND,
+        prepare: |_| Ok(()),
+    },
+    Scene {
+        name: "askersund-roofs-off",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-doors-open",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            set(stage, Doors::Open);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-plan",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, View::Plan);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-plan-textured",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, View::Plan);
+            set(stage, PlanStyle::Textured);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-low-sun",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            low_sun(stage);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-night",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            night(stage);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "maja-80-day",
+        opening: MAJA_80,
+        prepare: |_| Ok(()),
+    },
+    Scene {
+        name: "maja-80-roofs-off",
+        opening: MAJA_80,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "maja-80-plan",
+        opening: MAJA_80,
+        prepare: |stage| {
+            set(stage, View::Plan);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "turaida-trees-day",
+        opening: TURAIDA,
+        prepare: |_| Ok(()),
+    },
+    Scene {
+        name: "turaida-trees-night",
+        opening: TURAIDA,
+        prepare: |stage| {
+            night(stage);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "baltezers-low-sun",
+        opening: BALTEZERS,
+        prepare: |stage| {
+            low_sun(stage);
+            Ok(())
+        },
+    },
+    Scene {
+        name: "widget-project-menu",
+        opening: ASKERSUND,
+        prepare: |stage| stage.click("House and land"),
+    },
+    Scene {
+        name: "widget-show-menu",
+        opening: ASKERSUND,
+        prepare: |stage| stage.click("Show"),
+    },
+    Scene {
+        name: "widget-help",
+        opening: ASKERSUND,
+        prepare: |stage| stage.click("Mouse and keys"),
+    },
+    Scene {
+        name: "widget-clock",
+        opening: ASKERSUND,
+        prepare: |stage| stage.click("Time and date"),
+    },
+    Scene {
+        name: "widget-panel-closed",
+        opening: ASKERSUND,
+        prepare: |stage| stage.click("Close the panel"),
+    },
+    Scene {
+        name: "widget-wall-types",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            stage.click("Show")?;
+            stage.click("Wall types")
+        },
+    },
+    Scene {
+        name: "widget-roof-layers",
+        opening: ASKERSUND,
+        prepare: |stage| select(stage, Paintable::Finish(Finish::Roof)),
+    },
+    Scene {
+        name: "widget-wall-layers",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            let parts = stage.parts_in_view()?;
+            let wall = parts
+                .into_iter()
+                .filter(|(part, _)| matches!(part, Paintable::Wall(_)))
+                .min_by(|(_, a), (_, b)| {
+                    a.distance(VIEW_CENTER).total_cmp(&b.distance(VIEW_CENTER))
+                });
+            let (_, place) = wall.ok_or("no wall is in view")?;
+            stage.click_at(place)?;
+            stage.move_to(VIEW_CENTER)
+        },
+    },
+    Scene {
+        name: "widget-heat-pump",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            select(stage, Paintable::Installation(Installation::HeatPump))
+        },
+    },
+    Scene {
+        name: "widget-ventilation",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            set(stage, VentilationTab::Rooms);
+            select(stage, Paintable::Installation(Installation::Ventilation))
+        },
+    },
+    Scene {
+        name: "widget-electrics",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            stage.click("Show")?;
+            stage.click("Electrics")?;
+            stage.click("Circuits")
+        },
+    },
+    Scene {
+        name: "widget-land-facts",
+        opening: TURAIDA,
+        prepare: |stage| {
+            stage.click("Move house")?;
+            stage.move_to(VIEW_CENTER)
+        },
+    },
+    Scene {
+        name: "widget-listing",
+        opening: TURAIDA,
+        prepare: |stage| stage.click("Listing"),
+    },
+];
+
+fn reference_path(name: &str) -> std::path::PathBuf {
+    Path::new(PROJECT_FOLDER)
+        .join("visual/references")
+        .join(format!("{name}.png"))
+}
+
+fn compare(name: &str, picture: &Picture) -> Result {
+    let reference = reference_path(name);
+    if !reference.exists() {
+        return Err("no approved reference picture".into());
+    }
+    let difference = picture.difference(&Picture::read(&reference)?)?;
+    if difference.changed_pixels <= MOST_CHANGED_PIXELS {
+        return Ok(());
+    }
+    let path = picture_path("diff", name);
+    difference.picture.save(&path)?;
+    Err(format!(
+        "{} pixels differ from the reference, see {}",
+        difference.changed_pixels,
+        path.display()
+    )
+    .into())
+}
+
+fn check_scene(scene: &Scene) -> Result {
+    let mut stage = Stage::open(scene.opening)?;
+    (scene.prepare)(&mut stage)?;
+    stage.settle()?;
+    let picture = stage.picture()?;
+    picture.save(&picture_path("actual", scene.name))?;
+    fail_on_problems(&mut stage)?;
+    fail_if_blank(&picture, scene.name)?;
+    compare(scene.name, &picture)
+}
+
+pub(super) fn names() -> impl Iterator<Item = &'static str> {
+    SCENES.iter().map(|scene| scene.name)
+}
+
+pub(super) fn check(report: &mut Report, name: &str) {
+    for scene in SCENES.iter().filter(|scene| scene.name == name) {
+        report.check(scene.name, || check_scene(scene));
+    }
+}

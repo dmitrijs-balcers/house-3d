@@ -40,6 +40,8 @@ web-sys = { version = "0.3.108", features = ["Window"] }
 [features]
 # why: swaps edited code into the running app during development, so never enable it in release builds
 hotpatching = ["bevy/hotpatching"]
+# why: replaces the window with a check that draws and clicks off-screen, so never enable it in release builds
+visual-check = []
 
 [lints.rust]
 unsafe_code = "forbid"

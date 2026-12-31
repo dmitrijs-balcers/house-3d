@@ -58,7 +58,7 @@ impl Clock {
         Self::from_utc(minutes)
     }
 
-    fn from_utc(minutes_since_1970: u64) -> Result<Self> {
+    pub(crate) fn from_utc(minutes_since_1970: u64) -> Result<Self> {
         let in_winter = Self::from_local(minutes_since_1970 + u64::from(WINTER_OFFSET_MINUTES))?;
         if in_winter.offset_minutes() == WINTER_OFFSET_MINUTES {
             Ok(in_winter)
