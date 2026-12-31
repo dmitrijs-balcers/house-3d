@@ -37,6 +37,7 @@ const POPOVER_PADDING_PIXELS: f32 = 6.0;
 const CONTROL_PIXELS: f32 = 32.0;
 const CHIP_PIXELS: f32 = 36.0;
 const SMALL_CONTROL_PIXELS: f32 = 28.0;
+const LONGEST_VALUE_PERCENT: f32 = 80.0;
 const VALUE_PIXELS: f32 = 24.0;
 const KEY_PIXELS: f32 = 16.0;
 const LARGE_RADIUS_PIXELS: f32 = 12.0;
@@ -567,20 +568,30 @@ pub(crate) fn inline_row() -> Node {
 }
 
 pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
-    let column = |justify_content| Node {
+    let name_column = Node {
         min_width: px(0),
-        justify_content,
+        ..default()
+    };
+    // why: a value split from its unit is hard to read, so the name wraps first
+    let value_column = Node {
+        max_width: percent(LONGEST_VALUE_PERCENT),
+        flex_shrink: 0.0,
+        justify_content: JustifyContent::End,
         ..default()
     };
     (
-        spread_row(),
+        // why: in a full panel a row of two lines would shrink to one and cover the next
+        Node {
+            flex_shrink: 0.0,
+            ..spread_row()
+        },
         children![
             (
-                column(JustifyContent::Start),
+                name_column,
                 children![wrapping_text(name, FontSize::Text, MUTED_FOREGROUND)],
             ),
             (
-                column(JustifyContent::End),
+                value_column,
                 children![wrapping_text(value, FontSize::Text, FOREGROUND)],
             ),
         ],
