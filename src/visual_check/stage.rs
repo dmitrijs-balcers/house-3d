@@ -328,11 +328,11 @@ impl Stage {
     pub(super) fn film(
         &mut self,
         frame_count: usize,
-        mut before_frame: impl FnMut(&mut Self),
+        mut before_frame: impl FnMut(&mut Self) -> Result,
     ) -> Result<Vec<Picture>> {
         let canvas = self.get::<Canvas>()?.0.handle.clone();
         for number in 0..frame_count {
-            before_frame(self);
+            before_frame(self)?;
             self.app
                 .world_mut()
                 .spawn(Screenshot::image(canvas.clone()))
@@ -361,7 +361,7 @@ impl Stage {
     }
 
     pub(super) fn picture(&mut self) -> Result<Picture> {
-        let frames = self.film(1, |_| {})?;
+        let frames = self.film(1, |_| Ok(()))?;
         Ok(frames.into_iter().next().ok_or("no frame arrived")?)
     }
 
@@ -392,6 +392,11 @@ impl Stage {
     }
 
     pub(super) fn zoom_in(&mut self, lines: f32) -> Result {
+        self.scroll(lines)?;
+        self.settle()
+    }
+
+    pub(super) fn scroll(&mut self, lines: f32) -> Result {
         let (window, _) = self.window()?;
         self.send(MouseWheel {
             unit: MouseScrollUnit::Line,
@@ -400,7 +405,7 @@ impl Stage {
             window,
             phase: TouchPhase::Moved,
         });
-        self.settle()
+        Ok(())
     }
 
     pub(super) fn turn_view(&mut self, pixels: Vec2) {

@@ -1,4 +1,5 @@
 use crate::{
+    debug_info::DebugInfo,
     house::{door::Doors, roof::Roofs},
     inspect::{selection::Selection, wall_role::WallTypes},
     installations::electrics,
@@ -23,13 +24,14 @@ enum Setting {
     Electrics,
     ClearedPlants,
     Textures,
+    DebugInfo,
 }
 
 impl Setting {
     fn is_offered(self, view: View, has_land: bool) -> bool {
         match self {
             Self::Roofs | Self::Doors | Self::WallTypes => view == View::Orbit,
-            Self::Electrics => true,
+            Self::Electrics | Self::DebugInfo => true,
             Self::ClearedPlants => view == View::Orbit && has_land,
             Self::Textures => view == View::Plan,
         }
@@ -44,6 +46,7 @@ struct Settings<'w> {
     selection: ResMut<'w, Selection>,
     cleared: ResMut<'w, ClearedPlants>,
     style: ResMut<'w, PlanStyle>,
+    debug_info: ResMut<'w, DebugInfo>,
 }
 
 impl Settings<'_> {
@@ -55,6 +58,7 @@ impl Settings<'_> {
             Setting::Electrics => electrics::is_shown(&self.selection),
             Setting::ClearedPlants => *self.cleared == ClearedPlants::Hidden,
             Setting::Textures => *self.style == PlanStyle::Textured,
+            Setting::DebugInfo => *self.debug_info == DebugInfo::Shown,
         }
     }
 
@@ -66,6 +70,7 @@ impl Settings<'_> {
             Setting::Electrics => electrics::toggle(&mut self.selection),
             Setting::ClearedPlants => *self.cleared = self.cleared.toggled(),
             Setting::Textures => *self.style = self.style.toggled(),
+            Setting::DebugInfo => *self.debug_info = self.debug_info.toggled(),
         }
     }
 }
@@ -88,6 +93,7 @@ pub fn plugin(app: &mut App) {
                     .or_eager(resource_changed::<Selection>)
                     .or_eager(resource_changed::<ClearedPlants>)
                     .or_eager(resource_changed::<PlanStyle>)
+                    .or_eager(resource_changed::<DebugInfo>)
                     .or_eager(is_new),
             ),
         )
@@ -135,6 +141,7 @@ fn switches() -> impl Bundle {
                 widget::switch("Hide cleared plants", "C"),
             ),
             (Setting::Textures, widget::switch("Textures", "T")),
+            (Setting::DebugInfo, widget::switch("Debug info", "M")),
         ],
     )
 }

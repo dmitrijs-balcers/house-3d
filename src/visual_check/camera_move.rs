@@ -1,6 +1,6 @@
 use crate::{
     house::roof::Roofs,
-    sky::clock::Clock,
+    sky::{clock::Clock, playback::Playback},
     view::camera::View,
     visual_check::{
         ASKERSUND, Report, TURAIDA, fail_if_blank, fail_on_problems, picture_path,
@@ -15,12 +15,31 @@ const DRAG_PIXELS_PER_FRAME: f32 = 1.0;
 const CLOSE_UP_DRAG_PIXELS_PER_FRAME: f32 = 0.15;
 // why: from 27 m to about 8 m, where the corners of the rooms are shaded
 const CLOSE_UP_LINES: f32 = 12.0;
+const MOST_JUMPING_PIXELS: usize = 9000;
 const MOST_FLASHING_PIXELS: usize = 12;
+
+#[derive(Clone, Copy)]
+enum Motion {
+    Turn { pixels: f32 },
+    Zoom { lines: f32 },
+    Rest,
+}
+
+impl Motion {
+    fn apply(self, stage: &mut Stage) -> Result {
+        match self {
+            Self::Turn { pixels } => stage.turn_view(Vec2::X * pixels),
+            Self::Zoom { lines } => stage.scroll(lines)?,
+            Self::Rest => {}
+        }
+        Ok(())
+    }
+}
 
 struct Move {
     name: &'static str,
     opening: Opening,
-    drag_pixels_per_frame: f32,
+    motion: Motion,
     prepare: fn(&mut Stage) -> Result,
 }
 
@@ -28,13 +47,17 @@ const MOVES: &[Move] = &[
     Move {
         name: "camera-move-day",
         opening: ASKERSUND,
-        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
         prepare: |_| Ok(()),
     },
     Move {
         name: "camera-move-night",
         opening: ASKERSUND,
-        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
         prepare: |stage| {
             let mut clock = stage.app.world_mut().resource_mut::<Clock>();
             clock.minute = 23.9 * 60.0;
@@ -44,7 +67,9 @@ const MOVES: &[Move] = &[
     Move {
         name: "camera-move-close",
         opening: ASKERSUND,
-        drag_pixels_per_frame: CLOSE_UP_DRAG_PIXELS_PER_FRAME,
+        motion: Motion::Turn {
+            pixels: CLOSE_UP_DRAG_PIXELS_PER_FRAME,
+        },
         prepare: |stage| {
             stage.app.insert_resource(Roofs::Hidden);
             stage.zoom_in(CLOSE_UP_LINES)
@@ -53,7 +78,9 @@ const MOVES: &[Move] = &[
     Move {
         name: "camera-move-plan",
         opening: ASKERSUND,
-        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
         prepare: |stage| {
             stage.app.insert_resource(View::Plan);
             Ok(())
@@ -62,10 +89,41 @@ const MOVES: &[Move] = &[
     Move {
         name: "camera-move-land",
         opening: TURAIDA,
-        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
         prepare: |_| Ok(()),
     },
+    Move {
+        name: "camera-zoom-shading",
+        opening: ASKERSUND,
+        motion: Motion::Zoom { lines: 0.01 },
+        prepare: |stage| stage.zoom_in(5.05),
+    },
+    Move {
+        name: "camera-zoom-land",
+        opening: TURAIDA,
+        motion: Motion::Zoom { lines: 0.03 },
+        prepare: |stage| stage.zoom_in(3.0),
+    },
+    Move {
+        name: "clock-plays-land",
+        opening: TURAIDA,
+        motion: Motion::Rest,
+        prepare: |stage| {
+            stage.app.insert_resource(Playback::Playing);
+            Ok(())
+        },
+    },
 ];
+
+fn largest_jump(steps: &[usize]) -> usize {
+    let jumps = steps.windows(3).map(|steps| match *steps {
+        [before, step, after] => step.saturating_sub(before.max(after)),
+        _ => 0,
+    });
+    jumps.max().unwrap_or_default()
+}
 
 fn check_move(case: &Move) -> Result {
     let mut stage = Stage::open(case.opening)?;
@@ -73,16 +131,25 @@ fn check_move(case: &Move) -> Result {
     (case.prepare)(&mut stage)?;
     let start = stage.picture()?;
     stage.press(MouseButton::Right, ButtonState::Pressed)?;
-    let frames = stage.film(FRAME_COUNT, |stage| {
-        stage.turn_view(Vec2::X * case.drag_pixels_per_frame);
-    })?;
+    let frames = stage.film(FRAME_COUNT, |stage| case.motion.apply(stage))?;
+    stage.app.insert_resource(Playback::Paused);
     stage.press(MouseButton::Right, ButtonState::Released)?;
     stage.settle()?;
     fail_on_problems(&mut stage)?;
 
     let last = frames.last().ok_or("no frame arrived")?;
     if last.difference(&start)?.changed_pixels == 0 {
-        return Err("the drag did not move the camera".into());
+        return Err("nothing moved".into());
+    }
+    let steps = frames.iter().zip(frames.iter().skip(1));
+    let steps = steps.map(|(before, after)| Ok(after.difference(before)?.changed_pixels));
+    let jump = largest_jump(&steps.collect::<Result<Vec<_>>>()?);
+    println!(
+        "      at most {jump} more pixels change at once in {}",
+        case.name
+    );
+    if jump > MOST_JUMPING_PIXELS {
+        return Err(format!("one frame changes {jump} more pixels than its neighbors").into());
     }
     let mut most_flashing = 0;
     for (number, frame) in frames.iter().enumerate() {
@@ -113,7 +180,7 @@ fn check_move(case: &Move) -> Result {
         case.name
     );
 
-    let resting = stage.film(3, |_| {})?;
+    let resting = stage.film(3, |_| Ok(()))?;
     if let [first, others @ ..] = resting.as_slice() {
         for other in others {
             if other.difference(first)?.changed_pixels > 0 {
@@ -131,5 +198,16 @@ pub(super) fn names() -> impl Iterator<Item = &'static str> {
 pub(super) fn check(report: &mut Report, name: &str) {
     for case in MOVES.iter().filter(|case| case.name == name) {
         report.check(case.name, || check_move(case));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_frame_that_stands_out_from_its_neighbors_is_a_jump() {
+        assert_eq!(largest_jump(&[90_000, 95_000, 100_000]), 0);
+        assert_eq!(largest_jump(&[100_000, 120_000, 90_000]), 20_000);
     }
 }

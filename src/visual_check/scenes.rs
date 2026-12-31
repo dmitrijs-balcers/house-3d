@@ -110,6 +110,17 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "turaida-trees-close",
+        opening: TURAIDA,
+        prepare: |stage| {
+            look(
+                stage,
+                Vec3::new(-9.0, 10.0, 0.0),
+                Vec3::new(-20.0, 1.0, 0.0),
+            )
+        },
+    },
+    Scene {
         name: "askersund-living-room",
         opening: ASKERSUND,
         prepare: look_into_living_room,

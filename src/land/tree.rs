@@ -2,30 +2,18 @@ use crate::{
     geometry::{mesh::only_for_drawing, outline::merged},
     land::{
         Ground, Land, LandRoot, LandSystems,
-        foliage::{self, Palette},
         grading::{Earthworks, ElevationGrid},
         parcel::Parcel,
         site::Site,
         survey::{Bush, Tree},
-        tree_model::{Detail, SHAPES, Shape, bush},
+        tree_look::{Leaves, TreeModels},
     },
-    view::{
-        camera::View,
-        layers::{LAWN_LAYER, SHADOW_LAYER},
-    },
+    view::{camera::View, layers::LAWN_LAYER},
 };
 use bevy::{
-    camera::{
-        primitives::{Aabb, MeshAabb},
-        visibility::{VisibilityRange, VisibilitySystems},
-    },
-    input::common_conditions::input_just_pressed,
-    light::NotShadowCaster,
-    picking::mesh_picking::ray_cast::SimplifiedMesh,
-    platform::collections::HashMap,
-    prelude::*,
+    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
+    platform::collections::HashMap, prelude::*,
 };
-use std::ops::Range;
 
 const CLEARED_PLANTS_KEY: KeyCode = KeyCode::KeyC;
 // why: machines and foundation work need this much room around the building and the driveway
@@ -33,20 +21,11 @@ const WORKING_MARGIN_METERS: f32 = 3.0;
 const SMALLEST_ROOT_RADIUS_METERS: f32 = 2.0;
 // why: a new import may move a tree a little, while neighboring trees stand much farther apart
 const SAME_TREE_METERS: f32 = 0.5;
-
-// why: below the 63 m between the ground and the first camera on a land, so that it sees only distant models
-const DISTANT_FROM_METERS: Range<f32> = 45.0..55.0;
-// why: shadow maps cannot fade, so the shadow changes in the middle, where neither model stands out
-const DISTANT_SHADOW_FROM_METERS: f32 = 50.0;
-
-const AT_RISK_COLOR: Color = Color::srgb(0.95, 0.5, 0.05);
-const REMOVED_COLOR: Color = Color::srgb(0.8, 0.08, 0.06);
-const BUSH_MODELS: u8 = 5;
 // why: wider than its square meter, so that neighboring clumps grow together
 const BUSH_RADIUS_METERS: f32 = 0.7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fate {
+pub(crate) enum Fate {
     Keep,
     AtRisk,
     Remove,
@@ -65,9 +44,6 @@ struct Grown {
     tree: Tree,
     fate: Option<Fate>,
 }
-
-#[derive(Component)]
-struct Leaves;
 
 // why: merging them again is slow, and most edits change none of their places
 #[derive(Component)]
@@ -117,125 +93,9 @@ impl Clearing {
     }
 }
 
-struct BushModel {
-    mesh: Mesh,
-    shadow: Mesh,
-}
-
-struct Look {
-    mesh: Handle<Mesh>,
-    shadow: Handle<Mesh>,
-}
-
-struct TreeModel {
-    shape: &'static Shape,
-    near: Look,
-    distant: Look,
-    hull: Handle<Mesh>,
-    bounds: Aabb,
-}
-
-impl TreeModel {
-    fn new(shape: &'static Shape, meshes: &mut Assets<Mesh>) -> Result<Self> {
-        let mut look = |detail| {
-            let plant = shape.grown(detail);
-            Look {
-                shadow: meshes.add(only_for_drawing(plant.shadow_mesh())),
-                mesh: meshes.add(only_for_drawing(plant.mesh())),
-            }
-        };
-        let (near, distant) = (look(Detail::Near), look(Detail::Distant));
-        let hull = shape.hull()?;
-        Ok(Self {
-            shape,
-            near,
-            distant,
-            bounds: hull.get_aabb().ok_or("a tree needs a hull")?,
-            hull: meshes.add(hull),
-        })
-    }
-}
-
-#[derive(Resource)]
-struct TreeModels {
-    trees: Vec<TreeModel>,
-    bushes: Vec<BushModel>,
-    shadow_material: Handle<StandardMaterial>,
-    keep: Handle<StandardMaterial>,
-    at_risk: Handle<StandardMaterial>,
-    remove: Handle<StandardMaterial>,
-}
-
-impl TreeModels {
-    fn nearest(&self, tree: &Tree) -> Option<&TreeModel> {
-        self.trees
-            .iter()
-            .min_by(|a, b| (a.shape.difference(tree)).total_cmp(&b.shape.difference(tree)))
-    }
-
-    fn shadow(&self, mesh: Handle<Mesh>) -> impl Bundle + use<> {
-        (
-            SHADOW_LAYER,
-            Pickable::IGNORE,
-            Mesh3d(mesh),
-            MeshMaterial3d(self.shadow_material.clone()),
-        )
-    }
-
-    fn leaves(&self, mesh: Handle<Mesh>, fate: Option<Fate>) -> impl Bundle + use<> {
-        (
-            Leaves,
-            LAWN_LAYER,
-            Pickable::IGNORE,
-            Mesh3d(mesh),
-            NotShadowCaster,
-            self.material(fate),
-        )
-    }
-
-    fn looks(&self, model: &TreeModel, fate: Option<Fate>) -> impl Bundle + use<> {
-        let near = VisibilityRange {
-            start_margin: 0.0..0.0,
-            end_margin: DISTANT_FROM_METERS,
-            use_aabb: false,
-        };
-        let distant = VisibilityRange {
-            start_margin: DISTANT_FROM_METERS,
-            end_margin: f32::MAX..f32::MAX,
-            use_aabb: false,
-        };
-        children![
-            (self.leaves(model.near.mesh.clone(), fate), near),
-            (self.leaves(model.distant.mesh.clone(), fate), distant),
-            (
-                self.shadow(model.near.shadow.clone()),
-                VisibilityRange::abrupt(0.0, DISTANT_SHADOW_FROM_METERS),
-            ),
-            (
-                self.shadow(model.distant.shadow.clone()),
-                VisibilityRange::abrupt(DISTANT_SHADOW_FROM_METERS, f32::MAX),
-            ),
-        ]
-    }
-
-    fn material(&self, fate: Option<Fate>) -> MeshMaterial3d<StandardMaterial> {
-        MeshMaterial3d(match fate {
-            None | Some(Fate::Keep) => self.keep.clone(),
-            Some(Fate::AtRisk) => self.at_risk.clone(),
-            Some(Fate::Remove) => self.remove.clone(),
-        })
-    }
-}
-
 pub fn plugin(app: &mut App) {
     app.init_resource::<Clearing>()
         .init_resource::<ClearedPlants>()
-        .add_systems(
-            PostUpdate,
-            prepare_models
-                .run_if(resource_exists::<Land>.and_then(not(resource_exists::<TreeModels>)))
-                .before(LandSystems::Place),
-        )
         .add_systems(
             PostUpdate,
             (
@@ -279,49 +139,6 @@ fn show_cleared(cleared: Res<ClearedPlants>, mut plants: Query<&mut Visibility, 
     }
 }
 
-fn prepare_models(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) -> Result {
-    let [natural, pale] =
-        foliage::atlases([Palette::Natural, Palette::Pale]).map(|atlas| images.add(atlas));
-    let mut material = |atlas: &Handle<Image>, color| {
-        materials.add(StandardMaterial {
-            base_color: color,
-            base_color_texture: Some(atlas.clone()),
-            // why: unlike a mask, this keeps distant trees as dense as near ones
-            alpha_mode: AlphaMode::AlphaToCoverage,
-            cull_mode: None,
-            perceptual_roughness: 1.0,
-            reflectance: 0.2,
-            ..default()
-        })
-    };
-    let trees = (SHAPES.iter()).map(|shape| TreeModel::new(shape, &mut meshes));
-    commands.insert_resource(TreeModels {
-        trees: trees.collect::<Result<_>>()?,
-        bushes: (0..BUSH_MODELS)
-            .map(|seed| {
-                let plant = bush(seed.into());
-                BushModel {
-                    shadow: plant.shadow_mesh(),
-                    mesh: plant.mesh(),
-                }
-            })
-            .collect(),
-        keep: material(&natural, Color::WHITE),
-        at_risk: material(&pale, AT_RISK_COLOR),
-        remove: material(&pale, REMOVED_COLOR),
-        shadow_material: materials.add(StandardMaterial {
-            cull_mode: None,
-            ..default()
-        }),
-    });
-    Ok(())
-}
-
 fn grow_trees(
     land: Res<Land>,
     site: Res<Site>,
@@ -363,17 +180,14 @@ fn grow_trees(
                 }
                 mark(&mut commands.entity(entity), fate);
             }
-        } else if let Some(model) = models.nearest(tree) {
+        } else if let Some(look) = models.tree(tree, fate) {
             let mut plant = commands.spawn((
                 LandTree { at: tree.at },
                 Grown { tree: *tree, fate },
                 LAWN_LAYER,
                 ChildOf(*root),
-                // why: clicks need one entity that stays in view at every distance, unlike the models
-                SimplifiedMesh(model.hull.clone()),
-                model.bounds,
                 place,
-                models.looks(model, fate),
+                look,
             ));
             mark(&mut plant, fate);
         }
@@ -432,7 +246,7 @@ fn grow_bushes(
         if previous.is_some_and(|(_, bushes)| bushes.places == places) {
             continue;
         }
-        let clumps = || places.iter().zip(models.bushes.iter().cycle());
+        let clumps = || places.iter().zip(models.bushes().iter().cycle());
         let grown =
             merged(clumps().map(|(&place, model)| model.mesh.clone().transformed_by(place)))?;
         let shadows =
@@ -443,12 +257,8 @@ fn grow_bushes(
         if let (Some(mesh), Some(shadow)) = (grown, shadows) {
             let mut plants = commands.spawn((
                 Bushes { fate, places },
-                LAWN_LAYER,
                 ChildOf(*root),
-                Pickable::IGNORE,
-                Mesh3d(meshes.add(only_for_drawing(mesh))),
-                models.material(Some(fate)),
-                NotShadowCaster,
+                models.leaves(meshes.add(only_for_drawing(mesh)), Some(fate)),
                 children![models.shadow(meshes.add(only_for_drawing(shadow)))],
             ));
             if fate == Fate::Remove {
@@ -500,6 +310,7 @@ mod tests {
         land::{
             grading::{Driveway, Pad},
             survey::{Heights, Survey},
+            tree_look::LeafMaterials,
         },
     };
     use bevy::{
@@ -597,25 +408,19 @@ mod tests {
         );
         let world = app.world_mut();
         world.spawn((LandRoot, Transform::default()));
-        let mut meshes = world.resource_mut::<Assets<Mesh>>();
-        let trees = SHAPES
-            .iter()
-            .map(|shape| TreeModel::new(shape, &mut meshes));
-        let trees = trees.collect::<Result<_>>().unwrap();
-        let plant = bush(0);
-        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
-        let mut material = || materials.add(StandardMaterial::default());
-        let models = TreeModels {
-            trees,
-            bushes: vec![BushModel {
-                shadow: plant.shadow_mesh(),
-                mesh: plant.mesh(),
-            }],
-            shadow_material: material(),
-            keep: material(),
-            at_risk: material(),
-            remove: material(),
+        let leaves = [(); 3].map(|()| {
+            world
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(Color::WHITE)
+        });
+        let [keep, at_risk, remove] = leaves;
+        let leaves = LeafMaterials {
+            keep,
+            at_risk,
+            remove,
         };
+        let mut meshes = world.resource_mut::<Assets<Mesh>>();
+        let models = TreeModels::new(&mut meshes, leaves, Handle::default()).unwrap();
         app.insert_resource(models);
         app.update();
         app
@@ -739,8 +544,8 @@ mod tests {
         app.update();
         assert_eq!(tree_counts(&app), [1, 1, 2]);
         assert!(tree_at(&mut app, -20.0).is_some());
-        // why: the new tree with its two models and two shadows
-        assert_eq!(app.world().resource::<Touched>().0, 5);
+        // why: the new tree with its two models and its shadow
+        assert_eq!(app.world().resource::<Touched>().0, 4);
 
         let mut site = app.world_mut().resource_mut::<Site>();
         site.added_trees.clear();

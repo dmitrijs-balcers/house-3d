@@ -1,14 +1,10 @@
 use crate::{
     house::{House, HouseRoot, fixture::PENDANT_BOTTOM_METERS, room::Room},
     installations::circuit::{Point, Shape, Stage},
-    sky::{Sky, SkySystems, daylight::DAY_SHADOW_MAP_PIXELS},
+    sky::{Sky, SkySystems},
     view::camera::View,
 };
-use bevy::{
-    light::{DirectionalLightShadowMap, PointLightShadowMap},
-    prelude::*,
-    window::RequestRedraw,
-};
+use bevy::prelude::*;
 
 const LUMENS_PER_WATT: f32 = 100.0;
 // why: the camera is set for daylight, in which real lamps would hardly be seen
@@ -21,13 +17,9 @@ const REACH_BEYOND_ROOM_METERS: f32 = 2.0;
 const SHADOWS_START_BELOW_LAMP_METERS: f32 = 0.01;
 const CONE_DEGREES: f32 = 85.0;
 const FULL_LIGHT_CONE_DEGREES: f32 = 75.0;
-// why: every lamp adds a shadow map as large as that of the moon, and large ones would take gigabytes
-const NIGHT_SHADOW_MAP_PIXELS: usize = 1024;
-// why: Bevy keeps this texture even though no lamp is a point light
-const UNUSED_SHADOW_MAP_PIXELS: usize = 1;
 
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
-enum Lamps {
+pub(super) enum Lamps {
     #[default]
     Off,
     On,
@@ -38,9 +30,6 @@ struct Lamp;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Lamps>()
-        .insert_resource(PointLightShadowMap {
-            size: UNUSED_SHADOW_MAP_PIXELS,
-        })
         .add_observer(spawn)
         .add_systems(
             PostUpdate,
@@ -135,7 +124,7 @@ fn bulb_place(point: &Point) -> Option<Vec3> {
     }
 }
 
-fn switch(sky: Res<Sky>, view: Res<View>, mut lamps: ResMut<Lamps>) {
+pub(super) fn switch(sky: Res<Sky>, view: Res<View>, mut lamps: ResMut<Lamps>) {
     let needed = match *view {
         View::Orbit if sky.is_dark() => Lamps::On,
         View::Orbit | View::Plan => Lamps::Off,
@@ -143,22 +132,13 @@ fn switch(sky: Res<Sky>, view: Res<View>, mut lamps: ResMut<Lamps>) {
     lamps.set_if_neq(needed);
 }
 
-fn shine(
-    lamps: Res<Lamps>,
-    mut lights: Query<&mut Visibility, With<Lamp>>,
-    mut shadow_map: ResMut<DirectionalLightShadowMap>,
-    mut redraw: MessageWriter<RequestRedraw>,
-) {
-    let (visibility, size) = match *lamps {
-        Lamps::On => (Visibility::Inherited, NIGHT_SHADOW_MAP_PIXELS),
-        Lamps::Off => (Visibility::Hidden, DAY_SHADOW_MAP_PIXELS),
+fn shine(lamps: Res<Lamps>, mut lights: Query<&mut Visibility, With<Lamp>>) {
+    let visibility = match *lamps {
+        Lamps::On => Visibility::Inherited,
+        Lamps::Off => Visibility::Hidden,
     };
     for mut light in &mut lights {
         light.set_if_neq(visibility);
-    }
-    if shadow_map.size != size {
-        shadow_map.size = size;
-        redraw.write(RequestRedraw);
     }
 }
 

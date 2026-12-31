@@ -9,6 +9,7 @@ mod indoors;
 pub(crate) mod lamps;
 pub(crate) mod orbits;
 pub(crate) mod playback;
+mod shadows;
 
 use crate::{
     geometry::projection::{Degrees, to_degrees},
@@ -22,6 +23,9 @@ const RIGA: Degrees = Degrees {
     latitude: 56.95,
     longitude: 24.11,
 };
+
+// why: the sun is as wide as this, so its last edge sets here
+const SUN_GONE_DEGREES: f32 = -0.5;
 
 // why: directions in the 3D view, where the house stands still and the land turns under it
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -41,7 +45,7 @@ impl Sky {
     }
 
     fn is_dark(&self) -> bool {
-        self.sun.y < 0.0
+        height_degrees(self.sun) < SUN_GONE_DEGREES
     }
 
     fn lit_part_of_moon(&self) -> f32 {
@@ -96,6 +100,7 @@ pub fn plugin(app: &mut App) {
             indoors::plugin,
             lamps::plugin,
             playback::plugin,
+            shadows::plugin,
         ));
 }
 

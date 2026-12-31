@@ -1,6 +1,6 @@
 use crate::{
     land::{Land, LandSystems},
-    sky::{Sky, SkySystems, height_degrees},
+    sky::{SUN_GONE_DEGREES, Sky, SkySystems, height_degrees, shadows},
     view::{
         camera::View,
         layers::{LAWN_LAYER, SHADOW_LAYER},
@@ -8,17 +8,9 @@ use crate::{
 };
 use bevy::{
     camera::visibility::{RenderLayers, VisibilitySystems},
-    light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap},
     prelude::*,
 };
 
-pub(crate) const DAY_SHADOW_MAP_PIXELS: usize = 4096;
-const SHADOW_DISTANCE_METERS: f32 = 60.0;
-const SHADOW_CASCADES: usize = 2;
-const LAND_SHADOW_DISTANCE_METERS: f32 = 500.0;
-const LAND_SHADOW_CASCADES: usize = 3;
-// why: the sharpest shadows then reach across most of the house in the view the app starts with
-const SHARPEST_SHADOW_DISTANCE_METERS: f32 = 35.0;
 const DAY_SKY_COLOR: Color = Color::srgb(0.72, 0.83, 0.94);
 const HORIZON_COLOR: Color = Color::srgb(0.95, 0.95, 0.93);
 const LAWN_GLOW_COLOR: Color = Color::srgb(0.42, 0.45, 0.36);
@@ -30,6 +22,7 @@ const MOONLIGHT_COLOR: Color = Color::srgb(0.7, 0.8, 1.0);
 const SUN_LUX: f32 = 10_000.0;
 // why: a real full moon gives 0.3 lux, which would leave the screen black
 const FULL_MOON_LUX: f32 = 1200.0;
+const FULL_MOONLIGHT_DEGREES: f32 = -6.0;
 const DAY_SKY_BRIGHTNESS: f32 = 1100.0;
 // why: a real night sky would hide the garden, so this keeps its shapes visible without a moon
 const NIGHT_SKY_BRIGHTNESS: f32 = 90.0;
@@ -41,23 +34,25 @@ struct Daylight {
     lux: f32,
     sky_color: Color,
     sky_brightness: f32,
+    casts_shadows: bool,
 }
 
 impl Daylight {
-    // why: the plan is a document to read, so night and long shadows must not cover it
+    // why: the plan is a document to read, so neither night nor shadows may cover it
     const ON_PLAN: Self = Self {
         towards_light: Vec3::new(-4.0, 7.0, 8.0),
         color: Color::WHITE,
         lux: SUN_LUX,
         sky_color: DAY_SKY_COLOR,
         sky_brightness: DAY_SKY_BRIGHTNESS,
+        casts_shadows: false,
     };
 
     fn under(sky: &Sky) -> Self {
         let sun_height = height_degrees(sky.sun);
         // why: a low sun hardly lights flat ground, so its shadows show only under a dim sky
         let day = sun_height.smoothstep(-12.0, 30.0);
-        let sun_lux = SUN_LUX * sun_height.smoothstep(-0.5, 3.0);
+        let sun_lux = SUN_LUX * sun_height.smoothstep(SUN_GONE_DEGREES, 3.0);
         // why: a half moon gives far less than half the light of a full one
         let moon_phase = sky.lit_part_of_moon().powi(2);
         let moon_lux = FULL_MOON_LUX * moon_phase * height_degrees(sky.moon).smoothstep(0.0, 10.0);
@@ -66,7 +61,9 @@ impl Daylight {
             let warmth = sun_height.smoothstep(0.0, 25.0);
             (sky.sun, LOW_SUN_COLOR.mix(&Color::WHITE, warmth), sun_lux)
         } else {
-            (sky.moon, MOONLIGHT_COLOR, moon_lux * (1.0 - day))
+            // why: the moon has to appear slowly, as the light changes its direction when the sun is gone
+            let night = sun_height.smoothstep(SUN_GONE_DEGREES, FULL_MOONLIGHT_DEGREES);
+            (sky.moon, MOONLIGHT_COLOR, moon_lux * night * (1.0 - day))
         };
         Self {
             towards_light,
@@ -74,6 +71,7 @@ impl Daylight {
             lux,
             sky_color: sky_color(sun_height),
             sky_brightness: NIGHT_SKY_BRIGHTNESS.lerp(DAY_SKY_BRIGHTNESS, day),
+            casts_shadows: lux > 0.0,
         }
     }
 }
@@ -92,19 +90,12 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(DAY_SKY_COLOR))
         // why: the sky below lights the shade, and it also gives the glass something to reflect
         .insert_resource(GlobalAmbientLight::NONE)
-        .insert_resource(DirectionalLightShadowMap {
-            size: DAY_SHADOW_MAP_PIXELS,
-        })
         .add_systems(Startup, spawn)
         .add_systems(
             PostUpdate,
-            (
-                reach_with_shadows
-                    .run_if(resource_exists_and_changed::<Land>.or_eager(resource_removed::<Land>)),
-                light_land
-                    .run_if(resource_exists::<Land>)
-                    .run_if(resource_changed::<View>.or_eager(resource_exists_and_changed::<Land>)),
-            )
+            light_land
+                .run_if(resource_exists::<Land>)
+                .run_if(resource_changed::<View>.or_eager(resource_exists_and_changed::<Land>))
                 .after(LandSystems::Drape)
                 .before(VisibilitySystems::CheckVisibility),
         )
@@ -123,29 +114,8 @@ fn spawn(mut commands: Commands) {
             shadow_maps_enabled: true,
             ..default()
         },
-        shadows_up_to(SHADOW_DISTANCE_METERS, SHADOW_CASCADES),
+        shadows::on_lawn(),
     ));
-}
-
-fn shadows_up_to(maximum_distance: f32, num_cascades: usize) -> CascadeShadowConfig {
-    CascadeShadowConfigBuilder {
-        maximum_distance,
-        num_cascades,
-        first_cascade_far_bound: SHARPEST_SHADOW_DISTANCE_METERS,
-        ..default()
-    }
-    .build()
-}
-
-fn reach_with_shadows(
-    land: Option<Res<Land>>,
-    mut shadows: Single<&mut CascadeShadowConfig, With<DirectionalLight>>,
-) {
-    **shadows = if land.is_some() {
-        shadows_up_to(LAND_SHADOW_DISTANCE_METERS, LAND_SHADOW_CASCADES)
-    } else {
-        shadows_up_to(SHADOW_DISTANCE_METERS, SHADOW_CASCADES)
-    };
 }
 
 // why: trees and slopes cast shadows only on their own layer, and none may fall on the plan
@@ -176,7 +146,7 @@ pub(crate) fn shine(
     let (mut light, mut transform) = light.into_inner();
     light.color = daylight.color;
     light.illuminance = daylight.lux;
-    light.shadow_maps_enabled = daylight.lux > 0.0;
+    light.shadow_maps_enabled = daylight.casts_shadows;
     *transform = Transform::default().looking_to(-daylight.towards_light, Vec3::Y);
     surroundings.intensity = daylight.sky_brightness;
     background.0 = daylight.sky_color;
@@ -222,6 +192,15 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn nothing_casts_a_shadow_while_the_light_moves_from_the_sun_to_the_moon() {
+        // why: a full moon stands opposite the sun
+        let lux = |height: f32| Daylight::under(&sky(height, 140.0)).lux;
+        assert!(lux(SUN_GONE_DEGREES + 0.01) < 1.0);
+        assert!(lux(SUN_GONE_DEGREES - 0.01) < 1.0);
+        assert!(lux(FULL_MOONLIGHT_DEGREES) > 100.0);
     }
 
     #[test]

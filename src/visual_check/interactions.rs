@@ -1,4 +1,5 @@
 use crate::{
+    debug_info::DebugInfo,
     files,
     house::{
         House, HouseFile,
@@ -69,6 +70,11 @@ const TESTS: &[Test] = &[
         name: "click-show-menu",
         opening: ASKERSUND,
         run: switches_of_the_show_menu,
+    },
+    Test {
+        name: "click-debug-info",
+        opening: TURAIDA,
+        run: debug_info,
     },
     Test {
         name: "click-cleared-plants",
@@ -259,6 +265,17 @@ fn switches_of_the_show_menu(stage: &mut Stage) -> Result {
     stage.click("Plan")?;
     stage.click("Show")?;
     toggle_twice(stage, "Textures", &PlanStyle::Textured, &PlanStyle::Drawing)
+}
+
+fn debug_info(stage: &mut Stage) -> Result {
+    let name = "Debug info";
+    stage.click("Show")?;
+    toggle_twice(stage, name, &DebugInfo::Shown, &DebugInfo::Hidden)?;
+    stage.click(name)?;
+    for fact in ["35 m · 132 m · 500 m", "4096 px", "MSAA 4×, Off"] {
+        expect(stage.is_shown(fact), format!("{fact:?} is not shown"))?;
+    }
+    stage.picture()?.save(&picture_path("seen", "debug-info"))
 }
 
 fn switch_for_cleared_plants(stage: &mut Stage) -> Result {

@@ -16,6 +16,7 @@ pub(crate) mod tool_options;
 pub(crate) mod toolbar;
 pub(crate) mod tree;
 pub(crate) mod tree_bar;
+pub(crate) mod tree_look;
 pub(crate) mod tree_model;
 
 use crate::{
@@ -134,6 +135,7 @@ pub fn plugin(app: &mut App) {
         scene::plugin,
         site::plugin,
         tree::plugin,
+        tree_look::plugin,
         road::plugin,
         stream::plugin,
         neighbor::plugin,
@@ -490,6 +492,7 @@ mod tests {
         app.init_resource::<ButtonInput<MouseButton>>()
             .add_plugins((
                 tree::plugin,
+                tree_look::plugin,
                 road::plugin,
                 neighbor::plugin,
                 edit::plugin,
