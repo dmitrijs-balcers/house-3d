@@ -7,12 +7,18 @@
     <title>House 3D</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="modulepreload" href="build/house-3d.js" />
     <script type="module" src="start.js"></script>
   </head>
   <body>
     <main>
-      <canvas id="house-3d"></canvas>
-      <p id="status" role="status">Loading the house…</p>
+      <canvas id="house-3d" role="application" aria-label="3D house planner"></canvas>
+      <div id="status">
+        <p id="message" role="status">Loading the house…</p>
+        <progress id="progress" aria-label="Loading"></progress>
+        <button id="reload" type="button" hidden>Reload</button>
+      </div>
+      <p id="note" role="status" hidden></p>
       <noscript><p>House 3D needs JavaScript. Turn it on and reload the page.</p></noscript>
     </main>
     <footer>

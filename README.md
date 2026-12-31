@@ -193,7 +193,9 @@ To connect something new, add a device and a circuit with a point for it. The ca
 
 ## Web version
 
-The same app runs in the browser at [house.balcers.cloud](https://house.balcers.cloud). It needs a browser with WebGPU.
+The same app runs in the browser at [house.balcers.cloud](https://house.balcers.cloud). It needs a browser with WebGPU: a current Chrome or Edge, or Safari on macOS 26 or newer.
+
+`web/safari_shaders.js` rewrites Bevy's shaders for Safari, which rejects some of their code. Delete it once Bevy includes [pull request 26780](https://github.com/bevyengine/bevy/pull/26780).
 
 Build it with the [Bevy CLI](https://github.com/TheBevyFlock/bevy_cli) 0.1.0-alpha.2, `wasm-opt` from Binaryen, and the version of `wasm-bindgen` in `Cargo.lock`:
 
