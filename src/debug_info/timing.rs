@@ -15,7 +15,8 @@ use std::{
 };
 use web_time::Instant;
 
-const REMEMBERED: Duration = Duration::from_secs(1);
+pub(super) const REMEMBERED_FRAMES: u32 = 74;
+const SECOND: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct FrameTime {
@@ -24,36 +25,45 @@ pub(super) struct FrameTime {
     pub(super) waiting: Duration,
 }
 
+impl FrameTime {
+    pub(super) fn total(self) -> Duration {
+        self.app + self.drawing + self.waiting
+    }
+}
+
 // why: an idle app draws nothing, so frames per second would count its sleep as slowness
 #[derive(Resource, Default)]
 pub(super) struct FrameTimes {
-    frames: VecDeque<(Instant, FrameTime)>,
+    newest_first: VecDeque<(Instant, FrameTime)>,
+    in_last_second: usize,
 }
 
 impl FrameTimes {
     fn add(&mut self, ended: Instant, time: FrameTime) {
-        self.frames.push_back((ended, time));
-        while let Some((first, _)) = self.frames.front()
-            && ended.duration_since(*first) >= REMEMBERED
-        {
-            self.frames.pop_front();
-        }
+        self.newest_first.push_front((ended, time));
+        let in_last_second = self
+            .newest_first
+            .partition_point(|(before, _)| ended.duration_since(*before) < SECOND);
+        self.in_last_second = in_last_second;
+        self.newest_first
+            .truncate(in_last_second.max(REMEMBERED_FRAMES as usize));
     }
 
     pub(super) fn in_last_second(&self) -> usize {
-        self.frames.len()
+        self.in_last_second
     }
 
     pub(super) fn last(&self) -> FrameTime {
-        self.frames
-            .back()
-            .map(|(_, time)| *time)
-            .unwrap_or_default()
+        self.newest_first().next().unwrap_or_default()
     }
 
     pub(super) fn longest(&self, part: impl Fn(FrameTime) -> Duration) -> Duration {
-        let parts = self.frames.iter().map(|(_, time)| part(*time));
-        parts.max().unwrap_or_default()
+        self.newest_first().map(part).max().unwrap_or_default()
+    }
+
+    pub(super) fn newest_first(&self) -> impl Iterator<Item = FrameTime> {
+        let charted = self.newest_first.iter().take(REMEMBERED_FRAMES as usize);
+        charted.map(|(_, time)| *time)
     }
 }
 
@@ -168,7 +178,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_frames_of_the_last_second_count() {
+    fn a_slow_frame_is_remembered_after_its_second() {
         let start = Instant::now();
         let mut times = FrameTimes::default();
         for (milliseconds, app) in [(0, 50), (900, 7), (1100, 3)] {
@@ -180,6 +190,6 @@ mod tests {
         }
         assert_eq!(times.in_last_second(), 2);
         assert_eq!(times.last().app, Duration::from_millis(3));
-        assert_eq!(times.longest(|time| time.app), Duration::from_millis(7));
+        assert_eq!(times.longest(|time| time.app), Duration::from_millis(50));
     }
 }

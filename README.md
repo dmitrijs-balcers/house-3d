@@ -29,7 +29,7 @@ The first build compiles all of Bevy and takes a few minutes.
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
 | T | Switch the plan view between the drawing and the textured model from above |
 | H | Show or hide the roofs. The plan view always hides them |
-| M | Show or hide debug info: how long frames take, what is drawn and which shadow maps are in use. An idle app draws no frames, so few frames in the last second are normal |
+| M | Show or hide debug info: a chart of how long frames take, how many meshes are drawn and which shadow maps are in use. The chart ends at 33 ms, and longer frames have a white tip. An idle app draws no frames, so few frames in the last second are normal |
 | O | Open or close all doors, the front door included |
 | E | Show or hide the electrics in either view: cables, circuits, load, use and price |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |

@@ -272,7 +272,14 @@ fn debug_info(stage: &mut Stage) -> Result {
     stage.click("Show")?;
     toggle_twice(stage, name, &DebugInfo::Shown, &DebugInfo::Hidden)?;
     stage.click(name)?;
-    for fact in ["35 m · 132 m · 500 m", "4096 px", "MSAA 4×, Off"] {
+    for fact in [
+        "shadow 35 m",
+        "shadow 132 m",
+        "shadow 500 m",
+        "4096 px",
+        "MSAA 4x",
+        "plain",
+    ] {
         expect(stage.is_shown(fact), format!("{fact:?} is not shown"))?;
     }
     stage.picture()?.save(&picture_path("seen", "debug-info"))

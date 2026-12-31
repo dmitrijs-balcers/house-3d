@@ -11,6 +11,8 @@ pub(crate) mod orbits;
 pub(crate) mod playback;
 mod shadows;
 
+pub(crate) use shadows::MOST_SHADOW_CASCADES;
+
 use crate::{
     geometry::projection::{Degrees, to_degrees},
     land::{Land, LandSystems, site::HousePlace},

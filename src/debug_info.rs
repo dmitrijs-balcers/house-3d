@@ -1,3 +1,4 @@
+mod frame_chart;
 mod panel;
 mod scene;
 mod timing;

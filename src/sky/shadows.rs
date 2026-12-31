@@ -24,6 +24,7 @@ const LAWN_REACH_METERS: f32 = 130.0;
 const LAWN_CASCADES: usize = 2;
 const LAND_REACH_METERS: f32 = 500.0;
 const LAND_CASCADES: usize = 3;
+pub(crate) const MOST_SHADOW_CASCADES: usize = LAND_CASCADES;
 // why: the sharpest shadows then reach across most of the house in the view the app starts with
 const SHARPEST_REACH_METERS: f32 = 35.0;
 

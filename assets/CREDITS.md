@@ -19,6 +19,7 @@
 | models/pendant_lamp/ | Modern Ceiling Lamp 01 | James Ray Cock | https://polyhaven.com/a/modern_ceiling_lamp_01 | CC0 1.0 |
 | models/plant_large/ | Potted Plant 02 | Rico Cilliers | https://polyhaven.com/a/potted_plant_02 | CC0 1.0 |
 | fonts/geist/ | Geist | Vercel, in collaboration with basement.studio | https://github.com/vercel/geist-font | OFL 1.1, see fonts/geist/OFL.txt |
+| fonts/fira_mono/ | Fira Mono, a subset that comes with Bevy | The Mozilla Foundation and Telefonica S.A. | https://github.com/mozilla/Fira | OFL 1.1, see fonts/fira_mono/OFL.txt |
 | icons/lucide/ | Play, Pause and Fast Forward, drawn as white PNG images | Lucide Icons and Contributors | https://github.com/lucide-icons/lucide | ISC, see icons/lucide/LICENSE.txt |
 
 The icons in `icons/drawn/` are drawn for this app.
