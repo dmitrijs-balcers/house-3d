@@ -6,22 +6,19 @@ use crate::{
 };
 use bevy::{
     light::{DirectionalLightShadowMap, PointLightShadowMap},
-    math::FloatOrd,
-    platform::collections::HashMap,
     prelude::*,
     window::RequestRedraw,
 };
-use std::cmp::Reverse;
 
 const LUMENS_PER_WATT: f32 = 100.0;
 // why: the camera is set for daylight, in which real lamps would hardly be seen
 const BOOST: f32 = 25.0;
 const LAMP_COLOR: Color = Color::srgb(1.0, 0.83, 0.62);
-const REACH_METERS: f32 = 12.0;
-// why: every shadow map draws the house once more, and those of 26 lamps took a third of a night frame
-const LAMPS_WITH_SHADOWS: usize = 8;
-// why: light without shadows goes through walls, so it must not spread farther on the floor from a high lamp
-const FLOOR_SPREAD_WITHOUT_SHADOWS_METERS: f32 = 3.5;
+const OUTDOOR_REACH_METERS: f32 = 12.0;
+// why: light fades to nothing at the end of its reach, which should not show in the corners of the room
+const REACH_BEYOND_ROOM_METERS: f32 = 2.0;
+// why: farther down, the widest light of a lamp on a wall has already gone through that wall
+const SHADOWS_START_BELOW_LAMP_METERS: f32 = 0.01;
 const CONE_DEGREES: f32 = 85.0;
 const FULL_LIGHT_CONE_DEGREES: f32 = 75.0;
 // why: every lamp adds a shadow map as large as that of the moon, and large ones would take gigabytes
@@ -60,42 +57,34 @@ pub fn plugin(app: &mut App) {
 struct Bulb {
     place: Vec3,
     watts: f32,
-    room: Option<usize>,
+    reach: f32,
 }
 
 impl Bulb {
-    fn reach_without_shadows(&self) -> f32 {
-        // why: light that leaks into the lit house hardly shows, and a short reach would leave the terrace dark
-        self.room.map_or(REACH_METERS, |_| {
-            self.place.y.hypot(FLOOR_SPREAD_WITHOUT_SHADOWS_METERS)
-        })
-    }
-}
-
-fn spawn(root: On<Add<HouseRoot>>, house: Res<House>, mut commands: Commands) {
-    let bulbs = most_important_first(bulbs(&house), &house.rooms);
-    for (number, bulb) in bulbs.into_iter().enumerate() {
-        let has_shadows = number < LAMPS_WITH_SHADOWS;
-        commands.spawn((
+    fn light(self) -> impl Bundle {
+        (
             Lamp,
             // why: a point light draws its shadows six times, which made night frames slow
             SpotLight {
                 color: LAMP_COLOR,
-                intensity: bulb.watts * LUMENS_PER_WATT * BOOST,
-                range: if has_shadows {
-                    REACH_METERS
-                } else {
-                    bulb.reach_without_shadows()
-                },
+                intensity: self.watts * LUMENS_PER_WATT * BOOST,
+                range: self.reach,
                 outer_angle: CONE_DEGREES.to_radians(),
                 inner_angle: FULL_LIGHT_CONE_DEGREES.to_radians(),
-                shadow_maps_enabled: has_shadows,
+                // why: light without shadows goes through walls
+                shadow_maps_enabled: true,
+                shadow_map_near_z: SHADOWS_START_BELOW_LAMP_METERS,
                 ..default()
             },
-            Transform::from_translation(bulb.place).looking_to(Vec3::NEG_Y, Vec3::Z),
+            Transform::from_translation(self.place).looking_to(Vec3::NEG_Y, Vec3::Z),
             Visibility::Hidden,
-            ChildOf(root.entity),
-        ));
+        )
+    }
+}
+
+fn spawn(root: On<Add<HouseRoot>>, house: Res<House>, mut commands: Commands) {
+    for bulb in bulbs(&house) {
+        commands.spawn((bulb.light(), ChildOf(root.entity)));
     }
 }
 
@@ -107,28 +96,25 @@ fn bulbs(house: &House) -> Vec<Bulb> {
             bulb_place(point).map(|place| Bulb {
                 place,
                 watts: point.device.watts,
-                room: (house.rooms.iter()).position(|room| room.outline.contains(place.xz())),
+                reach: reach(place, &house.rooms),
             })
         })
         .collect()
 }
 
-// why: the choice ignores the camera, because shadows that come and go while it moves would flicker
-fn most_important_first(mut bulbs: Vec<Bulb>, rooms: &[Room]) -> Vec<Bulb> {
-    bulbs.sort_by(|a, b| b.watts.total_cmp(&a.watts));
-    let mut lamps_in_room = HashMap::<usize, f32>::new();
-    let mut ranked: Vec<_> = (bulbs.into_iter())
-        .map(|bulb| {
-            let square_meters_per_lamp = bulb.room.map_or(0.0, |number| {
-                let lamps = lamps_in_room.entry(number).or_default();
-                *lamps += 1.0;
-                rooms.get(number).map_or(0.0, |room| room.outline.area()) / *lamps
-            });
-            (Reverse(FloatOrd(square_meters_per_lamp)), bulb)
+// why: a lamp draws everything within its reach into its shadow map, so it should not go far beyond its room
+fn reach(place: Vec3, rooms: &[Room]) -> f32 {
+    (rooms.iter())
+        .find(|room| room.outline.contains(place.xz()))
+        .map_or(OUTDOOR_REACH_METERS, |room| {
+            distance_to_farthest_corner(place, room) + REACH_BEYOND_ROOM_METERS
         })
-        .collect();
-    ranked.sort_by_key(|&(rank, _)| rank);
-    ranked.into_iter().map(|(_, bulb)| bulb).collect()
+}
+
+fn distance_to_farthest_corner(place: Vec3, room: &Room) -> f32 {
+    (room.outline.points().iter())
+        .map(|corner| place.distance(Vec3::new(corner.x, 0.0, corner.y)))
+        .fold(0.0, f32::max)
 }
 
 // why: just outside the model of the lamp, which would otherwise keep the light inside
@@ -179,7 +165,7 @@ fn shine(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::house;
+    use crate::{geometry::outline::rectangle, house, surfaces::surface::Surface};
 
     #[test]
     fn every_light_of_the_house_shines_from_inside_the_room_below_it() {
@@ -197,29 +183,16 @@ mod tests {
     }
 
     #[test]
-    fn larger_rooms_get_more_shadows_and_lamps_outdoors_get_none() {
-        let house = house::askersund();
-        let bulbs = most_important_first(bulbs(&house), &house.rooms);
-        assert!(bulbs.len() > LAMPS_WITH_SHADOWS);
-        let shadows_in = |name: &str| {
-            let room = house.rooms.iter().position(|room| room.name == name);
-            assert!(room.is_some());
-            let with_shadows = bulbs.iter().take(LAMPS_WITH_SHADOWS);
-            with_shadows.filter(|bulb| bulb.room == room).count()
-        };
-        assert_eq!(shadows_in("Living room and kitchen"), 3);
-        assert_eq!(shadows_in("Bedroom 1"), 1);
-        assert_eq!(shadows_in("Closet"), 0);
-        assert!((bulbs.iter().take(LAMPS_WITH_SHADOWS)).all(|bulb| bulb.room.is_some()));
-    }
-
-    #[test]
-    fn light_without_shadows_reaches_the_floor_but_not_as_far_as_with_them() {
-        for house in house::all() {
-            for bulb in bulbs(&house) {
-                let reach = bulb.reach_without_shadows();
-                assert!(reach > bulb.place.y && reach <= REACH_METERS, "{bulb:?}");
-            }
-        }
+    fn light_ends_beyond_the_farthest_corner_of_its_room() {
+        let rooms = [Room {
+            name: "Room".to_owned(),
+            outline: rectangle(Vec2::ZERO, Vec2::new(3.0, 4.0)),
+            floor: Surface::OakFloor,
+        }];
+        let above_first_corner = Vec3::new(0.001, 12.0, 0.001);
+        let indoors = reach(above_first_corner, &rooms);
+        assert!((indoors - 13.0 - REACH_BEYOND_ROOM_METERS).abs() < 0.01);
+        let outdoors = reach(Vec3::new(9.0, 2.0, 9.0), &rooms);
+        assert!((outdoors - OUTDOOR_REACH_METERS).abs() < f32::EPSILON);
     }
 }

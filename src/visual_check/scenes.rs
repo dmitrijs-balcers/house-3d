@@ -38,6 +38,17 @@ fn set_time(stage: &mut Stage, day: u16, hour: f32) {
     clock.minute = hour * 60.0;
 }
 
+fn look(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
+    let world = stage.app.world_mut();
+    let mut cameras = world.query_filtered::<&mut Transform, With<Camera3d>>();
+    *cameras.single_mut(world)? = Transform::from_translation(from).looking_at(at, Vec3::Y);
+    Ok(())
+}
+
+fn look_into_living_room(stage: &mut Stage) -> Result {
+    look(stage, Vec3::new(3.5, 3.5, 7.5), Vec3::new(-0.5, 0.3, 3.0))
+}
+
 fn low_sun(stage: &mut Stage) {
     set_time(stage, 171, 21.0);
 }
@@ -96,6 +107,22 @@ const SCENES: &[Scene] = &[
             set(stage, View::Plan);
             set(stage, PlanStyle::Textured);
             Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-living-room-night",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            night(stage);
+            look_into_living_room(stage)
+        },
+    },
+    Scene {
+        name: "askersund-sofa-corner-night",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            night(stage);
+            look(stage, Vec3::new(0.0, 2.5, 5.7), Vec3::new(-2.4, 1.2, 2.9))
         },
     },
     Scene {

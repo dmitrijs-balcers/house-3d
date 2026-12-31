@@ -162,11 +162,11 @@ fn light_land(
     commands.entity(*sun).insert(lit);
 }
 
-fn shine(
+pub(crate) fn shine(
     sky: Res<Sky>,
     view: Res<View>,
     light: Single<(&mut DirectionalLight, &mut Transform)>,
-    mut surroundings: Single<&mut EnvironmentMapLight>,
+    mut surroundings: Single<&mut EnvironmentMapLight, With<Camera3d>>,
     mut background: ResMut<ClearColor>,
 ) {
     let daylight = match *view {

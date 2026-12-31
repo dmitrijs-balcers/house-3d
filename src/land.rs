@@ -212,7 +212,7 @@ mod tests {
     use super::*;
     use crate::{
         geometry::outline::{Outline, rectangle},
-        house,
+        house::{self, roof::Roofs},
         inspect::selection::{ClickMode, Selection},
         land::{
             site::{HousePlace, Site},
@@ -284,6 +284,7 @@ mod tests {
         .init_resource::<RayMap>()
         .add_message::<PointerHits>()
         .init_resource::<Selection>()
+        .init_resource::<Roofs>()
         .init_resource::<ClickMode>()
         .init_resource::<Surfaces>()
         .add_message::<RequestRedraw>()

@@ -5,6 +5,7 @@ pub(crate) mod clock_menu;
 pub(crate) mod clock_text;
 pub(crate) mod compass;
 pub(crate) mod daylight;
+mod indoors;
 pub(crate) mod lamps;
 pub(crate) mod orbits;
 pub(crate) mod playback;
@@ -92,6 +93,7 @@ pub fn plugin(app: &mut App) {
             clock_text::plugin,
             compass::plugin,
             daylight::plugin,
+            indoors::plugin,
             lamps::plugin,
             playback::plugin,
         ));

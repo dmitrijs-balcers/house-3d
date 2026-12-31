@@ -1,4 +1,5 @@
 use crate::{
+    house::roof::Roofs,
     sky::clock::Clock,
     view::camera::View,
     visual_check::{
@@ -9,50 +10,72 @@ use crate::{
 use bevy::{input::ButtonState, prelude::*};
 
 const FRAME_COUNT: usize = 40;
-const PIXELS_PER_FRAME: Vec2 = Vec2::new(1.0, 0.0);
+const DRAG_PIXELS_PER_FRAME: f32 = 1.0;
+// why: a lamp close to the camera would jump past its own thin rim in one frame, which looks like a flash
+const CLOSE_UP_DRAG_PIXELS_PER_FRAME: f32 = 0.15;
+// why: from 27 m to about 8 m, where the corners of the rooms are shaded
+const CLOSE_UP_LINES: f32 = 12.0;
 const MOST_FLASHING_PIXELS: usize = 12;
 
 struct Move {
     name: &'static str,
     opening: Opening,
-    prepare: fn(&mut Stage),
+    drag_pixels_per_frame: f32,
+    prepare: fn(&mut Stage) -> Result,
 }
 
 const MOVES: &[Move] = &[
     Move {
         name: "camera-move-day",
         opening: ASKERSUND,
-        prepare: |_| {},
+        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        prepare: |_| Ok(()),
     },
     Move {
         name: "camera-move-night",
         opening: ASKERSUND,
+        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
         prepare: |stage| {
             let mut clock = stage.app.world_mut().resource_mut::<Clock>();
             clock.minute = 23.9 * 60.0;
+            Ok(())
+        },
+    },
+    Move {
+        name: "camera-move-close",
+        opening: ASKERSUND,
+        drag_pixels_per_frame: CLOSE_UP_DRAG_PIXELS_PER_FRAME,
+        prepare: |stage| {
+            stage.app.insert_resource(Roofs::Hidden);
+            stage.zoom_in(CLOSE_UP_LINES)
         },
     },
     Move {
         name: "camera-move-plan",
         opening: ASKERSUND,
+        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
         prepare: |stage| {
             stage.app.insert_resource(View::Plan);
+            Ok(())
         },
     },
     Move {
         name: "camera-move-land",
         opening: TURAIDA,
-        prepare: |_| {},
+        drag_pixels_per_frame: DRAG_PIXELS_PER_FRAME,
+        prepare: |_| Ok(()),
     },
 ];
 
 fn check_move(case: &Move) -> Result {
     let mut stage = Stage::open(case.opening)?;
-    (case.prepare)(&mut stage);
     stage.move_to(Vec2::new(640.0, 400.0))?;
+    (case.prepare)(&mut stage)?;
     let start = stage.picture()?;
     stage.press(MouseButton::Right, ButtonState::Pressed)?;
-    let frames = stage.film(FRAME_COUNT, |stage| stage.turn_view(PIXELS_PER_FRAME))?;
+    let frames = stage.film(FRAME_COUNT, |stage| {
+        stage.turn_view(Vec2::X * case.drag_pixels_per_frame);
+    })?;
     stage.press(MouseButton::Right, ButtonState::Released)?;
     stage.settle()?;
     fail_on_problems(&mut stage)?;

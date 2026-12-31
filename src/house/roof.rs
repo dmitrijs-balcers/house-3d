@@ -1,5 +1,8 @@
 use crate::{
-    geometry::outline::{Outline, merged},
+    geometry::{
+        outline::{Outline, merged},
+        polygon::area_around,
+    },
     house::{
         Finishes, House, HouseRoot,
         layer::{self, MaterialLayer},
@@ -16,6 +19,7 @@ use bevy::{
     prelude::*,
 };
 use serde::Deserialize;
+use std::iter;
 
 const TILE_THICKNESS_METERS: f32 = 0.05;
 // why: https://www.toode.lv/en/product/classic-roof-profile/ gives the width and height of the sheet
@@ -24,6 +28,9 @@ const SEAM_HEIGHT_METERS: f32 = 0.035;
 const SEAM_WIDTH_METERS: f32 = 0.02;
 // why: thick enough not to flicker against the roof between them
 const FLAT_FACING_METERS: f32 = 0.002;
+// why: from the inside of the walls, the floor and the roof to where the light of the rooms ends
+const DEPTH_INTO_WALLS_METERS: f32 = 0.3;
+const DEPTH_INTO_ROOF_METERS: f32 = 0.2;
 const ROOF_KEY: KeyCode = KeyCode::KeyH;
 // why: wall ends and roof edges rarely match exactly in f32
 const TOLERANCE_METERS: f32 = 0.001;
@@ -228,6 +235,17 @@ impl Roof {
         Some((underside, underside + gable.vertical_thickness()))
     }
 
+    // why: boxes of 1 m, scaled and turned to fill the rooms up to the slopes
+    pub(crate) fn space_below(&self, rooms: Rect) -> Vec<Transform> {
+        let rooms = rooms.inflate(DEPTH_INTO_WALLS_METERS);
+        match self {
+            Self::Gable(gable) => gable.space_below(rooms),
+            Self::Flat(flat) => flat.space_below(rooms).into_iter().collect(),
+            // why: a roof covers every ceiling
+            Self::Ceiling(_) => Vec::new(),
+        }
+    }
+
     fn layers(&self, finishes: Finishes) -> Vec<(Finish, Surface, Mesh)> {
         match self {
             Self::Gable(gable) => gable.layers(finishes),
@@ -279,7 +297,20 @@ impl Ceiling {
     }
 }
 
+fn upright_box(area: Rect, top: f32) -> Transform {
+    let size = area.size();
+    let height = top + DEPTH_INTO_ROOF_METERS + DEPTH_INTO_WALLS_METERS;
+    let middle = area.center();
+    Transform::from_xyz(middle.x, height / 2.0 - DEPTH_INTO_WALLS_METERS, middle.y)
+        .with_scale(Vec3::new(size.x, height, size.y))
+}
+
 impl Flat {
+    fn space_below(&self, rooms: Rect) -> Option<Transform> {
+        let covered = area_around(self.outline.points().iter().copied())?.intersect(rooms);
+        (!covered.is_empty()).then(|| upright_box(covered, self.top - self.thickness))
+    }
+
     fn layers(&self, finishes: Finishes) -> [(Surface, Mesh); 3] {
         let facing = FLAT_FACING_METERS.min(self.thickness / 4.0);
         let layer = |depth: f32, thickness: f32| {
@@ -376,6 +407,46 @@ impl Gable {
             eaves: self.eaves + missing.min(hidden_limit),
             ..*self
         }
+    }
+
+    fn space_below(&self, rooms: Rect) -> Vec<Transform> {
+        let frame = self.transform();
+        let to_frame = frame.to_matrix().inverse();
+        let [first, second] = [rooms.min, rooms.max].map(|corner| {
+            to_frame
+                .transform_point3(Vec3::new(corner.x, 0.0, corner.y))
+                .xz()
+        });
+        let footprint = Rect::from_center_size(Vec2::ZERO, Vec2::new(self.width, self.length()));
+        let covered = Rect::from_corners(first, second).intersect(footprint);
+        if covered.is_empty() {
+            return Vec::new();
+        }
+        let pitch = self.pitch.to_radians();
+        let below_eaves = upright_box(covered, self.eaves);
+        let below_slope = |side: f32, reach: f32| {
+            // why: down to the level of the eaves, and on into the box below it
+            let depth = reach * pitch.sin() + 2.0 * DEPTH_INTO_ROOF_METERS;
+            let length = reach / pitch.cos() + DEPTH_INTO_ROOF_METERS;
+            let rotation = Quat::from_rotation_z(-side * pitch);
+            let ridge = Vec3::new(0.0, self.height_beside_ridge(0.0), covered.center().y);
+            let from_ridge = Vec3::new(
+                side * (length / 2.0 - DEPTH_INTO_ROOF_METERS),
+                DEPTH_INTO_ROOF_METERS - depth / 2.0,
+                0.0,
+            );
+            Transform::from_translation(ridge + rotation * from_ridge)
+                .with_rotation(rotation)
+                .with_scale(Vec3::new(length, depth, covered.height()))
+        };
+        let slopes = [(-1.0, -covered.min.x), (1.0, covered.max.x)]
+            .into_iter()
+            .filter(|(_, reach)| *reach > 0.0)
+            .map(|(side, reach)| below_slope(side, reach));
+        iter::once(below_eaves)
+            .chain(slopes)
+            .map(|space| frame * space)
+            .collect()
     }
 
     fn underside_at(&self, point: Vec2) -> Option<f32> {
@@ -613,7 +684,7 @@ impl Roofs {
         }
     }
 
-    fn visibility_in(self, view: View) -> Visibility {
+    pub(crate) fn visibility_in(self, view: View) -> Visibility {
         match (self, view) {
             (Self::Shown, View::Orbit) => Visibility::Inherited,
             _ => Visibility::Hidden,
@@ -744,6 +815,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn space_below_a_roof_reaches_the_slopes_but_not_the_outside() {
+        let rooms = Rect::new(0.3, -3.7, 9.7, 3.7);
+        let spaces = Roof::Gable(GABLE).space_below(rooms);
+        let is_inside = |x: f32, height: f32, y: f32| {
+            spaces.iter().any(|space| {
+                let point = space.to_matrix().inverse();
+                let point = point.transform_point3(Vec3::new(x, height, y));
+                point.abs().max_element() < 0.5
+            })
+        };
+        for beside in [-3.7, -2.0, 0.0, 2.0, 3.7] {
+            let underside = GABLE.height_beside_ridge(beside);
+            for height in [0.0, 1.5, 2.7, underside - 0.01] {
+                assert!(is_inside(5.0, height, beside), "{beside} {height}");
+            }
+            let covering = underside + GABLE.vertical_thickness();
+            assert!(!is_inside(5.0, covering + 0.1, beside), "{beside}");
+        }
+        assert!(!is_inside(5.0, 1.0, 4.1));
+        assert!(!is_inside(-0.1, 1.0, 0.0));
+        assert!(!is_inside(-0.1, 4.0, 0.0));
     }
 
     fn heights(mesh: &Mesh) -> (f32, f32) {

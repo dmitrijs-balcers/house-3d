@@ -78,6 +78,7 @@ The sun and the moon stand where they really are at the date and time of the clo
 
 From sunset to sunrise the lights in the `electrics` of the house file are on, without those planned for later. A house without electrics stays dark. The plan view always has the same daylight.
 
+- Under a roof, rooms get less light from the sky than the garden does, and their corners and the gaps below furniture are darker. This fades out from about 12 m away, so it costs nothing in a view of the whole house. In the browser only the corners are darker, as WebGPU cannot give rooms their own light yet.
 - Trees, slopes and the neighboring houses on the land cast shadows. Everything beyond it is a flat horizon.
 - The sun and the moon are drawn about three times as large as they look in reality. Moonlight and lamps are much stronger than real ones beside daylight, so this does not show how well a room is lit.
 

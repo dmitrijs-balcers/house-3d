@@ -391,6 +391,18 @@ impl Stage {
         Ok(())
     }
 
+    pub(super) fn zoom_in(&mut self, lines: f32) -> Result {
+        let (window, _) = self.window()?;
+        self.send(MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.0,
+            y: lines,
+            window,
+            phase: TouchPhase::Moved,
+        });
+        self.settle()
+    }
+
     pub(super) fn turn_view(&mut self, pixels: Vec2) {
         self.send(MouseMotion { delta: pixels });
     }
