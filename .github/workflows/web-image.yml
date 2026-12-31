@@ -68,3 +68,10 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:edge
             ${{ steps.image.outputs.name }}:${{ github.sha }}
+      - name: Deploy to Coolify
+        env:
+          COOLIFY_WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        # why: the response names the server's resources, and the logs of a public repository are public
+        run: |
+          curl -fsS --max-time 60 -o /dev/null -H "Authorization: Bearer $COOLIFY_TOKEN" "$COOLIFY_WEBHOOK"

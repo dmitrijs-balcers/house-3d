@@ -207,16 +207,21 @@ The `Dockerfile` puts the finished page into an nginx image, so run `scripts/web
 
     docker build --platform linux/arm64 -t house-3d .
 
-`.github/workflows/web-image.yml` does both after each push to `main` and publishes the image as `ghcr.io/<owner>/house-3d:edge`.
+`.github/workflows/web-image.yml` does both after each push to `main`, publishes the image as `ghcr.io/<owner>/house-3d:edge`, and tells Coolify to deploy it.
 
-In Coolify, add the image as a Docker Image resource:
+In Coolify, add the image as a Docker Image resource with the tag `edge`:
 
 - Domain `https://house.balcers.cloud`, exposed port 8080, and no port mapping.
 - A Docker network of its own as the destination, so that it cannot reach other apps.
 - A memory limit of 64 MB, in the resource limits.
 - Custom Docker options: `--read-only --tmpfs /tmp --cap-drop=ALL --security-opt=no-new-privileges:true`
 
-If the image is private, sign in to `ghcr.io` on the server first. To update, deploy again.
+If the image is private, sign in to `ghcr.io` on the server first.
+
+The deploy step needs two GitHub Actions secrets:
+
+- `COOLIFY_WEBHOOK`: the deploy webhook URL from the Webhooks page of the resource.
+- `COOLIFY_TOKEN`: a Coolify API token with only the `deploy` permission. API access must be on in the Coolify settings.
 
 ### Limits of the web version
 
