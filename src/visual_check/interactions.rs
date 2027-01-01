@@ -307,7 +307,8 @@ fn project_menu(stage: &mut Stage) -> Result {
         ("Maja 80", "houses/maja_80.ron", None),
         ("Turaida", "houses/maja_80.ron", Some("lands/turaida")),
         ("Baltezers", "houses/maja_80.ron", Some("lands/baltezers")),
-        ("Askersund", "houses/askersund.ron", Some("lands/baltezers")),
+        ("Dzidrinas", "houses/maja_80.ron", Some("lands/dzidrinas")),
+        ("Askersund", "houses/askersund.ron", Some("lands/dzidrinas")),
         ("No land", "houses/askersund.ron", None),
     ] {
         let before = stage.picture()?;

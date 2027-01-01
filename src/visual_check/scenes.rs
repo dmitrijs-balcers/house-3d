@@ -10,7 +10,7 @@ use crate::{
     sky::clock::Clock,
     view::camera::{PlanStyle, View},
     visual_check::{
-        ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_if_blank,
+        ASKERSUND, BALTEZERS, DZIDRINAS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_if_blank,
         fail_on_problems,
         picture::Picture,
         picture_path,
@@ -212,6 +212,22 @@ const SCENES: &[Scene] = &[
         prepare: |stage| {
             set(stage, ClearedPlants::Hidden);
             show_connections(stage, Vec3::new(8.0, 70.0, 32.0), Vec3::new(8.0, 0.0, 24.0))
+        },
+    },
+    Scene {
+        name: "dzidrinas-day",
+        opening: DZIDRINAS,
+        prepare: |_| Ok(()),
+    },
+    Scene {
+        name: "dzidrinas-connections",
+        opening: DZIDRINAS,
+        prepare: |stage| {
+            show_connections(
+                stage,
+                Vec3::new(0.0, 60.0, -24.0),
+                Vec3::new(0.0, 0.0, -2.0),
+            )
         },
     },
     Scene {

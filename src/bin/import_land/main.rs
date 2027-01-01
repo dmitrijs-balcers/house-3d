@@ -32,7 +32,7 @@ use survey::{Building, Bush, Heights, LANDS_FOLDER, Road, SURVEY_FILE, Stream, S
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: cargo run --release --bin import_land -- <cadastral number> <folder name>, e.g. 80440130409 baltezers";
+const USAGE: &str = "usage: cargo run --release --bin import_land -- <cadastral number> <folder name> [planned street that exists]..., e.g. 80440130409 baltezers";
 const SURROUNDINGS_METERS: f32 = 100.0;
 const SCAN_MARGIN_METERS: f32 = 3.0;
 const USUAL_BUILDING_METERS: f32 = 4.0;
@@ -43,13 +43,13 @@ const MIN_ROOF_POINTS: usize = 10;
 
 fn main() -> Result<()> {
     let arguments: Vec<String> = env::args().skip(1).collect();
-    let [parcel, name] = arguments.as_slice() else {
+    let [parcel, name, built_streets @ ..] = arguments.as_slice() else {
         return Err(USAGE.into());
     };
     if name.is_empty() || !name.bytes().all(is_folder_letter) {
         return Err("the folder name may only have letters, digits, - and _".into());
     }
-    let survey = import(parcel, name)?;
+    let survey = import(parcel, name, built_streets)?;
     let folder = Path::new(LANDS_FOLDER).join(name);
     let style = PrettyConfig::new()
         .depth_limit(2)
@@ -66,7 +66,7 @@ fn is_folder_letter(letter: u8) -> bool {
     letter.is_ascii_alphanumeric() || letter == b'-' || letter == b'_'
 }
 
-fn import(parcel: &str, name: &str) -> Result<Survey> {
+fn import(parcel: &str, name: &str, built_streets: &[String]) -> Result<Survey> {
     let municipality = Municipality::with_parcel(parcel)?;
     let rings = municipality.parcel(parcel)?;
     let origin = origin(rings.first().ok_or("the parcel has no corners")?)?;
@@ -106,7 +106,7 @@ fn import(parcel: &str, name: &str) -> Result<Survey> {
     let ground = ground::ground(&scan.points, area)?;
     let points = above_ground(&scan.points, &ground);
     let ways = street_map::ways(origin, area)?;
-    let roads = roads::roads(&ways, origin, area);
+    let roads = roads::roads(&ways, built_streets, origin, area)?;
     let streams = streams::streams(&ways, origin, area, &ground);
     let streets = other_parcels
         .iter()
