@@ -11,7 +11,9 @@ Repeat these steps until everything is clean.
 
     scripts/visual.sh check
 
-It takes about 100 seconds once built, and longer when it has to build first. Give the command a limit of 10 minutes, or run it in the background. While fixing one thing, name the checks: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Finish with a run of everything, because `click-every-control` runs only then.
+While working, name only the checks that your change can affect: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Run everything, without names, once at the end before the commit, because `click-every-control` runs only then. Repeat the full run only if you changed something after it.
+
+A full run takes about 100 seconds once built, and longer when it has to build first or wait. Give the command a limit of 10 minutes, or run it in the background. The script lets one run draw at a time on this Mac, so do not wrap it in a lock of your own. Its second to last line says how long it built, waited and drew.
 
 The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps by day, then turns everything off, undoes every edit of the land and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
 

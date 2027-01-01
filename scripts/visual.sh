@@ -8,6 +8,8 @@ output=target/visual
 references=visual/references
 # why: six already keep the GPU busy, and more would only wait for it
 at_once=6
+# why: every checkout on this Mac shares one GPU, so the lock is outside the checkout
+lock=/tmp/house-3d-visual.lock
 
 usage() {
     echo 'usage: scripts/visual.sh check [NAME...] | approve [NAME...] | list' >&2
@@ -28,15 +30,18 @@ if [ "$command" = approve ]; then
     exit
 fi
 
+started=$(date +%s)
 cargo build --locked --quiet --features visual-check
-# why: a build of the app in the meantime would replace the program while it runs
-check=target/visual-check
-# why: macOS kills a program whose file was overwritten since it last ran
-rm -f "$check"
-cp target/debug/house-3d "$check"
+# why: another build may replace the program while this run waits or draws, so each run has its own copy
+check=target/visual-check-$$
+trap 'rm -f "$check"' EXIT
+cp -c target/debug/house-3d "$check"
 
 case $command in
-list) exec "$check" ;;
+list)
+    "$check"
+    exit
+    ;;
 check) ;;
 *) usage ;;
 esac
@@ -48,6 +53,12 @@ else
     names=$("$check" | sed '$d')
 fi
 
+# why: the lock lasts until this script and every check it started have ended
+exec 9>"$lock"
+built=$(date +%s)
+lockf 9
+locked=$(date +%s)
+
 # why: pictures of an earlier run would look like results of this one
 rm -rf "$output"
 mkdir -p "$output"
@@ -55,10 +66,12 @@ results=$output/results.txt
 printf '%s\n' "$names" | xargs -P "$at_once" -n 1 "$check" 2>"$output/log.txt" | tee "$results" || true
 [ $# -gt 0 ] || "$check" "$last" 2>>"$output/log.txt" | tee -a "$results" || true
 rm -rf "$output/files"
+drawn=$(date +%s)
 
 wanted=$(printf '%s\n' "$names" | wc -l)
 [ $# -gt 0 ] || wanted=$((wanted + 1))
 passed=$(grep -c '^ok ' "$results" || true)
+echo "built in $((built - started)) s, waited $((locked - built)) s for other runs, drew in $((drawn - locked)) s"
 echo "$passed of $((wanted)) checks passed"
 # why: a check that crashed prints nothing, so only the count shows that it is missing
 [ "$passed" -eq "$wanted" ]

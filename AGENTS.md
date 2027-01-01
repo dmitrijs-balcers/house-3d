@@ -17,7 +17,8 @@ It runs formatting, the comment rule, Clippy with warnings as errors for macOS a
 
 It draws named scenes off-screen, compares them with the approved pictures in `visual/references`, clicks every control with a simulated mouse and looks for flicker. It needs a Mac with a GPU, but no window and no unlocked screen.
 
-- Never commit a change to what the app draws, or to how it reacts to the mouse, until this passes. The skill `verify-visuals` describes the steps. Edits to `houses/`, `lands/` and `assets/` count too.
+- While working, name only the checks your change can affect: `scripts/visual.sh check NAME...`. Run all of them once, before the commit.
+- Never commit a change to what the app draws, or to how it reacts to the mouse, until the full run passes. The skill `verify-visuals` describes the steps. Edits to `houses/`, `lands/` and `assets/` count too.
 - Never run `scripts/visual.sh approve` until the user has seen the new pictures and agreed to them.
 - A new view, panel or button needs a scene in `src/visual_check/scenes.rs` or a test in `src/visual_check/interactions.rs`. `click-every-control` fails for a button that no test clicks.
 
