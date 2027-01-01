@@ -167,6 +167,10 @@ impl Drawing {
             let (level, footprint) = ventilation.footprint();
             drawing.shape(Shade::Paper, level, &footprint)?;
         }
+        if let Some(plumbing) = &house.plumbing {
+            let (level, footprint) = plumbing.footprint();
+            drawing.shape(Shade::Paper, level, &footprint)?;
+        }
         for wall in &house.walls {
             drawing.wall(wall, &house.roofs)?;
         }

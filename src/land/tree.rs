@@ -269,7 +269,7 @@ fn grow_bushes(
     Ok(())
 }
 
-fn standing<'a>(surveyed: &'a [Tree], site: &'a Site) -> impl Iterator<Item = &'a Tree> {
+pub(super) fn standing<'a>(surveyed: &'a [Tree], site: &'a Site) -> impl Iterator<Item = &'a Tree> {
     surveyed
         .iter()
         .filter(|tree| {
@@ -278,16 +278,23 @@ fn standing<'a>(surveyed: &'a [Tree], site: &'a Site) -> impl Iterator<Item = &'
         .chain(&site.added_trees)
 }
 
+pub(super) fn root_radius(tree: &Tree) -> f32 {
+    (tree.crown / 2.0).max(SMALLEST_ROOT_RADIUS_METERS)
+}
+
+pub(super) fn stays(works: &Earthworks, at: Vec2) -> bool {
+    works.distance_to(at) > WORKING_MARGIN_METERS
+}
+
 // why: trees outside the parcel belong to the neighbors, so nothing is decided about them
 fn fate(tree: &Tree, parcel: &Parcel, works: &Earthworks) -> Option<Fate> {
     if !parcel.contains(tree.at) {
         return None;
     }
     let to_trunk = works.distance_to(tree.at) - WORKING_MARGIN_METERS;
-    let root_radius = (tree.crown / 2.0).max(SMALLEST_ROOT_RADIUS_METERS);
-    Some(if to_trunk <= 0.0 {
+    Some(if !stays(works, tree.at) {
         Fate::Remove
-    } else if to_trunk <= root_radius {
+    } else if to_trunk <= root_radius(tree) {
         Fate::AtRisk
     } else {
         Fate::Keep

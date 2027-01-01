@@ -235,6 +235,13 @@ impl Roof {
         Some((underside, underside + gable.vertical_thickness()))
     }
 
+    pub(crate) fn flat_top_at(&self, point: Vec2) -> Option<f32> {
+        let flat = self.flat()?;
+        let corner = flat.outline.points().first()?;
+        let top = flat.top + flat.fall.dot(point - corner);
+        flat.outline.contains(point).then_some(top)
+    }
+
     // why: boxes of 1 m, scaled and turned to fill the rooms up to the slopes
     pub(crate) fn space_below(&self, rooms: Rect) -> Vec<Transform> {
         let rooms = rooms.inflate(DEPTH_INTO_WALLS_METERS);

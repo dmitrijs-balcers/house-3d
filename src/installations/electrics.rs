@@ -1,7 +1,7 @@
 use crate::{
     geometry::{
         outline::{Outline, merged},
-        placement::{self, at_level},
+        placement::{self, at_level, check_place},
         tube::Tube,
     },
     house::{
@@ -20,7 +20,9 @@ use crate::{
         circuit::{
             self, Circuit, CircuitEntry, Device, LeakProtection, Phase, Point, Shape, Stage,
         },
-        circuit_hover, electrics_model as model,
+        circuit_hover,
+        clashes::{Run, System},
+        electrics_model as model,
         equipment::{self, Equipment},
         heat_pump::HeatPump,
     },
@@ -100,6 +102,8 @@ impl ElectricsEntry {
             height,
             modules,
         } = self.board;
+        check_place(at.extend(height))?;
+        (self.devices.values()).try_for_each(Device::check)?;
         let (at, facing) = circuit::on_wall(at, walls)
             .ok_or_else(|| format!("the distribution board at {at} is not at a wall"))?;
         let middle = at_level(at, height);
@@ -305,6 +309,24 @@ impl Electrics {
         problems
     }
 
+    pub(crate) fn runs(&self) -> Vec<Run> {
+        // why: a cable with five wires of 2.5 mm² is about 10 mm thick
+        const CABLE_RADIUS_METERS: f32 = 0.005;
+        self.routes()
+            .flat_map(|route| {
+                route
+                    .cables()
+                    .map(move |path| Run {
+                        system: System::Cable,
+                        name: format!("a cable of {}", route.circuit.name),
+                        radius: CABLE_RADIUS_METERS,
+                        path: path.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
     fn cord_mesh(&self) -> Result<Option<Mesh>, MeshMergeError> {
         const CORD: Tube = Tube {
             radius: 0.005,
@@ -418,6 +440,7 @@ pub(crate) fn shown_routes<'a>(selection: &Selection, house: &'a House) -> Vec<R
             .flat_map(HeatPump::footprints)
             .map(|(_, outline)| outline)
             .collect(),
+        Installation::Plumbing => return Vec::new(),
         Installation::Ventilation => (house.ventilation.iter())
             .map(|ventilation| ventilation.footprint().1)
             .collect(),
@@ -428,26 +451,23 @@ pub(crate) fn shown_routes<'a>(selection: &Selection, house: &'a House) -> Vec<R
     electrics.routes_into(&areas).collect()
 }
 
-pub(crate) fn is_shown(selection: &Selection) -> bool {
-    selection.0 == Some(Paintable::Installation(Installation::Electrics))
-}
-
-pub(crate) fn toggle(selection: &mut ResMut<Selection>) {
-    let shown = (!is_shown(selection)).then_some(Paintable::Installation(Installation::Electrics));
-    selection.set_if_neq(Selection(shown));
-}
-
 pub fn plugin(app: &mut App) {
     app.add_observer(spawn_electrics)
         .add_systems(
             Update,
-            toggle_with_key.run_if(input_just_pressed(ELECTRICS_KEY)),
+            toggle_with_key
+                .run_if(input_just_pressed(ELECTRICS_KEY))
+                .run_if(is_in_house),
         )
         .add_systems(PostUpdate, show_cables.in_set(Reveal));
 }
 
+fn is_in_house(house: Option<Res<House>>) -> bool {
+    house.is_some_and(|house| house.electrics.is_some())
+}
+
 fn toggle_with_key(mut selection: ResMut<Selection>) {
-    toggle(&mut selection);
+    selection.toggle(Installation::Electrics);
 }
 
 fn spawn_electrics(
@@ -525,7 +545,11 @@ fn show_cables(
             ));
         }
     }
-    let Some(electrics) = house.electrics.as_ref().filter(|_| is_shown(&selection)) else {
+    let Some(electrics) = house
+        .electrics
+        .as_ref()
+        .filter(|_| selection.is_of(Installation::Electrics))
+    else {
         return Ok(());
     };
     let later = electrics.device_models(Stage::Later)?;
@@ -689,72 +713,39 @@ mod tests {
     }
 
     #[test]
-    fn askersund_appliances_show_the_way_of_their_electricity() {
-        let house = house::askersund();
-        let names = |part| -> Vec<&str> {
-            let routes = shown_routes(&Selection(Some(part)), &house);
-            routes.iter().map(|r| r.circuit.name.as_str()).collect()
-        };
-        let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
-            .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
-            .map(|(number, _)| names(Paintable::Installation(Installation::Appliance(number))))
-            .collect();
-        appliances.sort();
-        assert_eq!(
-            appliances,
-            [
-                vec!["Dishwasher", "Oven", "Hob"],
-                vec!["Fridge"],
-                vec!["Hob"],
-                vec!["Lights, living room and kitchen"],
-                vec!["Lights, living room and kitchen"],
-                vec!["Sockets, living room"],
-                vec!["Washing machine", "Tumble dryer"],
-            ]
-        );
-        assert_eq!(
-            names(Paintable::Installation(Installation::HeatPump)),
-            ["Heat pump", "Backup heater"]
-        );
-        assert_eq!(
-            names(Paintable::Installation(Installation::Ventilation)),
-            ["Ventilation"]
-        );
-        assert_eq!(names(Paintable::Wall(0)), [""; 0]);
-    }
-
-    #[test]
-    fn maja_80_feeds_every_appliance() {
-        let house = house::maja_80();
-        let names = |part| -> Vec<&str> {
-            let routes = shown_routes(&Selection(Some(part)), &house);
-            routes.iter().map(|r| r.circuit.name.as_str()).collect()
-        };
-        let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
-            .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
-            .map(|(number, _)| names(Paintable::Installation(Installation::Appliance(number))))
-            .collect();
-        appliances.sort();
-        assert_eq!(
-            appliances,
-            [
-                vec!["Dishwasher", "Oven", "Hob"],
-                vec!["Fridge"],
-                vec!["Hob"],
-                vec!["Lights, living room and kitchen"],
-                vec!["Lights, living room and kitchen"],
-                vec!["Sockets, living room"],
-                vec!["Washing machine", "Tumble dryer"],
-            ]
-        );
-        assert_eq!(
-            names(Paintable::Installation(Installation::HeatPump)),
-            ["Heat pump", "Backup heater"]
-        );
-        assert_eq!(
-            names(Paintable::Installation(Installation::Ventilation)),
-            ["Ventilation"]
-        );
+    fn appliances_show_the_way_of_their_electricity() {
+        for house in house::all() {
+            let names = |part| -> Vec<&str> {
+                let routes = shown_routes(&Selection(Some(part)), &house);
+                routes.iter().map(|r| r.circuit.name.as_str()).collect()
+            };
+            let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
+                .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
+                .map(|(number, _)| names(Paintable::Installation(Installation::Appliance(number))))
+                .collect();
+            appliances.sort();
+            assert_eq!(
+                appliances,
+                [
+                    vec!["Dishwasher", "Oven", "Hob"],
+                    vec!["Fridge"],
+                    vec!["Hob"],
+                    vec!["Lights, living room and kitchen"],
+                    vec!["Lights, living room and kitchen"],
+                    vec!["Sockets, living room"],
+                    vec!["Washing machine", "Tumble dryer"],
+                ]
+            );
+            assert_eq!(
+                names(Paintable::Installation(Installation::HeatPump)),
+                ["Heat pump", "Backup heater"]
+            );
+            assert_eq!(
+                names(Paintable::Installation(Installation::Ventilation)),
+                ["Ventilation"]
+            );
+            assert_eq!(names(Paintable::Wall(0)), [""; 0]);
+        }
     }
 
     #[test]
@@ -767,34 +758,6 @@ mod tests {
         let route = electrics.routes_into(&areas).next().unwrap();
         assert_eq!(route.points.len(), 5);
         assert!(route.length() < route.circuit.length());
-    }
-
-    #[test]
-    fn cables_do_not_cross_windows_or_doors() {
-        const NEAR_WALL_METERS: f32 = 0.03;
-        for house in house::all() {
-            let mut crossings = Vec::new();
-            for wall in &house.walls {
-                for opening in wall.check_openings(&house.roofs).fitting {
-                    let hole = opening.hole();
-                    let (bottom, top) = (hole.bounds().min.y, hole.bounds().max.y);
-                    let area = wall.footprint_between(hole.left, hole.right);
-                    for circuit in &house.electrics.as_ref().unwrap().circuits {
-                        let is_crossing = |point: &Vec3| {
-                            let at = point.xz();
-                            let is_at_hole =
-                                area.contains(at) || area.distance_to(at) < NEAR_WALL_METERS;
-                            is_at_hole && bottom < point.y && point.y < top
-                        };
-                        let samples = circuit.points.iter().flat_map(|point| sampled(&point.run));
-                        if let Some(point) = samples.into_iter().find(is_crossing) {
-                            crossings.push(format!("{} at {point}", circuit.name));
-                        }
-                    }
-                }
-            }
-            assert!(crossings.is_empty(), "{crossings:#?}");
-        }
     }
 
     #[test]

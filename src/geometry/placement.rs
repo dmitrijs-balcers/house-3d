@@ -2,12 +2,59 @@ use crate::geometry::outline::Outline;
 use bevy::prelude::*;
 use serde::Deserialize;
 
+// why: a typing mistake in a house file must not lead to endless pipes and a search that never ends
+const FARTHEST_METERS: f32 = 200.0;
+
 #[derive(Deserialize, Debug, Clone, Copy)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "PlacementEntry")]
 pub(crate) struct Placement {
     pub(crate) at: Vec2,
+    rotation: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "Placement", deny_unknown_fields)]
+struct PlacementEntry {
+    at: Vec2,
     // why: in degrees clockwise on the plan, where 0 puts the back towards the top of the drawing
     rotation: f32,
+}
+
+impl TryFrom<PlacementEntry> for Placement {
+    type Error = String;
+
+    fn try_from(entry: PlacementEntry) -> Result<Self, String> {
+        check_place(entry.at.extend(0.0))?;
+        if !entry.rotation.is_finite() {
+            return Err("the rotation is not a number".into());
+        }
+        Ok(Self {
+            at: entry.at,
+            rotation: entry.rotation,
+        })
+    }
+}
+
+// why: a house file gives plan x, plan y and height, while height is y in the world
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(try_from = "Vec3")]
+pub(crate) struct Spot(pub(crate) Vec3);
+
+impl TryFrom<Vec3> for Spot {
+    type Error = String;
+
+    fn try_from(place: Vec3) -> Result<Self, String> {
+        check_place(place)?;
+        Ok(Self(place.xzy()))
+    }
+}
+
+pub(crate) fn check_place(place: Vec3) -> Result<(), String> {
+    if place.is_finite() && place.abs().max_element() <= FARTHEST_METERS {
+        Ok(())
+    } else {
+        Err(format!("{place} is not a place at the house"))
+    }
 }
 
 impl Placement {

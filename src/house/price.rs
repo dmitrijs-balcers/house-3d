@@ -52,8 +52,6 @@ pub(crate) struct Prices {
     ridge_beam_meter: Option<Euros>,
     ridge_cap_meter: Option<Euros>,
     mouse_barrier_meter: Option<Euros>,
-    // why: pipes in the foundation from the technical room to one fixture that uses water
-    water_point: Option<Euros>,
     // why: screws, tapes and brackets, per m² of rooms
     assembly_square_meter: Option<Euros>,
     post_meter: Option<Euros>,
@@ -208,6 +206,7 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         Paintable::Installation(Installation::Ventilation) => {
             house.ventilation.as_ref()?.price(house)
         }
+        Paintable::Installation(Installation::Plumbing) => house.plumbing.as_ref()?.price(house),
         Paintable::Installation(Installation::Electrics) => house.electrics.as_ref()?.price(),
         Paintable::Installation(Installation::Appliance(_)) => return None,
     })
@@ -253,12 +252,6 @@ pub(crate) fn of_house(house: &House) -> Vec<HouseCost> {
         .iter()
         .map(|fence| Estimate::from(house.prices.fence_meter) * fence.length())
         .sum();
-    let water_points = house
-        .fixtures
-        .iter()
-        .filter(|fixture| fixture.uses_water())
-        .map(|_| Estimate::from(house.prices.water_point))
-        .sum();
     let assembly = Estimate::from(house.prices.assembly_square_meter) * house.floor_area();
     let roofs = [
         Finish::Roof,
@@ -296,7 +289,7 @@ pub(crate) fn of_house(house: &House) -> Vec<HouseCost> {
                 cost("Heat pump", installation(Installation::HeatPump)),
                 cost("Electrics", installation(Installation::Electrics)),
                 cost("Ventilation", installation(Installation::Ventilation)),
-                cost("Pipes", water_points),
+                cost("Water and sewage", installation(Installation::Plumbing)),
             ],
         },
         HouseCost::Single(cost("Assembly materials", assembly)),
@@ -397,7 +390,6 @@ mod tests {
                     ridge_beam_meter: 40,
                     ridge_cap_meter: 10,
                     mouse_barrier_meter: 2,
-                    water_point: 60,
                     assembly_square_meter: 7,
                     window_square_meter: 200,
                     surface_square_meter: {{ Plaster: 2, Timber: 3, StandingSeam: 30, BathroomTiles: 25, OakFloor: 40 }},
@@ -473,16 +465,10 @@ mod tests {
         let slab = 10.0 * 0.2 * 50.0 + 14.0 * 30.0;
         let floor = 10.0 * 40.0;
         let assembly = 10.0 * 7.0;
-        let pipes_of_the_sink = 60.0;
         let window = 2.0 * 2.5 * 200.0;
         assert_close(
             total.euros,
-            euros(Paintable::Wall(0), &house)
-                + slab
-                + floor
-                + assembly
-                + pipes_of_the_sink
-                + window,
+            euros(Paintable::Wall(0), &house) + slab + floor + assembly + window,
         );
     }
 

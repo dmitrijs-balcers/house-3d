@@ -1,8 +1,7 @@
 use crate::{
     debug_info::DebugInfo,
-    house::{door::Doors, roof::Roofs},
+    house::{House, door::Doors, paintable::Installation, roof::Roofs},
     inspect::{selection::Selection, wall_role::WallTypes},
-    installations::electrics,
     land::{Land, LandFolder, tree::ClearedPlants},
     ui::{
         icon::Icon,
@@ -22,16 +21,21 @@ enum Setting {
     Doors,
     WallTypes,
     Electrics,
+    Plumbing,
     ClearedPlants,
     Textures,
     DebugInfo,
 }
 
 impl Setting {
-    fn is_offered(self, view: View, has_land: bool) -> bool {
+    fn is_offered(self, view: View, has_land: bool, house: Option<&House>) -> bool {
         match self {
             Self::Roofs | Self::Doors | Self::WallTypes => view == View::Orbit,
-            Self::Electrics | Self::DebugInfo => true,
+            Self::Plumbing => {
+                view == View::Orbit && house.is_some_and(|house| house.plumbing.is_some())
+            }
+            Self::Electrics => house.is_some_and(|house| house.electrics.is_some()),
+            Self::DebugInfo => true,
             Self::ClearedPlants => view == View::Orbit && has_land,
             Self::Textures => view == View::Plan,
         }
@@ -55,7 +59,8 @@ impl Settings<'_> {
             Setting::Roofs => *self.roofs == Roofs::Shown,
             Setting::Doors => *self.doors == Doors::Open,
             Setting::WallTypes => *self.wall_types == WallTypes::Shown,
-            Setting::Electrics => electrics::is_shown(&self.selection),
+            Setting::Electrics => self.selection.is_of(Installation::Electrics),
+            Setting::Plumbing => self.selection.is_of(Installation::Plumbing),
             Setting::ClearedPlants => *self.cleared == ClearedPlants::Hidden,
             Setting::Textures => *self.style == PlanStyle::Textured,
             Setting::DebugInfo => *self.debug_info == DebugInfo::Shown,
@@ -67,7 +72,8 @@ impl Settings<'_> {
             Setting::Roofs => *self.roofs = self.roofs.toggled(),
             Setting::Doors => *self.doors = self.doors.toggled(),
             Setting::WallTypes => self.wall_types.toggle(&mut self.roofs),
-            Setting::Electrics => electrics::toggle(&mut self.selection),
+            Setting::Electrics => self.selection.toggle(Installation::Electrics),
+            Setting::Plumbing => self.selection.toggle(Installation::Plumbing),
             Setting::ClearedPlants => *self.cleared = self.cleared.toggled(),
             Setting::Textures => *self.style = self.style.toggled(),
             Setting::DebugInfo => *self.debug_info = self.debug_info.toggled(),
@@ -84,6 +90,7 @@ pub fn plugin(app: &mut App) {
             offer_switches.run_if(
                 resource_changed::<View>
                     .or_eager(resource_changed::<LandFolder>)
+                    .or_eager(resource_exists_and_changed::<House>)
                     .or_eager(is_new),
             ),
             check_switches.run_if(
@@ -136,6 +143,7 @@ fn switches() -> impl Bundle {
             (Setting::Doors, widget::switch("Open doors", "O")),
             (Setting::WallTypes, widget::switch("Wall types", "W")),
             (Setting::Electrics, widget::switch("Electrics", "E")),
+            (Setting::Plumbing, widget::switch("Water and sewage", "U")),
             (
                 Setting::ClearedPlants,
                 widget::switch("Hide cleared plants", "C"),
@@ -155,10 +163,12 @@ fn toggle_setting(activated: On<Activate>, switches: Query<&Setting>, mut settin
 fn offer_switches(
     view: Res<View>,
     land: Option<Res<Land>>,
+    house: Option<Res<House>>,
     mut switches: Query<(&Setting, &mut Node)>,
 ) {
     for (setting, mut node) in &mut switches {
-        node.display = widget::shown_if(setting.is_offered(*view, land.is_some()));
+        let is_offered = setting.is_offered(*view, land.is_some(), house.as_deref());
+        node.display = widget::shown_if(is_offered);
     }
 }
 

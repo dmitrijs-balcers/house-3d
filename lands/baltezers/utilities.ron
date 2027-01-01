@@ -1,0 +1,17 @@
+(
+    // why: the seller says that water and sewage are on the plot, but not where, so the app takes the edge of the street nearest to the house. Once the place is known, write it as at: Some((x, y)) in meters from the middle of the parcel
+    // why: prices include VAT from 1 September 2026, https://www.adazunovads.lv/lv/jaunums/no-1-septembra-adazu-novada-stasies-speka-jauni-vienoti-udenssaimniecibas-tarifi
+    water: Street(
+        operator: "Ādažu ūdens",
+        price_per_cubic_meter: 1.72,
+    ),
+    sewage: Street(
+        operator: "Ādažu ūdens",
+        price_per_cubic_meter: 2.84,
+        // why: an assumption, as the depth of the sewer in Baltezera iela is unknown
+        main_depth: 1.8,
+    ),
+    notes: [
+        "The seller says both are on the plot. Ask Ādažu ūdens where, and how deep.",
+    ],
+)

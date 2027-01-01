@@ -1,5 +1,10 @@
 use crate::{
-    geometry::{outline::Outline, placement::at_level, polygon::nearest_on_side, tube},
+    geometry::{
+        outline::Outline,
+        placement::{Spot, at_level, check_place},
+        polygon::nearest_on_side,
+        tube,
+    },
     house::{price::Euros, room::CEILING_METERS, wall::Wall},
 };
 use bevy::prelude::*;
@@ -16,7 +21,7 @@ const THINNEST_SOCKET_CABLE_SQUARE_MILLIMETERS: f32 = 2.5;
 const FARTHEST_FROM_WALL_METERS: f32 = 0.3;
 const CABLE_LEVEL_METERS: f32 = CEILING_METERS + 0.01;
 // why: circuits of different kinds run at their own level, so they do not hide each other
-const LEVEL_STEP_METERS: f32 = 0.017;
+const LEVEL_STEP_METERS: f32 = 0.015;
 const SAME_PLACE_METERS: f32 = 0.001;
 const CABLE_FROM_FACE_METERS: f32 = 0.012;
 
@@ -35,6 +40,20 @@ pub(crate) struct Device {
     #[serde(default)]
     pub(crate) kilowatt_hours_per_year: f32,
     pub(crate) price: Option<Euros>,
+}
+
+impl Device {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        let is_possible = self.watts.is_finite()
+            && self.watts >= 0.0
+            && (0.0..=1.0).contains(&self.peak_share)
+            && self.kilowatt_hours_per_year.is_finite();
+        if is_possible {
+            Ok(())
+        } else {
+            Err(format!("{} has impossible numbers", self.name))
+        }
+    }
 }
 
 fn whole() -> f32 {
@@ -200,7 +219,7 @@ struct PointEntry {
     through: Vec<Corner>,
     // why: corners of the cord from the wall into the appliance
     #[serde(default)]
-    cord: Vec<Vec3>,
+    cord: Vec<Spot>,
 }
 
 // why: x and y on the plan, and a height that is the usual level of the circuit when left out
@@ -318,6 +337,9 @@ impl CircuitEntry {
             stage: self.stage,
             points: Vec::new(),
         };
+        if self.points.is_empty() {
+            return Err(format!("circuit {} has no points", circuit.name));
+        }
         let mut corners = Vec::new();
         for entry in self.points {
             let device = devices.get(&entry.device).ok_or_else(|| {
@@ -327,6 +349,9 @@ impl CircuitEntry {
                 )
             })?;
             let height = entry.height.unwrap_or(device.shape.usual_height());
+            check_place(entry.at.extend(height))?;
+            (entry.through.iter())
+                .try_for_each(|corner| check_place(corner.place(height).xzy()))?;
             let (at, facing) = match device.shape.mount() {
                 Mount::Ceiling => (entry.at, Vec3::NEG_Y),
                 Mount::Wall => on_wall(entry.at, walls).ok_or_else(|| {
@@ -345,9 +370,7 @@ impl CircuitEntry {
             };
             if !entry.cord.is_empty() {
                 point.cord.push(point.cable_end());
-                point
-                    .cord
-                    .extend(entry.cord.iter().map(|corner| corner.xzy()));
+                point.cord.extend(entry.cord.iter().map(|corner| corner.0));
             }
             circuit.points.push(point);
             corners.push(entry.through);

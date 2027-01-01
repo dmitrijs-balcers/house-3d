@@ -23,7 +23,7 @@ The first build compiles all of Bevy and takes a few minutes.
 | Right-drag | Orbit, or pan in plan view |
 | Shift + right-drag, or middle-drag | Pan |
 | Scroll | Zoom |
-| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the distribution board, a socket, a switch or a light to see the electrics |
+| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the water meter, the manifolds of the water or the vent of the sewage pipes to see the water and sewage pipes. Click the distribution board, a socket, a switch or a light to see the electrics |
 | Escape | Deselect the part, or close an open menu. A click elsewhere does the same |
 | Tab, then Space or Enter | Move between the controls and use them |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
@@ -32,6 +32,7 @@ The first build compiles all of Bevy and takes a few minutes.
 | M | Show or hide debug info: a chart of how long frames take, how many meshes are drawn and which shadow maps are in use. The chart ends at 33 ms, and longer frames have a white tip. An idle app draws no frames, so few frames in the last second are normal |
 | O | Open or close all doors, the front door included |
 | E | Show or hide the electrics in either view: cables, circuits, load, use and price |
+| U | Show or hide the water and sewage pipes of the 3D view: routes, checks and price. They are drawn through walls and furniture |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 
 The bar at the bottom left holds the compass and, in the 3D view, the clock. Click the time to open its sliders:
@@ -68,7 +69,8 @@ All numbers are estimates to compare choices, not a design to build by.
 - **Price:** materials only. It leaves out work, machines, documents, transport, waste, furniture and bathroom fixtures, except that the electrics page adds an estimate of its work. Parts without a known price are left out and the panel says so. The total includes the land when it is for sale.
 - **Area:** walls leave out their openings and include the gable above them. Roofs are measured along the slope with their overhangs.
 - **U-value:** the lower limit method of ISO 6946, for gable roofs and walls with a lining.
-- **Floor heating and ventilation:** the pipe loops, duct routes and airflows are assumptions, not a design.
+- **Floor heating and ventilation:** the pipe loops, duct routes and airflows are assumptions, not a design. The loops are found by themselves: all lie at one level without crossing, and none is longer than 100 m. Leads to other rooms warm part of a floor too, and the panel of the heat pump names each room where pipes miss more than half of the floor. The heat that a room needs is not calculated.
+- **Water and sewage:** the routes are found by themselves and are not a design. The wait for hot water counts all cold water from the tank to the tap: the pipe from the tank, the way to the manifold and along it, and the pipe of the fixture. The flow is the hot water flow of LBN 221-15 for each fixture: 0.18 L/s for a bathtub and 0.09 L/s for a shower or a sink. The checks cover only the wait for hot water and the end of the vent in the Latvian LBN 221-15. Water pipes go up inside inner walls. At outer walls they stay in front of the wall, where they cannot freeze. Point 241.1 of LBN 221-15 forbids sewage pipes in the floor of living rooms. In both houses they lie in the ground below the floor, in the stones and sand under the insulation, which point 239.2 lists separately as pipes below the floor. The designer should confirm that this is allowed. Heating loops keep 0.05 m away from pipes that come up through the floor. All windows count as ones that open.
 - **Electrics:** each cable is the thinnest that its breaker protects in an insulated wall (method A2 of HD 60364-5-52) and that loses at most 3 % of the voltage for lights and 5 % for the rest. The checks do not cover every rule of the Latvian LBN 261-15, such as short circuits and earthing. A certified electrician must make the real design.
 
 Pipes, cables and membranes are drawn thicker than real ones, so that they can be seen.
@@ -95,6 +97,16 @@ Each land has a folder in `lands/`. `survey.ron` holds the open data and `site.r
 
 If the land is for sale, write `offer.ron` in the same folder by hand, as in `lands/baltezers/offer.ron`: the link to the advertisement, the price in euros, the day it was updated, and any details. The Listing tab then shows the price and the details, and its arrow opens the advertisement. The app does not follow later changes of the advertisement.
 
+### Water and sewage outside
+
+`utilities.ron` in the same folder says where water comes from and where sewage goes. Write it by hand, as in `lands/baltezers/utilities.ron` for a street and `lands/turaida/utilities.ron` for an own well and treatment plant:
+
+- `water` is a `Street` with its operator and price per m³, or a `Well` with its depth and the range of prices per meter.
+- `sewage` is a `Street` with its operator, price per m³ and the depth of the sewer, or a `TreatmentPlant` with its price, its deepest inlet and the size of the infiltration field.
+- `at: Some((x, y))` in a `Street` is the real place of the connection in meters from the middle of the parcel. Without it, the pipes go to the nearest edge of the street.
+
+Press U to see the pipes as bands on the ground, blue for water and brown for sewage. The Outside tab shows their length, depth, fall and cost, and warns about problems, such as sewage that needs a pump. The app places the pipes, well, plant and field again when the house rests. It keeps the well, plant and field on the parcel and away from the house, the driveway and streams, with the well at least 30 m from the field.
+
 ### Import another plot
 
 Find the 11-digit cadastral number of the land parcel, for example on [kadastrs.lv](https://www.kadastrs.lv/), and choose a folder name:
@@ -114,6 +126,7 @@ This works for plots in Latvia. It downloads the parcels and buildings of the mu
 - This is not a surveyor's plan. The boundary and heights are not precise enough to build by, and the scan knows nothing about pipes, cables, protection zones or building rules.
 - Private streets are ordinary land in the cadastre. A neighboring parcel counts as a street when a road from OpenStreetMap covers more than 15 % of it, so check the blue line on site.
 - A road beside the parcel is not a permit to connect a driveway to it. The owner of the road decides about that.
+- The pipes outside are a sketch, not a design. They avoid the house, but not trees, terraces, cables or other pipes, and nobody has tested the soil. Terraces and roofs hide the bands on the ground. The frost depth, the use of water and the 30 m between well and field are assumptions. By law a private well needs no protection zone only if no sewage soaks in near it, and the app does not check wells of the neighbors. The costs leave out digging, pipes, pumps and connection fees.
 - The soil leaves out the pit of the foundation and topsoil. The driveway does not avoid trees, and its slope is not checked.
 - Road widths are mostly typical values, and buildings missing in the scan are drawn 4 m high.
 
@@ -154,7 +167,7 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - One layer may leave out its thickness and takes what the others leave of the wall. Otherwise the layers must add up to the wall's thickness within 2 mm.
 - `link` must start with `https://`.
 - `price` of a material is `Area(...)`, `Volume(...)` or `Length(...)`, in euros per m², m³ or m. A layer whose material is priced by length needs a `spacing`, the distance between its battens in meters.
-- `prices: Prices(...)` holds the other prices in euros: `stud_cubic_meter`, `window_square_meter`, `entrance_door`, `inside_door`, `trim_meter`, `ridge_beam_meter`, `ridge_cap_meter`, `mouse_barrier_meter`, `post_meter`, `fence_meter`, `water_point`, `assembly_square_meter`, and `surface_square_meter: { Plaster: 2.0 }` with one entry per texture. Each one is optional.
+- `prices: Prices(...)` holds the other prices in euros: `stud_cubic_meter`, `window_square_meter`, `entrance_door`, `inside_door`, `trim_meter`, `ridge_beam_meter`, `ridge_cap_meter`, `mouse_barrier_meter`, `post_meter`, `fence_meter`, `assembly_square_meter`, and `surface_square_meter: { Plaster: 2.0 }` with one entry per texture. Each one is optional.
 - `color: (0.9, 0.9, 0.88)` of a material is its red, green and blue in the layers. Without it the color follows from `fill`.
 - A layer with a `spacing` is drawn as bars, as wide as its `width`, or as wide as thick without one. `run` is the direction of its bars or studs: `Upright`, which is the default, `Level` or `Both`. In roofs `Level` is along the ridge, and in slabs along plan `x`.
 - `roof_layers: RoofLayers(gable: [...], flat: [...])` lists the layers of the roofs in the same way. `metal: [...]` replaces `gable` when the roof has the `StandingSeam` texture. Each layer needs a thickness, and together they give the thickness of the roof. A roof needs its own `thickness` only when no layers are listed for it.
@@ -178,6 +191,28 @@ A house file can describe what its walls, roofs and windows are made of. All of 
 - `valves: [Valve(room: "...", air: Supply, at: (x, y), cubic_meters_per_hour: 30, ducts: 1)]` places the valves. `air` is `Supply` or `Extract`. `mount: Wall` puts a valve on a wall that runs along plan `x`, instead of the ceiling. Routes from the box to the valves are found by themselves.
 - `prices: VentilationPrices(...)` holds `unit`, `main_duct_meter`, `silencer`, `distribution_box`, `duct_meter`, `valve` and `outdoor_hood` in euros. Each one is optional.
 - `name`, `link` and `details` are the text of its page in the panel, as for the heat pump.
+
+### Plumbing
+
+`plumbing: Plumbing(...)` is optional. Every toilet, sink, shower, bathtub and laundry tower in `fixtures` gets its water pipes and its drain by itself, so a new sink needs only its fixture. A fixture outside the foundation is a mistake.
+
+- `entry` is a `Placement` like those of the heat pump. The water meter, filter, pressure reducer, leak valve and both manifolds hang on the wall there. One water pipe runs from a manifold to each fixture, in the concrete below the heating pipes. Hot water goes to a fixture that takes up to 0.1 L/s in a thinner pipe of 14 × 2 mm, and to others in 16 × 2 mm. The cold pipe of the tank is 20 × 2 mm. The ends of `ColdWater` and `HotWater` of the heat pump are connected too. `HotWater` can also end above the floor, on the wall beside the manifold and at the height of its hot bar (0.68 m), for a shorter way. It must end within 0.1 m of that bar.
+- `water_exit` and `sewer_exit` are `(x, y, height)` of the ends of the pipes at the edge of the foundation, where 0 is the floor.
+- `collectors: [[(x, y), ...]]` lists the corners of the 110 mm sewage pipes, from the lower end up. The first one starts at `sewer_exit`, and the others at the nearest point of an earlier one. Their falls are found by themselves, and a cleaning access is at the upper end of each. Each fixture joins the nearest pipe. A pipe that would rise into the concrete is a mistake, so `sewer_exit` must be deep enough.
+- `vent: [(x, y, height), ...]` goes up from the floor at its first corner and ends open at its last one, above the roof.
+- `prices: PlumbingPrices(...)` holds `water_pipe_meter`, `mains_pipe_meter`, `copper_pipe_meter`, `drain_50_meter`, `drain_110_meter`, `fixture_fittings`, `manifold_port`, `cabinet`, `meter`, `filter_and_reducer`, `leak_valve` and `vent_end` in euros. Each one is optional.
+- `name`, `link` and `details` are the text of its page in the panel, as for the heat pump.
+
+### Impossible plans
+
+A house does not load when its pipes, ducts or cables could not be built as described. The error lists every problem with its place as `x`, `y` and height:
+
+- Two of them run through each other, with their insulation counted. Drains may join each other, and cables may lie in bundles.
+- One runs through a window or a door.
+- A pipe or duct lies half in the face of a wall instead of inside it or beside it.
+- A duct other than the exhaust runs into the roof.
+
+Numbers that cannot be true are refused too, such as a valve outside its room or a manifold without heating pipes below it. Things that could be built but are bad, such as unequal airflows or used air that leaves less than 2 m from the air intake, are warnings in the panel. The app does not check beams, trusses, studs or furniture, or whether a wall is weakened by what goes through it.
 
 ### Electrics
 

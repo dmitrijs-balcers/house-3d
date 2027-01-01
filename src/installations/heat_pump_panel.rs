@@ -21,13 +21,17 @@ pub fn plugin(app: &mut App) {
 }
 
 fn show_page(house: Res<House>, mut body: PanelBody) {
-    if let Some(heat_pump) = &house.heat_pump {
-        body.fill(|panel| fill_with_details(panel, heat_pump, &house));
+    if let Some((heat_pump, heating)) = house.heat_pump.as_ref().zip(house.floor_heating.as_ref()) {
+        body.fill(|panel| fill_with_details(panel, heat_pump, heating, &house));
     }
 }
 
-fn fill_with_details(panel: &mut ChildSpawnerCommands, heat_pump: &HeatPump, house: &House) {
-    let heating = FloorHeating::of(house, &heat_pump.manifold);
+fn fill_with_details(
+    panel: &mut ChildSpawnerCommands,
+    heat_pump: &HeatPump,
+    heating: &FloorHeating,
+    house: &House,
+) {
     installation_page::spawn_product_header(
         panel,
         "Heat pump",
@@ -42,13 +46,18 @@ fn fill_with_details(panel: &mut ChildSpawnerCommands, heat_pump: &HeatPump, hou
     );
     let area = format!("{:.0} m²", house.floor_area());
     let between_units = heat_pump
-        .refrigerant_length(house.ground, &heating)
+        .refrigerant_length(house.ground, heating)
         .map(|length| ("Pipes between the units", format!("{length:.1} m")));
     let rows: Vec<_> = [("Floor heating", floor), ("Heated floor", area)]
         .into_iter()
         .chain(between_units)
         .collect();
     details::spawn_group(panel, "In this house", &rows);
+    for room in &heating.cold_rooms {
+        panel.spawn(widget::warning_note(&format!(
+            "{room}: no heating pipes reach most of the floor"
+        )));
+    }
     panel.spawn(widget::separator());
     installation_page::spawn_price(panel, Installation::HeatPump, house);
 }

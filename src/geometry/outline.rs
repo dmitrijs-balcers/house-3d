@@ -159,15 +159,9 @@ impl Outline {
             .collect()
     }
 
-    pub(crate) fn height_range(&self) -> Option<(f32, f32)> {
+    fn height_range(&self) -> Option<(f32, f32)> {
         let heights = || self.0.iter().map(|point| point.y);
         heights().reduce(f32::min).zip(heights().reduce(f32::max))
-    }
-
-    pub(crate) fn extent_at(&self, y: f32) -> Option<(f32, f32)> {
-        spans_inside(&self.0, y)
-            .into_iter()
-            .reduce(|(left, _), (_, right)| (left, right))
     }
 
     pub(crate) fn label_point(&self) -> Option<Vec2> {
@@ -206,6 +200,15 @@ impl Outline {
             .rotated_by(facing_up())
             .translated_by(Vec3::NEG_Z * thickness / 2.0)
     }
+}
+
+pub(crate) fn distance_to_any(outlines: &[Outline], point: Vec2) -> f32 {
+    if outlines.iter().any(|outline| outline.contains(point)) {
+        return 0.0;
+    }
+    (outlines.iter())
+        .map(|outline| outline.distance_to(point))
+        .fold(f32::INFINITY, f32::min)
 }
 
 #[cfg(test)]

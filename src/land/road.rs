@@ -233,7 +233,7 @@ pub(super) fn strip_rows(line: &[Vec2], width: f32) -> Vec<(Vec2, Vec2)> {
         .collect()
 }
 
-fn strip_mesh(line: &[Vec2], width: f32, ground: &ElevationGrid, lift: f32) -> Mesh {
+pub(super) fn strip_mesh(line: &[Vec2], width: f32, ground: &ElevationGrid, lift: f32) -> Mesh {
     let rows = strip_rows(line, width);
     let positions: Vec<Vec3> = rows
         .iter()

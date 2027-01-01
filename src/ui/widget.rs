@@ -355,13 +355,21 @@ pub(crate) fn small_muted_text(content: &str) -> impl Bundle + use<> {
 }
 
 pub(crate) fn note(content: &str) -> impl Bundle + use<> {
+    paragraph(content, MUTED_FOREGROUND)
+}
+
+pub(crate) fn warning_note(content: &str) -> impl Bundle + use<> {
+    paragraph(content, DESTRUCTIVE)
+}
+
+fn paragraph(content: &str, color: Color) -> impl Bundle + use<> {
     (
         Node {
             margin: UiRect::top(px(8)),
             flex_shrink: 0.0,
             ..default()
         },
-        children![wrapping_text(content, FontSize::Small, MUTED_FOREGROUND)],
+        children![wrapping_text(content, FontSize::Small, color)],
     )
 }
 

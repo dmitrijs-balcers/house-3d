@@ -3,17 +3,22 @@ use crate::{
         House,
         paintable::{Finish, Paintable, WithoutEdges},
         roof::RoofPart,
+        slab::Slab,
     },
     inspect::selection::{Deselect, Selection},
+    surfaces::surface::Surfaces,
     ui::widget,
     view::{camera::View, layers::Scenery},
 };
 use bevy::{
     camera::visibility::{RenderLayers, VisibilitySystems},
+    light::NotShadowCaster,
     prelude::*,
     ui::UiSystems,
     window::RequestRedraw,
 };
+
+const CLEAR_CONCRETE_COLOR: Color = Color::srgba(0.66, 0.66, 0.65, 0.3);
 
 // why: cards and insides of the selected part, which go away with the selection
 #[derive(Component, Default)]
@@ -39,9 +44,80 @@ pub(crate) fn uncover_rooms(
     }
 }
 
+// why: shows the pipes in the foundation under clear concrete
+pub(crate) fn open_slabs(
+    house: &House,
+    clear_depth: impl Fn(&Slab) -> Option<f32>,
+    root: Entity,
+    parts: &Query<(Entity, &Paintable), Without<Revealed>>,
+    surfaces: &Surfaces,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Result {
+    for (entity, &part) in parts {
+        let is_opened = match part {
+            Paintable::Floor(_) => true,
+            Paintable::Slab(number) => {
+                (house.slabs.get(number)).is_some_and(|slab| clear_depth(slab).is_some())
+            }
+            Paintable::Wall(_)
+            | Paintable::Lining(_)
+            | Paintable::Finish(_)
+            | Paintable::Installation(_) => false,
+        };
+        if is_opened {
+            commands.entity(entity).insert(replaced());
+        }
+    }
+    let clear_concrete = materials.add(StandardMaterial {
+        base_color: CLEAR_CONCRETE_COLOR,
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    for (number, slab) in house.slabs.iter().enumerate() {
+        let Some(depth) = clear_depth(slab) else {
+            continue;
+        };
+        let below = slab.outline.solid_mesh_below(slab.thickness - depth);
+        commands.spawn((
+            Revealed,
+            Paintable::Slab(number),
+            Mesh3d(meshes.add(slab.surface.wrap(below)?)),
+            surfaces.material(slab.surface),
+            Transform::from_xyz(0.0, slab.top - depth, 0.0),
+            ChildOf(root),
+        ));
+        commands.spawn((
+            Revealed,
+            Paintable::Slab(number),
+            // why: the shadow of clear concrete would darken the pipes in it
+            NotShadowCaster,
+            Mesh3d(meshes.add(slab.outline.solid_mesh_below(depth))),
+            MeshMaterial3d(clear_concrete.clone()),
+            Transform::from_xyz(0.0, slab.top, 0.0),
+            ChildOf(root),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn in_color(
     part: Paintable,
     color: Color,
+    mesh: Mesh,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> impl Bundle + use<> {
+    seen_through_house(part, color, 0.0, mesh, meshes, materials)
+}
+
+// why: a larger bias draws the mesh as if it were nearer, through what covers it
+pub(crate) fn seen_through_house(
+    part: Paintable,
+    color: Color,
+    depth_bias: f32,
     mesh: Mesh,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -53,6 +129,7 @@ pub(crate) fn in_color(
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: color,
             perceptual_roughness: 0.6,
+            depth_bias,
             ..default()
         })),
     )

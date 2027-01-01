@@ -120,7 +120,7 @@ impl Site {
         self.floor = Some(place.floor() + meters);
     }
 
-    fn read(path: &Path) -> io::Result<Self> {
+    pub(super) fn read(path: &Path) -> io::Result<Self> {
         let site: Self = read_ron(path)?;
         let numbers = [site.position.x, site.position.y, site.rotation];
         if numbers.into_iter().chain(site.floor).all(f32::is_finite) {
@@ -192,7 +192,7 @@ pub(crate) struct HousePlace {
 }
 
 impl HousePlace {
-    fn new(site: &Site, house: &House, natural: &ElevationGrid) -> Self {
+    pub(super) fn new(site: &Site, house: &House, natural: &ElevationGrid) -> Self {
         let center = house.center();
         let turned = on_plan(site.position, 0.0, site.rotation.to_radians());
         let on_land = |outline: Outline| {
@@ -234,6 +234,10 @@ impl HousePlace {
 
     pub(crate) fn floor(&self) -> f32 {
         self.to_land.translation.y
+    }
+
+    pub(super) fn walls(&self) -> &[Outline] {
+        &self.walls
     }
 
     pub(crate) fn to_house(&self) -> Isometry3d {
@@ -296,6 +300,8 @@ struct Drag {
 pub fn plugin(app: &mut App) {
     let is_changed = resource_exists_and_changed::<HousePlace>
         .or_eager(resource_exists_and_changed::<Site>)
+        // why: the house can move its pipes without moving itself
+        .or_eager(resource_exists_and_changed::<House>)
         .or_eager(resource_changed::<Drag>);
     let is_at_rest = |drag: Res<Drag>| drag.from_cursor_to_house.is_none();
     app.init_resource::<Drag>()

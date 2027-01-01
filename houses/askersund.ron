@@ -22,8 +22,6 @@ House(
         mouse_barrier_meter: 2,
         // why: a guess of 40 screws, 4 brackets and 3 m of tape per m² of rooms, as no published figure was found
         assembly_square_meter: 12.5,
-        // why: assumes 8 m of cold and hot water pipe, and 4 m of sewage pipe with two bends and a branch
-        water_point: 94,
         surface_square_meter: {
             Plaster: 2.5,
             // why: one coat of primer and two of paint
@@ -356,15 +354,16 @@ House(
         indoor: Placement(at: (3.186, 11.1405), rotation: 270),
         // why: 0.3 m behind it lets air in, and it stands between the bedroom window and the terrace
         outdoor: Placement(at: (2.06, 10.4), rotation: 90),
-        manifold: Placement(at: (4.8, 11.48), rotation: 180),
+        manifold: Placement(at: (4.8, 11.475), rotation: 180),
         // why: corners between both ends, as x and y on the plan and the height above the floor
         pipes: [
-            Pipe(line: HeatingSupply, corners: [(2.948, 11.365, 2.17), (2.948, 11.455, 2.17), (4.36, 11.455, 2.17), (4.36, 11.455, 0.95)]),
-            Pipe(line: HeatingReturn, corners: [(2.948, 11.291, 2.3), (2.948, 11.495, 2.3), (5.24, 11.495, 2.3), (5.24, 11.495, 0.68)]),
+            Pipe(line: HeatingSupply, corners: [(2.948, 11.365, 2.17), (2.948, 11.45, 2.17), (4.36, 11.45, 2.17), (4.36, 11.45, 0.95)]),
+            Pipe(line: HeatingReturn, corners: [(2.948, 11.291, 2.3), (2.948, 11.49, 2.3), (5.24, 11.49, 2.3), (5.24, 11.49, 0.68)]),
             Pipe(line: RefrigerantGas, corners: [(2.948, 11.225, 1.95), (2.47, 11.225, 1.95), (2.47, 11.225, 0.14), (2.09, 11.225, 0.14)]),
             Pipe(line: RefrigerantLiquid, corners: [(2.948, 11.165, 1.9), (2.47, 11.165, 1.9), (2.47, 11.165, 0.22), (2.09, 11.165, 0.22)]),
             Pipe(line: ColdWater, corners: [(2.944, 10.95, 1.84), (2.944, 10.77, 1.84), (2.944, 10.77, 0.0)]),
-            Pipe(line: HotWater, corners: [(2.944, 10.9, 1.78), (2.944, 10.71, 1.78), (2.944, 10.71, 0.0)]),
+            // why: along the wall, as a way through the floor would bring hot water to the shower 2 s later
+            Pipe(line: HotWater, corners: [(2.944, 10.9, 1.78), (3.513, 10.9, 1.78), (3.513, 11.515, 1.78), (3.513, 11.515, 0.68), (3.9, 11.515, 0.68)]),
         ],
         details: [
             Details(title: "Performance", rows: [
@@ -411,13 +410,13 @@ House(
             outdoor_hood: 32,
         ),
         // why: on the outer wall, as the maker advises against thin walls beside bedrooms and living rooms
-        unit: Placement(at: (3.1125, 10.36), rotation: 270),
+        unit: Placement(at: (3.1125, 10.39), rotation: 270),
         height: 1.35,
         // why: corners as x and y on the plan and the height above the floor
-        outdoor: [(2.981, 10.558, 2.3), (2.52, 10.558, 2.3)],
-        exhaust: [(3.21, 10.558, 2.86), (3.21, 11.2, 2.86), (4.7, 11.2, 2.86)],
-        supply: [(2.981, 10.162, 2.45), (5.25, 10.162, 2.45)],
-        extract: [(3.21, 10.162, 2.13), (3.6, 10.162, 2.13), (3.6, 10.75, 2.13), (3.6, 10.75, 2.45), (5.55, 10.75, 2.45)],
+        outdoor: [(2.981, 10.588, 2.3), (2.52, 10.588, 2.3)],
+        exhaust: [(3.21, 10.588, 2.86), (3.21, 11.2, 2.86), (4.7, 11.2, 2.86)],
+        supply: [(2.981, 10.192, 2.45), (5.25, 10.192, 2.45)],
+        extract: [(3.21, 10.192, 2.13), (3.6, 10.192, 2.13), (3.6, 10.75, 2.13), (3.6, 10.75, 2.45), (5.55, 10.75, 2.45)],
         // why: 15 m³/h per person follows the Latvian LBN 231-15, kitchen and bathrooms its former annex 3, and the rest is an assumption that balances both sides. A 75 mm duct carries 30 m³/h quietly
         valves: [
             Valve(room: "Bedroom 1", air: Supply, at: (0.75, 1.9), cubic_meters_per_hour: 30, ducts: 1),
@@ -454,12 +453,69 @@ House(
             ]),
         ],
     ),
+    plumbing: Plumbing(
+        name: "Pipes in the foundation",
+        // why: seen on 1 January 2027, and the ones called a guess had no published price
+        prices: PlumbingPrices(
+            // why: 16.54 PLN with VAT for insulated Uponor Uni Pipe Plus 16x2 in a roll of 75 m, https://onninen.pl, and taken for the thinner 14x2 too, as no price was found for it
+            water_pipe_meter: 3.9,
+            // why: a guess for 25 mm
+            mains_pipe_meter: 8,
+            // why: 55 RON with VAT for insulated copper of 18x1 mm, https://www.hornbach.ro
+            copper_pipe_meter: 11,
+            // why: Magnaplast pipes of 1 m, https://aio.lv
+            drain_50_meter: 5.5,
+            drain_110_meter: 11.5,
+            // why: a guess for wall elbows, bends and a branch
+            fixture_fittings: 30,
+            // why: from 648 PLN for a brass manifold with 20 valves, which is made for heating, https://www.castorama.pl
+            manifold_port: 7.5,
+            // why: a guess
+            cabinet: 60,
+            // why: a guess, as the water company often owns the meter
+            meter: 40,
+            // why: from 87 GBP without VAT for Honeywell FK06-1AA, https://www.senetic.co.uk
+            filter_and_reducer: 120,
+            // why: one offer with VAT for Grohe Sense Guard on ebay.de, as shops had sold it out, and others ask up to 846
+            leak_valve: 599,
+            // why: a guess for the roof collar and its seal
+            vent_end: 40,
+        ),
+        // why: on the free wall between the heat pump and the manifold of the floor heating
+        entry: Placement(at: (3.925, 11.46), rotation: 180),
+        // why: 1.7 m below the lawn, as LBN 222-15 wants the water pipe 0.5 m below the frost, which is taken as 1.2 m deep
+        water_exit: (2.52, 11.1, -2.0),
+        // why: 0.9 m of soil above the pipe, as LBN 223-15 wants the depth of the frost less 0.3 m
+        sewer_exit: (10.72, 5.3, -1.26),
+        // why: corners from the exit up, with their last ends under the kitchen sink and the sink of the technical room, where they can be cleaned
+        collectors: [
+            [(9.35, 5.3), (9.35, 14.0), (10.0, 14.0)],
+            [(9.35, 10.55), (3.75, 10.55)],
+        ],
+        // why: in the corner of Bathroom 1, as far from the air intake as the toilets allow
+        vent: [(10.29, 6.137, 4.05)],
+        details: [
+            Details(title: "Water entry", rows: [
+                ("Meter", "For the whole house"),
+                ("Filter with pressure reducer", "Before all pipes"),
+                ("Leak valve", "Shuts by itself"),
+            ]),
+            Details(title: "Pipes", rows: [
+                ("Water to each fixture", "One piece, 16 × 2 mm"),
+                ("Hot water to sinks, shower", "14 × 2 mm"),
+                ("Cold water to the tank", "20 × 2 mm"),
+                ("Hot water from the tank", "Copper, 18 × 1 mm"),
+                ("Dishwasher", "From the kitchen sink"),
+                ("Fall of 110 / 50 mm pipes", "2 % / 3 %"),
+            ]),
+        ],
+    ),
     // why: a plan and not an electrical design, which a certified electrician must make. Rules are from the Latvian LBN 261-15, and socket counts from the German DIN 18015-2, as the Latvian code gives none
     electrics: Electrics(
         name: "Electrics",
         // why: an assumption, as the connection to the grid is not agreed yet
         main_breaker: 25,
-        board: Board(at: (5.62, 11.54), height: 1.45, modules: 96),
+        board: Board(at: (5.65, 11.54), height: 1.45, modules: 96),
         // why: seen in December 2026 with VAT, mostly in German shops, as Baltic ones could not be read. The ones called a guess had no published price
         prices: ElectricsPrices(
             // why: the middle of Latvian offers of 0.18 to 0.26 with grid fees
@@ -551,7 +607,7 @@ House(
             ]),
             Circuit(name: "Lights, hall and bathrooms", phase: L1, breaker: 10, points: [
                 Point(device: "switch", at: (6.765, 10.6)),
-                Point(device: "light", at: (4.7, 10.95)),
+                Point(device: "light", at: (4.7, 10.85)),
                 Point(device: "light", at: (7.3, 10.3)),
                 Point(device: "switch", at: (10.375, 10.82)),
                 Point(device: "light", at: (9.2, 9.9)),
@@ -651,12 +707,12 @@ House(
             Circuit(name: "Hob", phase: All, breaker: 16, leak_protection: MainOnly, points: [Point(device: "hob", at: (10.375, 15.75), cord: [(10.1, 15.75, 0.3), (10.1, 15.75, 0.88)])]),
             Circuit(name: "Washing machine", phase: L1, breaker: 16, points: [Point(device: "washer", at: (6.2, 10.053), cord: [(6.2, 10.35, 0.3)])]),
             Circuit(name: "Tumble dryer", phase: L2, breaker: 16, points: [Point(device: "dryer", at: (6.42, 10.053), height: 1.0, cord: [(6.42, 10.35, 1.0)])]),
-            Circuit(name: "Ventilation", phase: L1, breaker: 10, leak_protection: MainOnly, points: [Point(device: "ventilation", at: (3.5, 10.053), height: 1.7, cord: [(3.5, 10.065, 1.25), (3.2, 10.065, 1.25), (3.2, 10.3, 1.25), (3.2, 10.3, 1.37)])]),
+            Circuit(name: "Ventilation", phase: L1, breaker: 10, leak_protection: MainOnly, points: [Point(device: "ventilation", at: (3.4, 10.053), height: 1.7, cord: [(3.4, 10.065, 1.25), (3.2, 10.065, 1.25), (3.2, 10.3, 1.25), (3.2, 10.3, 1.37)])]),
             Circuit(name: "Heat pump", phase: All, breaker: 16, points: [
-                Point(device: "heat_pump", at: (3.65, 11.54), height: 1.6, cord: [(3.65, 11.5, 1.6), (3.55, 11.5, 1.6), (3.55, 11.5, 1.75), (3.3, 11.5, 1.75), (3.3, 11.3, 1.75), (3.3, 11.3, 1.64)]),
+                Point(device: "heat_pump", at: (3.65, 11.54), height: 1.6, cord: [(3.65, 11.5, 1.6), (3.55, 11.5, 1.6), (3.55, 11.5, 1.82), (3.3, 11.5, 1.82), (3.3, 11.3, 1.82), (3.3, 11.3, 1.64)]),
                 Point(device: "outdoor_unit", at: (2.52, 10.75), height: 0.7, cord: [(2.508, 10.75, 0.5), (2.2, 10.75, 0.5)]),
             ]),
-            Circuit(name: "Backup heater", phase: All, breaker: 16, leak_protection: MainOnly, points: [Point(device: "backup_heater", at: (3.8, 11.54), height: 1.6, cord: [(3.8, 11.5, 1.6), (3.73, 11.5, 1.6), (3.73, 11.5, 1.82), (3.2, 11.5, 1.82), (3.2, 11.25, 1.82), (3.2, 11.25, 1.64)])]),
+            Circuit(name: "Backup heater", phase: All, breaker: 16, leak_protection: MainOnly, points: [Point(device: "backup_heater", at: (3.8, 11.54), height: 1.6, cord: [(3.8, 11.5, 1.6), (3.73, 11.5, 1.6), (3.73, 11.5, 1.86), (3.2, 11.5, 1.86), (3.2, 11.25, 1.86), (3.2, 11.25, 1.64)])]),
             Circuit(name: "Car charger", phase: All, breaker: 16, stage: Later, points: [Point(device: "wallbox", at: (10.72, 11.8))]),
             Circuit(name: "Sauna or hot tub", phase: All, breaker: 16, stage: Later, points: [Point(device: "sauna", at: (2.52, 12.2), height: 0.5)]),
             Circuit(name: "Solar panels", phase: All, breaker: 16, leak_protection: MainOnly, stage: Later, points: [Point(device: "solar", at: (4.1, 11.54), height: 1.6)]),

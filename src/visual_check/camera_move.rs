@@ -1,9 +1,14 @@
 use crate::{
-    house::roof::Roofs,
+    house::{
+        paintable::{Installation, Paintable},
+        roof::Roofs,
+    },
+    inspect::selection::Selection,
+    land::tree::ClearedPlants,
     sky::{clock::Clock, playback::Playback},
     view::camera::View,
     visual_check::{
-        ASKERSUND, Report, TURAIDA, fail_if_blank, fail_on_problems, picture_path,
+        ASKERSUND, BALTEZERS, Report, TURAIDA, fail_if_blank, fail_on_problems, picture_path,
         stage::{Opening, Stage},
     },
 };
@@ -93,6 +98,19 @@ const MOVES: &[Move] = &[
             pixels: DRAG_PIXELS_PER_FRAME,
         },
         prepare: |_| Ok(()),
+    },
+    Move {
+        name: "camera-move-connections",
+        opening: BALTEZERS,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
+        prepare: |stage| {
+            let plumbing = Paintable::Installation(Installation::Plumbing);
+            stage.app.insert_resource(ClearedPlants::Hidden);
+            stage.app.insert_resource(Selection(Some(plumbing)));
+            Ok(())
+        },
     },
     Move {
         name: "camera-zoom-shading",

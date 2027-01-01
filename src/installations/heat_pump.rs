@@ -1,17 +1,24 @@
 use crate::{
-    geometry::{outline::Outline, placement::Placement, tube},
+    geometry::{
+        outline::Outline,
+        placement::{Placement, Spot},
+        tube,
+    },
     house::{
         House, HouseRoot,
         paintable::{Installation, Paintable},
         price::Euros,
+        slab::Slab,
     },
     installations::{
+        clashes::{Run, System},
         equipment::{self, Equipment, Finish},
         floor_heating::{FloorHeating, MANIFOLD_DEPTH_METERS},
         heat_pump_model::{
             self as model, Connection, GAS_VALVE, INDOOR_METERS, LIQUID_VALVE, OutdoorFans,
             STAND_METERS,
         },
+        plumbing_model::Water,
     },
     ui::{details::Details, link::Link},
 };
@@ -19,20 +26,38 @@ use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::iter;
 
-#[derive(Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
+// why: copper of 18x1 mm
+pub(crate) const TANK_PIPE_RADIUS_METERS: f32 = 0.009;
+pub(crate) const TANK_PIPE_BORE_METERS: f32 = 0.016;
+
+#[derive(Deserialize)]
+#[serde(rename = "HeatPump", deny_unknown_fields)]
+pub(crate) struct HeatPumpEntry {
+    name: String,
+    link: Option<Link>,
+    price: Option<Euros>,
+    indoor: Placement,
+    outdoor: Placement,
+    #[serde(default)]
+    outdoor_fans: OutdoorFans,
+    manifold: Placement,
+    #[serde(default)]
+    pipes: Vec<Pipe>,
+    #[serde(default)]
+    details: Vec<Details>,
+}
+
+#[derive(Debug)]
 pub(crate) struct HeatPump {
     pub(crate) name: String,
     pub(crate) link: Option<Link>,
     pub(crate) price: Option<Euros>,
     indoor: Placement,
     outdoor: Placement,
-    #[serde(default)]
     outdoor_fans: OutdoorFans,
     pub(crate) manifold: Placement,
-    #[serde(default)]
+    pub(crate) heating_pipe_height: f32,
     pipes: Vec<Pipe>,
-    #[serde(default)]
     pub(crate) details: Vec<Details>,
 }
 
@@ -40,7 +65,7 @@ pub(crate) struct HeatPump {
 #[serde(deny_unknown_fields)]
 struct Pipe {
     line: Line,
-    corners: Vec<Vec3>,
+    corners: Vec<Spot>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -78,7 +103,7 @@ impl Line {
             valve_handle: Some(handle),
         };
         let water = |handle| Look {
-            pipe_radius: 0.011,
+            pipe_radius: TANK_PIPE_RADIUS_METERS,
             insulation: (Finish::Foam, 0.017),
             valve_handle: Some(handle),
         };
@@ -98,6 +123,35 @@ impl Line {
     }
 }
 
+impl HeatPumpEntry {
+    pub(crate) fn resolve(self, slabs: &[Slab]) -> Result<HeatPump, String> {
+        let lines: Vec<Line> = self.pipes.iter().map(|pipe| pipe.line).collect();
+        let is_repeated = |(number, line): &(usize, &Line)| {
+            lines.iter().take(*number).any(|other| other == *line)
+        };
+        if let Some((_, line)) = lines.iter().enumerate().find(is_repeated) {
+            return Err(format!("the heat pump has two pipes for {line:?}"));
+        }
+        let heating_pipe_height = slabs
+            .iter()
+            .filter(|slab| slab.outline.contains(self.manifold.at))
+            .find_map(|slab| Some(slab.top - slab.heating_pipe_depth()?))
+            .ok_or("the manifold of the heat pump stands on no slab with heating pipes")?;
+        Ok(HeatPump {
+            name: self.name,
+            link: self.link,
+            price: self.price,
+            indoor: self.indoor,
+            outdoor: self.outdoor,
+            outdoor_fans: self.outdoor_fans,
+            manifold: self.manifold,
+            heating_pipe_height,
+            pipes: self.pipes,
+            details: self.details,
+        })
+    }
+}
+
 impl HeatPump {
     pub(crate) fn footprints(&self) -> [(f32, Outline); 2] {
         [
@@ -107,27 +161,57 @@ impl HeatPump {
         .map(|(place, size)| (size.y, place.footprint(size.xz())))
     }
 
+    // why: from the tank to the floor or to the manifold, where the water pipes of the house go on
+    pub(crate) fn tank_pipe(&self, water: Water) -> Option<Vec<Vec3>> {
+        let line = match water {
+            Water::Cold => Line::ColdWater,
+            Water::Hot => Line::HotWater,
+        };
+        let pipe = self.pipes.iter().find(|pipe| pipe.line == line)?;
+        Some(self.path_inside(pipe).collect())
+    }
+
+    fn path_inside(&self, pipe: &Pipe) -> impl Iterator<Item = Vec3> {
+        let start = self
+            .indoor
+            .transform(0.0)
+            .transform_point(pipe.line.connection().end());
+        iter::once(start).chain(pipe.corners.iter().map(|corner| corner.0))
+    }
+
     fn outdoor_place(&self, ground: f32) -> Transform {
         self.outdoor.transform(ground + STAND_METERS)
     }
 
     fn path(&self, pipe: &Pipe, ground: f32, heating: &FloorHeating) -> Vec<Vec3> {
-        let start = self
-            .indoor
-            .transform(0.0)
-            .transform_point(pipe.line.connection().end());
         let outdoors = self.outdoor_place(ground);
         let end = match pipe.line {
             Line::HeatingSupply => Some(heating.supply_inlet()),
             Line::HeatingReturn => Some(heating.return_outlet()),
             Line::RefrigerantGas => Some(outdoors.transform_point(GAS_VALVE)),
             Line::RefrigerantLiquid => Some(outdoors.transform_point(LIQUID_VALVE)),
-            // why: water pipes go on inside the foundation
+            // why: the plumbing goes on from there
             Line::ColdWater | Line::HotWater => None,
         };
-        // why: a house file gives plan x, plan y and height, while height is y in the world
-        let corners = pipe.corners.iter().map(|corner| corner.xzy());
-        iter::once(start).chain(corners).chain(end).collect()
+        self.path_inside(pipe).chain(end).collect()
+    }
+
+    pub(crate) fn runs(&self, house: &House) -> Vec<Run> {
+        let run = |pipe: &Pipe, heating: &FloorHeating| Run {
+            system: match pipe.line {
+                Line::ColdWater | Line::HotWater => System::TankPipe,
+                Line::HeatingSupply
+                | Line::HeatingReturn
+                | Line::RefrigerantGas
+                | Line::RefrigerantLiquid => System::Heating,
+            },
+            name: format!("the {:?} pipe of the heat pump", pipe.line),
+            radius: pipe.line.look().insulation.1,
+            path: self.path(pipe, house.ground, heating),
+        };
+        (house.floor_heating.iter())
+            .flat_map(|heating| self.pipes.iter().map(move |pipe| run(pipe, heating)))
+            .collect()
     }
 
     pub(crate) fn refrigerant_length(&self, ground: f32, heating: &FloorHeating) -> Option<f32> {
@@ -180,14 +264,14 @@ fn spawn_heat_pump(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    let Some(heat_pump) = &house.heat_pump else {
+    let Some((heat_pump, heating)) = house.heat_pump.as_ref().zip(house.floor_heating.as_ref())
+    else {
         return Ok(());
     };
-    let heating = FloorHeating::of(&house, &heat_pump.manifold);
     let paths: Vec<_> = heat_pump
         .pipes
         .iter()
-        .map(|pipe| (pipe.line, heat_pump.path(pipe, house.ground, &heating)))
+        .map(|pipe| (pipe.line, heat_pump.path(pipe, house.ground, heating)))
         .collect();
     let indoor = heat_pump.indoor.transform(0.0);
     let outdoor = heat_pump.outdoor_place(house.ground);
@@ -222,16 +306,15 @@ fn spawn_heat_pump(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::house;
 
     #[test]
     fn pipes_run_square_from_connection_to_connection() {
         for house in house::all() {
             let heat_pump = house.heat_pump.as_ref().unwrap();
-            let heating = FloorHeating::of(&house, &heat_pump.manifold);
+            let heating = house.floor_heating.as_ref().unwrap();
             for pipe in &heat_pump.pipes {
-                let path = heat_pump.path(pipe, house.ground, &heating);
+                let path = heat_pump.path(pipe, house.ground, heating);
                 for step in path.windows(2) {
                     let along = (step[1] - step[0]).abs();
                     let sideways = along.element_sum() - along.max_element();
@@ -245,8 +328,8 @@ mod tests {
     fn units_are_as_far_apart_as_the_maker_allows() {
         for house in house::all() {
             let heat_pump = house.heat_pump.as_ref().unwrap();
-            let heating = FloorHeating::of(&house, &heat_pump.manifold);
-            let length = heat_pump.refrigerant_length(house.ground, &heating);
+            let heating = house.floor_heating.as_ref().unwrap();
+            let length = heat_pump.refrigerant_length(house.ground, heating);
             assert!((3.0..=30.0).contains(&length.unwrap()), "{length:?}");
         }
     }

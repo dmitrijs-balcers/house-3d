@@ -5,7 +5,8 @@ use crate::{
         roof::Roofs,
     },
     inspect::selection::Selection,
-    installations::ventilation_panel::VentilationTab,
+    installations::{plumbing_panel::PlumbingTab, ventilation_panel::VentilationTab},
+    land::tree::ClearedPlants,
     sky::clock::Clock,
     view::camera::{PlanStyle, View},
     visual_check::{
@@ -67,6 +68,12 @@ fn select(stage: &mut Stage, part: Paintable) -> Result {
     } else {
         Err(format!("{part:?} did not stay selected").into())
     }
+}
+
+fn show_connections(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
+    set(stage, PlumbingTab::Outside);
+    select(stage, Paintable::Installation(Installation::Plumbing))?;
+    look(stage, from, at)
 }
 
 const SCENES: &[Scene] = &[
@@ -200,6 +207,21 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "baltezers-connections",
+        opening: BALTEZERS,
+        prepare: |stage| {
+            set(stage, ClearedPlants::Hidden);
+            show_connections(stage, Vec3::new(8.0, 70.0, 32.0), Vec3::new(8.0, 0.0, 24.0))
+        },
+    },
+    Scene {
+        name: "turaida-connections",
+        opening: TURAIDA,
+        prepare: |stage| {
+            show_connections(stage, Vec3::new(8.0, 50.0, 30.0), Vec3::new(8.0, 0.0, 2.0))
+        },
+    },
+    Scene {
         name: "widget-project-menu",
         opening: ASKERSUND,
         prepare: |stage| stage.click("House and land"),
@@ -268,6 +290,34 @@ const SCENES: &[Scene] = &[
             set(stage, Roofs::Hidden);
             set(stage, VentilationTab::Rooms);
             select(stage, Paintable::Installation(Installation::Ventilation))
+        },
+    },
+    Scene {
+        name: "widget-plumbing",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            select(stage, Paintable::Installation(Installation::Plumbing))
+        },
+    },
+    Scene {
+        name: "widget-plumbing-maja-80",
+        opening: MAJA_80,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            set(stage, PlumbingTab::Fixtures);
+            select(stage, Paintable::Installation(Installation::Plumbing))
+        },
+    },
+    Scene {
+        name: "askersund-water-entry",
+        opening: ASKERSUND,
+        prepare: |stage| {
+            look(
+                stage,
+                Vec3::new(-0.9, 1.7, 1.25),
+                Vec3::new(-1.45, 1.0, 2.95),
+            )
         },
     },
     Scene {

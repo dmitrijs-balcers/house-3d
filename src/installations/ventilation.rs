@@ -1,21 +1,23 @@
 use crate::{
     geometry::{
         outline::{Outline, merged},
-        placement::{Placement, at_level},
+        placement::{Placement, Spot, at_level},
         tube::{self, Tube},
     },
     house::{
         House, HouseRoot,
+        layer::is_positive,
         paintable::{Installation, Paintable},
         price::{Estimate, Euros},
         roof::{Roof, RoofPart},
-        room::CEILING_METERS,
+        room::{CEILING_METERS, Room},
     },
     inspect::{
         reveal::{self, Reveal, Revealed},
         selection::Selection,
     },
     installations::{
+        clashes::{Run, System},
         equipment::{self, Equipment, Finish},
         ventilation_model::{
             self as model, BOX_HEIGHT_METERS, DUCT_RADIUS_METERS, DUCT_SPACING_METERS,
@@ -36,26 +38,85 @@ const WALL_APPROACH_METERS: f32 = 0.33;
 const INSULATED_RADIUS_METERS: f32 = 0.11;
 const SILENCER_RADIUS_METERS: f32 = 0.13;
 const HOOD_ABOVE_ROOF_METERS: f32 = 0.45;
+const MOST_DUCTS_OF_VALVE: u16 = 6;
+// why: a careful guess after the advice of EN 13779, as LBN 231-15 gives no distance for houses
+const EXHAUST_TO_INTAKE_METERS: f32 = 2.0;
+const HIGHEST_UNIT_METERS: f32 = 10.0;
 
-#[derive(Deserialize, Debug)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Ventilation {
-    pub(crate) name: String,
-    pub(crate) link: Option<Link>,
+#[derive(Deserialize)]
+#[serde(rename = "Ventilation", deny_unknown_fields)]
+pub(crate) struct VentilationEntry {
+    name: String,
+    link: Option<Link>,
     #[serde(default)]
     prices: VentilationPrices,
     unit: Placement,
     // why: from the floor to the bottom of the unit, which hangs on the wall
     height: f32,
     // why: each main duct ends at its last corner, which is the middle of the box for supply and extract, the outer face of the wall for outdoor, and below the roof hood for exhaust
-    outdoor: Vec<Vec3>,
-    exhaust: Vec<Vec3>,
-    supply: Vec<Vec3>,
-    extract: Vec<Vec3>,
+    outdoor: Vec<Spot>,
+    exhaust: Vec<Spot>,
+    supply: Vec<Spot>,
+    extract: Vec<Spot>,
     #[serde(default)]
     valves: Vec<Valve>,
     #[serde(default)]
+    details: Vec<Details>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Ventilation {
+    pub(crate) name: String,
+    pub(crate) link: Option<Link>,
+    prices: VentilationPrices,
+    unit: Placement,
+    height: f32,
+    outdoor: MainDuct,
+    exhaust: MainDuct,
+    supply: MainDuct,
+    extract: MainDuct,
+    valves: Vec<Valve>,
     pub(crate) details: Vec<Details>,
+}
+
+#[derive(Debug)]
+struct MainDuct {
+    way: Vec<Vec3>,
+    end: Vec3,
+}
+
+impl MainDuct {
+    fn new(air: Air, corners: &[Spot]) -> Result<Self, String> {
+        let (end, way) = corners
+            .split_last()
+            .ok_or_else(|| format!("the {air:?} duct of the ventilation has no corners"))?;
+        Ok(Self {
+            way: way.iter().map(|corner| corner.0).collect(),
+            end: end.0,
+        })
+    }
+}
+
+impl VentilationEntry {
+    pub(crate) fn resolve(self, rooms: &[Room]) -> Result<Ventilation, String> {
+        if !(0.0..=HIGHEST_UNIT_METERS).contains(&self.height) {
+            return Err("the ventilation unit hangs at no possible height".into());
+        }
+        (self.valves.iter()).try_for_each(|valve| valve.check(rooms))?;
+        Ok(Ventilation {
+            name: self.name,
+            link: self.link,
+            prices: self.prices,
+            unit: self.unit,
+            height: self.height,
+            outdoor: MainDuct::new(Air::Outdoor, &self.outdoor)?,
+            exhaust: MainDuct::new(Air::Exhaust, &self.exhaust)?,
+            supply: MainDuct::new(Air::Supply, &self.supply)?,
+            extract: MainDuct::new(Air::Extract, &self.extract)?,
+            valves: self.valves,
+            details: self.details,
+        })
+    }
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -180,6 +241,25 @@ impl Air {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum Problem {
+    Unbalanced { supply: f32, extract: f32 },
+    ExhaustNearIntake { distance: f32 },
+}
+
+impl Problem {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Unbalanced { supply, extract } => {
+                format!("Rooms get {supply:.0} m³/h but give {extract:.0} m³/h: make both equal")
+            }
+            Self::ExhaustNearIntake { distance } => format!(
+                "Used air leaves only {distance:.1} m from the air intake: keep {EXHAUST_TO_INTAKE_METERS:.0} m"
+            ),
+        }
+    }
+}
+
 struct RoomDuct<'a> {
     valve: &'a Valve,
     turn: Vec2,
@@ -201,6 +281,31 @@ impl RoomDuct<'_> {
 }
 
 impl Valve {
+    fn check(&self, rooms: &[Room]) -> Result<(), String> {
+        const INTO_ROOM_METERS: f32 = 0.01;
+        let place = format!("the valve of {} at {}", self.room, self.at);
+        let room = rooms
+            .iter()
+            .find(|room| room.name == self.room)
+            .ok_or_else(|| format!("{place} has an unknown room"))?;
+        let is_in_room = match self.mount {
+            Mount::Ceiling => room.outline.contains(self.at),
+            Mount::Wall => [-INTO_ROOM_METERS, INTO_ROOM_METERS]
+                .into_iter()
+                .any(|into_room| room.outline.contains(self.at + Vec2::Y * into_room)),
+        };
+        if !is_in_room {
+            return Err(format!("{place} is not in that room"));
+        }
+        if !is_positive(self.cubic_meters_per_hour) {
+            return Err(format!("{place} moves no air"));
+        }
+        if !(1..=MOST_DUCTS_OF_VALVE).contains(&self.ducts) {
+            return Err(format!("{place} needs 1 to {MOST_DUCTS_OF_VALVE} ducts"));
+        }
+        Ok(())
+    }
+
     fn ducts(&self, from_box: Vec2) -> impl Iterator<Item = RoomDuct<'_>> {
         let along = (self.at.y - from_box.y).signum();
         let farther_first = (self.at.x - from_box.x).signum();
@@ -263,11 +368,15 @@ impl Ventilation {
         (top, self.unit.footprint(UNIT_METERS.xz()))
     }
 
+    pub(crate) fn intake(&self) -> Vec3 {
+        self.outdoor.end
+    }
+
     fn unit_place(&self) -> Transform {
         self.unit.transform(self.height)
     }
 
-    fn main_duct(&self, air: Air) -> &[Vec3] {
+    fn main_duct(&self, air: Air) -> &MainDuct {
         match air {
             Air::Outdoor => &self.outdoor,
             Air::Supply => &self.supply,
@@ -277,15 +386,15 @@ impl Ventilation {
     }
 
     fn box_middle(&self, air: RoomAir) -> Vec3 {
-        let corners = self.main_duct(air.air());
-        corners.last().copied().unwrap_or_default().xzy()
+        self.main_duct(air.air()).end
     }
 
     fn main_path(&self, air: Air, roofs: &[Roof]) -> Vec<Vec3> {
         let start = self.unit_place().transform_point(air.spigot());
-        // why: a house file gives plan x, plan y and height, while height is y in the world
+        let duct = self.main_duct(air);
         let mut path: Vec<Vec3> = iter::once(start)
-            .chain((self.main_duct(air).iter()).map(|corner| corner.xzy()))
+            .chain(duct.way.iter().copied())
+            .chain([duct.end])
             .collect();
         if let Some(room_air) = air.room_air() {
             let half_box = model::box_width(self.duct_count(room_air)) / 2.0;
@@ -300,6 +409,54 @@ impl Ventilation {
             path.push(last.with_y(top + HOOD_ABOVE_ROOF_METERS));
         }
         path
+    }
+
+    pub(crate) fn runs(&self, roofs: &[Roof]) -> Vec<Run> {
+        let duct = |system: System, name: String, radius: f32, path: Vec<Vec3>| Run {
+            system,
+            name,
+            radius,
+            path,
+        };
+        let mains = Air::ALL.map(|air| {
+            let path = self.main_path(air, roofs);
+            let system = match air {
+                Air::Exhaust => System::Exhaust,
+                Air::Outdoor | Air::Supply | Air::Extract => System::Duct,
+            };
+            duct(system, format!("the {air:?} duct"), air.duct_radius(), path)
+        });
+        let branches = RoomAir::ALL
+            .into_iter()
+            .flat_map(|air| self.room_ducts(air))
+            .map(|(valve, path)| {
+                let name = format!("the {:?} duct of {}", valve.air, valve.room);
+                duct(System::Duct, name, DUCT_RADIUS_METERS, path)
+            });
+        let silencers = RoomAir::ALL.into_iter().filter_map(|air| {
+            let ends = silencer(&self.main_path(air.air(), roofs))?;
+            let name = format!("the silencer of the {air:?} duct");
+            Some(duct(
+                System::Silencer,
+                name,
+                SILENCER_RADIUS_METERS,
+                ends.to_vec(),
+            ))
+        });
+        mains.into_iter().chain(branches).chain(silencers).collect()
+    }
+
+    pub(crate) fn problems(&self, roofs: &[Roof]) -> Vec<Problem> {
+        const SAME_FLOW: f32 = 1.0;
+        let [supply, extract] = RoomAir::ALL.map(|air| self.cubic_meters_per_hour(air));
+        let unbalanced = ((supply - extract).abs() > SAME_FLOW)
+            .then_some(Problem::Unbalanced { supply, extract });
+        let exhaust = self.main_path(Air::Exhaust, roofs);
+        let near_intake = (exhaust.last())
+            .map(|end| end.distance(self.intake()))
+            .filter(|&distance| distance < EXHAUST_TO_INTAKE_METERS)
+            .map(|distance| Problem::ExhaustNearIntake { distance });
+        unbalanced.into_iter().chain(near_intake).collect()
     }
 
     pub(crate) fn valves_of(&self, air: RoomAir) -> impl Iterator<Item = &Valve> {
@@ -423,7 +580,7 @@ impl Ventilation {
     }
 }
 
-fn roof_heights(roofs: &[Roof], point: Vec2) -> Option<(f32, f32)> {
+pub(crate) fn roof_heights(roofs: &[Roof], point: Vec2) -> Option<(f32, f32)> {
     let heights = roofs.iter().filter_map(|roof| roof.heights_at(point));
     // why: where two wings meet, rooms reach up to the higher roof
     heights.reduce(|a, b| if a.0 > b.0 { a } else { b })
@@ -476,7 +633,7 @@ fn show_room_ducts(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if selection.0 != Some(Paintable::Installation(Installation::Ventilation)) {
+    if !selection.is_of(Installation::Ventilation) {
         return Ok(());
     }
     let Some(ventilation) = &house.ventilation else {
@@ -534,99 +691,67 @@ fn show_room_ducts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{geometry::tube::sampled, house};
-
-    fn all_ducts(ventilation: &Ventilation, roofs: &[Roof]) -> Vec<(String, f32, Vec<Vec3>)> {
-        let mains = Air::ALL.map(|air| {
-            let path = ventilation.main_path(air, roofs);
-            (format!("{air:?}"), air.duct_radius(), path)
-        });
-        let branches = RoomAir::ALL
-            .into_iter()
-            .flat_map(|air| ventilation.room_ducts(air))
-            .map(|(valve, path)| (valve.room.clone(), DUCT_RADIUS_METERS, path));
-        mains.into_iter().chain(branches).collect()
-    }
+    use crate::house;
 
     #[test]
-    fn every_house_supplies_as_much_air_as_it_extracts() {
-        for house in house::all() {
-            let ventilation = house.ventilation.as_ref().unwrap();
-            let [supply, extract] = RoomAir::ALL.map(|air| ventilation.cubic_meters_per_hour(air));
-            assert!((supply - extract).abs() < 0.1, "{supply} {extract}");
+    fn impossible_valves_and_ducts_are_refused() {
+        let valve = "Valve(room: \"Closet\", air: Extract, at: (4.95, 6.3), cubic_meters_per_hour: 20, ducts: 1)";
+        for (from, to, problem) in [
+            (valve, valve.replace("Closet", "Attic"), "unknown room"),
+            (valve, valve.replace("6.3", "9.3"), "not in that room"),
+            (valve, valve.replace("20", "-20"), "no air"),
+            (valve, valve.replace("ducts: 1", "ducts: 0"), "ducts"),
+            (
+                "outdoor: [(2.981, 10.588, 2.3), (2.52, 10.588, 2.3)]",
+                "outdoor: []".into(),
+                "no corners",
+            ),
+        ] {
+            let error = house::askersund_error(from, &to);
+            assert!(error.contains(problem), "{error}");
         }
     }
 
     #[test]
-    fn valves_are_in_or_on_the_wall_of_their_room() {
+    fn ducts_run_square() {
         for house in house::all() {
-            for valve in &house.ventilation.as_ref().unwrap().valves {
-                let room = (house.rooms.iter())
-                    .find(|room| room.name == valve.room)
-                    .unwrap_or_else(|| panic!("no room {}", valve.room));
-                let inwards = valve.at + Vec2::Y * 0.01;
-                assert!(room.outline.contains(inwards), "{}", valve.room);
-            }
-        }
-    }
-
-    #[test]
-    fn ducts_run_square_and_do_not_touch() {
-        for house in house::all() {
-            let ducts = all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs);
-            for (name, _, path) in &ducts {
+            for Run { name, path, .. } in house.ventilation.as_ref().unwrap().runs(&house.roofs) {
                 for step in path.windows(2) {
                     let along = (step[1] - step[0]).abs();
                     let sideways = along.element_sum() - along.max_element();
                     assert!(sideways < 3e-3, "{name}: {} {}", step[0], step[1]);
                 }
             }
-            for (number, (name, radius, path)) in ducts.iter().enumerate() {
-                for (other_name, other_radius, other) in ducts.iter().skip(number + 1) {
-                    let other_points = sampled(other);
-                    for point in sampled(path) {
-                        let gap = other_points
-                            .iter()
-                            .map(|other| other.distance(point))
-                            .fold(f32::MAX, f32::min);
-                        assert!(
-                            gap > radius + other_radius,
-                            "{name} touches {other_name} at {point}: {gap}"
-                        );
-                    }
-                }
-            }
         }
     }
 
     #[test]
-    fn ducts_stay_below_the_roof() {
+    fn bad_air_is_a_problem() {
+        let problems = |from: &str, to: &str| {
+            let text = include_str!("../../houses/askersund.ron");
+            assert!(text.contains(from));
+            let house = house::parse(&text.replacen(from, to, 1)).unwrap();
+            house.ventilation.as_ref().unwrap().problems(&house.roofs)
+        };
+        assert_eq!(problems("", ""), []);
+        assert_eq!(
+            problems("cubic_meters_per_hour: 20,", "cubic_meters_per_hour: 30,"),
+            [Problem::Unbalanced {
+                supply: 210.0,
+                extract: 220.0
+            }]
+        );
+        let near = "(3.21, 11.2, 2.86), (4.7, 11.2, 2.86)]";
+        let found = problems(near, "(3.21, 10.7, 2.86)]");
+        assert!(
+            matches!(found[..], [Problem::ExhaustNearIntake { .. }]),
+            "{found:?}"
+        );
         for house in house::all() {
-            for (name, radius, path) in all_ducts(house.ventilation.as_ref().unwrap(), &house.roofs)
-            {
-                let goes_through_roof = name == "Exhaust";
-                let inside = path.len() - usize::from(goes_through_roof);
-                for point in sampled(&path[..inside]) {
-                    let Some((underside, _)) = roof_heights(&house.roofs, point.xz()) else {
-                        continue;
-                    };
-                    assert!(
-                        point.y + radius < underside,
-                        "{name} at {point}: {underside}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn exhaust_is_far_enough_from_the_intake() {
-        for house in house::all() {
-            let ventilation = house.ventilation.as_ref().unwrap();
-            let end = |air| *ventilation.main_path(air, &house.roofs).last().unwrap();
-            let (intake, exhaust) = (end(Air::Outdoor), end(Air::Exhaust));
-            assert!(exhaust.y - intake.y > 1.0, "{intake} {exhaust}");
-            assert!(intake.y - house.ground > 2.0, "{intake}");
+            assert_eq!(
+                house.ventilation.as_ref().unwrap().problems(&house.roofs),
+                []
+            );
         }
     }
 }

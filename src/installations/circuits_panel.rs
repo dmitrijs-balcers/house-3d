@@ -41,9 +41,11 @@ fn kind_name(kind: Kind) -> &'static str {
 }
 
 fn circuit_text(circuit: &Circuit) -> String {
-    let drop = circuit.voltage_drop_percent().unwrap_or_default();
+    let drop = circuit
+        .voltage_drop_percent()
+        .map_or_else(String::new, |percent| format!(" · -{percent:.1} %"));
     format!(
-        "{} · {:.0} A · {} · {:.0} m · -{drop:.1} %",
+        "{} · {:.0} A · {} · {:.0} m{drop}",
         circuit.phase.name(),
         circuit.breaker_amperes,
         circuit.cable_name(),

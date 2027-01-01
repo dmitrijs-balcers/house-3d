@@ -1,27 +1,29 @@
 use crate::{
     geometry::{
         outline::{Outline, merged},
-        placement::{Placement, at_level},
+        placement::at_level,
+        polygon::pairs,
         tube::{self, Tube},
     },
     house::{
         House, HouseRoot,
         paintable::{Installation, Paintable},
+        slab::Slab,
     },
     inspect::{
         reveal::{self, Reveal, Revealed},
         selection::Selection,
     },
-    installations::equipment::{Equipment, Finish},
+    installations::{
+        clashes::{Run, System},
+        equipment::{Equipment, Finish},
+        heat_pump::HeatPump,
+        heating_layout::{self, HeatedRoom, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright},
+    },
     surfaces::surface::Surfaces,
 };
-use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
+use bevy::{mesh::MeshMergeError, prelude::*};
 
-const PIPE_SPACING_METERS: f32 = 0.2;
-const WALL_GAP_METERS: f32 = 0.1;
-// why: the usual limit for 16 mm pipe, as longer loops resist the flow too much
-const LONGEST_LOOP_METERS: f32 = 100.0;
-const PIPE_RADIUS_METERS: f32 = 0.008;
 const PORT_SPACING_METERS: f32 = 0.05;
 pub(crate) const MANIFOLD_DEPTH_METERS: f32 = 0.12;
 const SUPPLY_BAR: Bar = Bar {
@@ -41,7 +43,6 @@ const SUPPLY_COLOR: Color = Color::srgb(0.9, 0.2, 0.12);
 const RETURN_COLOR: Color = Color::srgb(0.12, 0.4, 0.9);
 // why: real pipes are too thin to see from outside the house
 const SHOWN_RADIUS_METERS: f32 = 0.013;
-const CLEAR_CONCRETE_COLOR: Color = Color::srgba(0.66, 0.66, 0.65, 0.3);
 
 struct Bar {
     height: f32,
@@ -55,34 +56,67 @@ impl Bar {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct FloorHeating {
     manifold: Transform,
-    loops: Vec<Vec<Vec2>>,
-    pipe_height: f32,
+    // why: each from its supply port to its return port, below the floor
+    loops: Vec<Vec<Vec3>>,
+    pub(crate) cold_rooms: Vec<String>,
 }
 
 impl FloorHeating {
-    pub(crate) fn of(house: &House, manifold: &Placement) -> Self {
-        let mut loops: Vec<Vec<Vec2>> = house
-            .rooms
-            .iter()
-            .flat_map(|room| room_loops(&room.outline, manifold.at.y))
-            .collect();
-        let manifold = manifold.transform(0.0);
-        let first_x = |path: &Vec<Vec2>| path.first().map_or(0.0, |point| point.x);
-        // why: neighboring ports then serve neighboring rooms, so fewer pipes cross
-        let along = (manifold.rotation * Vec3::X).x.signum();
-        loops.sort_by(|a, b| (along * first_x(a)).total_cmp(&(along * first_x(b))));
-        let pipe_height = house
-            .slabs
-            .iter()
-            .find_map(|slab| Some(slab.top - slab.heating_pipe_depth()?))
-            .unwrap_or_default();
-        Self {
+    pub(crate) fn of(house: &House, heat_pump: &HeatPump) -> Option<Self> {
+        let place = &heat_pump.manifold;
+        let has_manifold =
+            |slab: &&Slab| slab.outline.contains(place.at) && slab.heating_pipe_depth().is_some();
+        let foundation = house.slabs.iter().find(has_manifold)?;
+        let manifold = place.transform(0.0);
+        let to_manifold = manifold.compute_affine().inverse();
+        let seen = |point: Vec3| to_manifold.transform_point3(point).xz();
+        let seen_outline = |outline: &Outline| {
+            let points = outline.points().iter();
+            Outline::new(points.map(|point| seen(at_level(*point, 0.0))).collect())
+        };
+        let level = heat_pump.heating_pipe_height;
+        let pipes = house.plumbing.iter().flat_map(|of| of.runs(house));
+        let uprights = pipes.flat_map(|pipe| {
+            let steps: Vec<(Vec3, Vec3)> = pairs(&pipe.path).collect();
+            let through = steps
+                .into_iter()
+                .filter(|(from, to)| (from.y > level) != (to.y > level));
+            through.map(move |(from, to)| Upright {
+                at: seen(from.lerp(to, (level - from.y) / (to.y - from.y))),
+                radius: pipe.radius,
+            })
+        });
+        let layout = heating_layout::lay(&Site {
+            foundation: &seen_outline(&foundation.outline),
+            rooms: &(house.rooms.iter())
+                .map(|room| HeatedRoom {
+                    name: room.name.clone(),
+                    outline: seen_outline(&room.outline),
+                })
+                .collect::<Vec<_>>(),
+            uprights: &uprights.collect::<Vec<_>>(),
+            ports: |number, loops| {
+                let offset = f32::from(number) * PORT_SPACING_METERS;
+                let width = f32::from(loops) * PORT_SPACING_METERS;
+                [&SUPPLY_BAR, &RETURN_BAR].map(|bar| bar.at(port_x(offset, width, bar)).xz())
+            },
+        });
+        let in_slab = |point: Vec2| manifold.transform_point(at_level(point, level));
+        Some(Self {
             manifold,
-            loops,
-            pipe_height,
-        }
+            loops: (layout.loops.into_iter())
+                .map(|path| {
+                    let path: Vec<Vec3> = path.into_iter().map(in_slab).collect();
+                    let to_floor = |port: Option<&Vec3>| port.map(|port| port.with_y(0.0));
+                    let (supply, back) = (to_floor(path.first()), to_floor(path.last()));
+                    supply.into_iter().chain(path).chain(back).collect()
+                })
+                .collect(),
+            cold_rooms: layout.cold_rooms,
+        })
     }
 
     pub(crate) fn loop_count(&self) -> usize {
@@ -104,8 +138,16 @@ impl FloorHeating {
     }
 
     pub(crate) fn pipe_length(&self) -> f32 {
-        let shown = self.circuits().into_iter().flatten();
-        shown.map(|path| tube::length(&path)).sum()
+        self.loops.iter().map(|path| tube::length(path)).sum()
+    }
+
+    pub(crate) fn runs(&self) -> impl Iterator<Item = Run> {
+        (1..).zip(&self.loops).map(|(number, path)| Run {
+            system: System::FloorHeating,
+            name: format!("loop {number} of the floor heating"),
+            radius: PIPE_RADIUS_METERS,
+            path: path.clone(),
+        })
     }
 
     fn ports(&self) -> impl Iterator<Item = f32> {
@@ -115,35 +157,7 @@ impl FloorHeating {
     }
 
     fn port_x(&self, offset: f32, bar: &Bar) -> f32 {
-        offset - self.width() / 2.0 + PORT_SPACING_METERS / 4.0 + bar.port_shift
-    }
-
-    fn circuits(&self) -> Vec<[Vec<Vec3>; 2]> {
-        let in_slab = |point: Vec2| at_level(point, self.pipe_height);
-        let from_floor = |path: Vec<Vec2>| -> Vec<Vec3> {
-            let entry = path.first().map(|port| in_slab(*port).with_y(0.0));
-            entry
-                .into_iter()
-                .chain(path.into_iter().map(in_slab))
-                .collect()
-        };
-        self.ports()
-            .zip(&self.loops)
-            .map(|(offset, path)| {
-                let lead = |bar: &Bar, room_end: Option<&Vec2>| {
-                    let port = bar.at(self.port_x(offset, bar));
-                    let port = self.manifold.transform_point(port).xz();
-                    let corner = room_end.map(|end| Vec2::new(port.x, end.y));
-                    [Some(port), corner].into_iter().flatten()
-                };
-                let (warm, cool) = path.split_at(path.len() / 2);
-                let supply = lead(&SUPPLY_BAR, path.first()).chain(warm.iter().copied());
-                let back = lead(&RETURN_BAR, path.last())
-                    .chain(cool.iter().rev().copied())
-                    .chain(warm.last().copied());
-                [from_floor(supply.collect()), from_floor(back.collect())]
-            })
-            .collect()
+        port_x(offset, self.width(), bar)
     }
 
     pub(crate) fn manifold_model(&self) -> Result<Equipment, MeshMergeError> {
@@ -198,68 +212,20 @@ impl FloorHeating {
     }
 }
 
-fn room_loops(outline: &Outline, manifold_y: f32) -> Vec<Vec<Vec2>> {
-    let Some((low, high)) = outline.height_range() else {
-        return Vec::new();
-    };
-    let pipe_length = outline.area() / PIPE_SPACING_METERS;
-    let count = smallest_count(|count| pipe_length / count <= LONGEST_LOOP_METERS);
-    let share = (high - low) / f32::from(count);
-    (0..count)
-        .filter_map(|number| {
-            let start = low + share * f32::from(number);
-            serpentine(outline, [start, start + share], manifold_y)
-        })
-        .collect()
+fn port_x(offset: f32, width: f32, bar: &Bar) -> f32 {
+    offset - width / 2.0 + PORT_SPACING_METERS / 4.0 + bar.port_shift
 }
 
-fn smallest_count(is_enough: impl Fn(f32) -> bool) -> u16 {
-    (1..u16::MAX)
-        .find(|&count| is_enough(f32::from(count)))
-        .unwrap_or(1)
-}
-
-fn serpentine(outline: &Outline, [low, high]: [f32; 2], manifold_y: f32) -> Option<Vec<Vec2>> {
-    let half_rows = smallest_count(|half| (high - low) / (2.0 * half) <= PIPE_SPACING_METERS * 1.1);
-    let spacing = (high - low) / f32::from(2 * half_rows);
-    let mut rows: Vec<(f32, f32, f32)> = (0..2 * half_rows)
-        .filter_map(|row| {
-            let y = low + spacing * (f32::from(row) + 0.5);
-            let (left, right) = outline.extent_at(y)?;
-            Some((y, left + WALL_GAP_METERS, right - WALL_GAP_METERS))
-        })
-        .collect();
-    if manifold_y > low.midpoint(high) {
-        rows.reverse();
-    }
-    let lefts = || rows.iter().map(|&(_, left, _)| left);
-    let rights = || rows.iter().map(|&(_, _, right)| right);
-    let [least_left, most_left] = [f32::min, f32::max].map(|pick| lefts().reduce(pick));
-    let [least_right, most_right] = [f32::min, f32::max].map(|pick| rights().reduce(pick));
-    // why: the way back runs along the straighter side, where it crosses no row
-    let is_right_straighter = most_right? - least_right? <= most_left? - least_left?;
-    let (side, inwards) = if is_right_straighter {
-        (least_right?, -1.0)
-    } else {
-        (most_left?, 1.0)
+fn supply_and_return(path: &[Vec3]) -> [Vec<Vec3>; 2] {
+    let half = tube::length(path) / 2.0;
+    let is_supply = |corner: &usize| {
+        path.get(..=*corner)
+            .is_some_and(|supply| tube::length(supply) <= half)
     };
-    let turn = side + inwards * PIPE_SPACING_METERS / 2.0;
-    let mut path = Vec::new();
-    for &[
-        (first, first_left, first_right),
-        (second, second_left, second_right),
-    ] in rows.as_chunks::<2>().0
-    {
-        let far = if is_right_straighter {
-            first_left.max(second_left)
-        } else {
-            first_right.min(second_right)
-        };
-        path.extend([(turn, first), (far, first), (far, second), (turn, second)].map(Vec2::from));
-    }
-    let (first, last) = (path.first()?.y, path.last()?.y);
-    path.extend([Vec2::new(side, last), Vec2::new(side, first)]);
-    Some(path)
+    let far_end = (0..path.len()).take_while(is_supply).last().unwrap_or(0);
+    let (supply, _) = path.split_at(path.len().min(far_end + 1));
+    let (_, back) = path.split_at(far_end);
+    [supply.to_vec(), back.to_vec()]
 }
 
 pub fn plugin(app: &mut App) {
@@ -276,63 +242,29 @@ fn show_circuits(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if selection.0 != Some(Paintable::Installation(Installation::HeatPump)) {
+    if !selection.is_of(Installation::HeatPump) {
         return Ok(());
     }
-    let Some(heat_pump) = &house.heat_pump else {
+    let Some(heating) = &house.floor_heating else {
         return Ok(());
     };
-    for (entity, &part) in &parts {
-        let covers_pipes = match part {
-            Paintable::Floor(_) => true,
-            Paintable::Slab(number) => {
-                (house.slabs.get(number)).is_some_and(|slab| slab.heating_pipe_depth().is_some())
-            }
-            Paintable::Wall(_)
-            | Paintable::Lining(_)
-            | Paintable::Finish(_)
-            | Paintable::Installation(_) => false,
-        };
-        if covers_pipes {
-            commands.entity(entity).insert(reveal::replaced());
-        }
-    }
-    let clear_concrete = materials.add(StandardMaterial {
-        base_color: CLEAR_CONCRETE_COLOR,
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.95,
-        ..default()
-    });
-    for (number, slab) in house.slabs.iter().enumerate() {
-        let Some(depth) = slab.heating_pipe_depth() else {
-            continue;
-        };
-        let below_pipes = slab.outline.solid_mesh_below(slab.thickness - depth);
-        commands.spawn((
-            Revealed,
-            Paintable::Slab(number),
-            Mesh3d(meshes.add(slab.surface.wrap(below_pipes)?)),
-            surfaces.material(slab.surface),
-            Transform::from_xyz(0.0, slab.top - depth, 0.0),
-            ChildOf(*root),
-        ));
-        commands.spawn((
-            Revealed,
-            Paintable::Slab(number),
-            // why: the shadow of clear concrete would darken the pipes in it
-            NotShadowCaster,
-            Mesh3d(meshes.add(slab.outline.solid_mesh_below(depth))),
-            MeshMaterial3d(clear_concrete.clone()),
-            Transform::from_xyz(0.0, slab.top, 0.0),
-            ChildOf(*root),
-        ));
-    }
+    reveal::open_slabs(
+        &house,
+        Slab::heating_pipe_depth,
+        *root,
+        &parts,
+        &surfaces,
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+    )?;
     let pipe = Tube {
         radius: SHOWN_RADIUS_METERS,
-        bend: PIPE_SPACING_METERS / 2.0,
+        bend: ROW_SPACING_METERS / 2.0,
         sides: 6,
     };
-    let circuits = FloorHeating::of(&house, &heat_pump.manifold).circuits();
+    let circuits = heating.loops.iter().map(|path| supply_and_return(path));
+    let circuits: Vec<[Vec<Vec3>; 2]> = circuits.collect();
     let supplies = circuits.iter().map(|[supply, _]| supply);
     let returns = circuits.iter().map(|[_, back]| back);
     let mut show = |mesh: Option<Mesh>, color: Color| {
@@ -351,36 +283,114 @@ fn show_circuits(
     show(merged(returns.map(|path| pipe.mesh(path)))?, RETURN_COLOR);
     Ok(())
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::house;
+    use crate::{
+        geometry::{
+            outline::points_along,
+            polygon::{area_around, grid_points},
+        },
+        house,
+    };
+
+    const LONGEST_LOOP_METERS: f32 = 100.0;
+
+    fn heating(house: &House) -> &FloorHeating {
+        house.floor_heating.as_ref().unwrap()
+    }
+
+    fn in_slab(path: &[Vec3]) -> Vec<Vec2> {
+        let below = path.iter().filter(|point| point.y < 0.0);
+        below.map(|point| point.xz()).collect()
+    }
 
     #[test]
-    fn loops_stay_in_their_room_and_within_the_length_limit() {
+    fn heating_pipes_never_touch_each_other() {
         for house in house::all() {
-            for room in &house.rooms {
-                let loops = room_loops(&room.outline, 11.5);
-                assert!(!loops.is_empty(), "{}", room.name);
-                let mut total = 0.0;
-                for path in loops {
-                    for point in &path {
-                        assert!(room.outline.contains(*point), "{}: {point}", room.name);
-                    }
-                    let corners: Vec<Vec3> = path.iter().map(|point| point.extend(0.0)).collect();
-                    let length = tube::length(&corners);
+            let loops = &heating(&house).loops;
+            for (number, path) in loops.iter().enumerate() {
+                for other in loops.iter().skip(number + 1) {
+                    let gap = tube::nearest(path, other).unwrap();
                     assert!(
-                        length < LONGEST_LOOP_METERS * 1.05,
-                        "{}: {length}",
-                        room.name
+                        gap.distance > 2.0 * PIPE_RADIUS_METERS,
+                        "{}: {gap:?}",
+                        house.name
                     );
-                    total += length;
                 }
-                let expected = room.outline.area() / PIPE_SPACING_METERS;
+                let steps: Vec<[Vec3; 2]> = pairs(path).map(|(from, to)| [from, to]).collect();
+                for (number, step) in steps.iter().enumerate() {
+                    for later in steps.iter().skip(number + 2) {
+                        let gap = tube::nearest(step, later).unwrap();
+                        assert!(
+                            gap.distance > 2.0 * PIPE_RADIUS_METERS,
+                            "{}: {gap:?}",
+                            house.name
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn heating_pipes_keep_clear_of_pipes_through_the_floor() {
+        for house in house::all() {
+            let level = house.heat_pump.as_ref().unwrap().heating_pipe_height;
+            for upright in house.plumbing.as_ref().unwrap().runs(&house) {
+                for (from, to) in pairs(&upright.path) {
+                    if (from.y > level) == (to.y > level) {
+                        continue;
+                    }
+                    for path in &heating(&house).loops {
+                        let gap = tube::nearest(path, &[from, to]).unwrap();
+                        let clear = gap.distance - upright.radius - PIPE_RADIUS_METERS;
+                        assert!(clear > 0.049, "{}: {} {gap:?}", house.name, upright.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn loops_are_short_enough_and_inside_the_foundation() {
+        for house in house::all() {
+            let foundation = &house.slabs[0].outline;
+            for path in &heating(&house).loops {
+                assert!(tube::length(path) <= LONGEST_LOOP_METERS);
+                for point in in_slab(path) {
+                    assert!(foundation.contains(point), "{}: {point}", house.name);
+                    assert!(
+                        foundation.distance_to(point) > 0.3,
+                        "{}: {point}",
+                        house.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_room_is_warm() {
+        for house in house::all() {
+            let heating = heating(&house);
+            assert!(heating.cold_rooms.is_empty(), "{:?}", heating.cold_rooms);
+            let steps = heating.loops.iter().flat_map(|path| {
+                let path = in_slab(path);
+                pairs(&path).collect::<Vec<_>>()
+            });
+            let pipes: Vec<Vec2> = steps
+                .flat_map(|(from, to)| points_along(from, to, 0.05))
+                .collect();
+            for room in &house.rooms {
+                let bounds = area_around(room.outline.points().iter().copied()).unwrap();
+                let (warm, cold): (Vec<Vec2>, Vec<Vec2>) = grid_points(bounds, 0.1)
+                    .filter(|point| room.outline.contains(*point))
+                    .partition(|point| pipes.iter().any(|pipe| pipe.distance(*point) < 0.2));
+                // why: the manifold and the tank leave the least floor for rows in the technical room
                 assert!(
-                    (total / expected - 1.0).abs() < 0.3,
-                    "{}: {total} {expected}",
+                    warm.len() * 10 > (warm.len() + cold.len()) * 6,
+                    "{}",
                     room.name
                 );
             }

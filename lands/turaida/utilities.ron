@@ -1,0 +1,22 @@
+(
+    // why: the village network is about 1.3 km away. The municipality plans a water main in Līgo iela, about 430 m from the house, for 2024 to 2027, but no sewer
+    water: Well(
+        // why: an assumption, as the six nearest recorded wells are 80 to 125 m deep in the open data of LVĢMC
+        depth: 100,
+        // why: the range of Latvian drilling quotes in euros
+        price_per_meter: (25, 65),
+    ),
+    sewage: TreatmentPlant(
+        name: "For 4 to 6 people",
+        // why: August AT6 and AT8 and Traidenis NV-1, in euros without the work
+        price: (1720, 2275),
+        // why: an assumption, as makers offer several heights of the inlet
+        deepest_inlet: 1.2,
+        // why: an assumption for the length and width, as only a test of the soil gives the right area
+        field: (8, 3),
+    ),
+    notes: [
+        "A water main is planned in Līgo iela, about 430 m away, for 2024 to 2027. No sewer is planned there.",
+        "Six wells nearby are 80 to 125 m deep, so 100 m is a guess.",
+    ],
+)

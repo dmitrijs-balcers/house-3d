@@ -70,6 +70,9 @@ fn fill_with_unit(panel: &mut ChildSpawnerCommands, ventilation: &Ventilation, h
             ),
         ],
     );
+    for problem in ventilation.problems(&house.roofs) {
+        panel.spawn(widget::warning_note(&problem.text()));
+    }
     panel.spawn(widget::separator());
     installation_page::spawn_price(panel, Installation::Ventilation, house);
 }

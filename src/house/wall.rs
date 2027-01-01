@@ -49,6 +49,13 @@ impl WallRole {
             Self::Outdoor => "Outdoor wall",
         }
     }
+
+    pub(crate) fn is_between_rooms(self) -> bool {
+        match self {
+            Self::LoadBearing | Self::Partition => true,
+            Self::Exterior | Self::Outdoor => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -183,6 +190,18 @@ impl Wall {
 
     pub(crate) fn thickness(&self) -> f32 {
         self.thickness
+    }
+
+    pub(crate) fn height(&self) -> f32 {
+        self.height
+    }
+
+    // why: along the wall, up, and to its right from its middle
+    pub(crate) fn face_point(&self, place: Vec3) -> Vec3 {
+        self.transform()
+            .compute_affine()
+            .inverse()
+            .transform_point3(place)
     }
 
     pub(crate) fn footprint(&self) -> [Vec2; 4] {

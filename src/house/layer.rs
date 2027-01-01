@@ -306,10 +306,15 @@ pub(crate) fn stack_thickness(
     layers: &[MaterialLayer],
     without_layers: Option<f32>,
 ) -> Result<f32, String> {
-    if layers.is_empty() {
-        without_layers.ok_or_else(|| format!("{place} has neither layers nor a thickness"))
+    let thickness = if layers.is_empty() {
+        without_layers.ok_or_else(|| format!("{place} has neither layers nor a thickness"))?
     } else {
-        Ok(total_thickness(layers))
+        total_thickness(layers)
+    };
+    if is_positive(thickness) {
+        Ok(thickness)
+    } else {
+        Err(format!("{place} has no possible thickness"))
     }
 }
 
@@ -318,6 +323,13 @@ pub(crate) fn heating_pipe_depth(layers: &[MaterialLayer]) -> Option<f32> {
         .iter()
         .position(|layer| layer.fill == Fill::HeatingPipe)?;
     layers.get(..pipes).map(total_thickness)
+}
+
+pub(crate) fn thickness_above_insulation(layers: &[MaterialLayer]) -> f32 {
+    let above = layers
+        .iter()
+        .take_while(|layer| !matches!(layer.fill, Fill::Insulation(_)));
+    above.map(|layer| layer.thickness).sum()
 }
 
 pub(crate) fn total_thickness(layers: &[MaterialLayer]) -> f32 {

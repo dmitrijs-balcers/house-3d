@@ -32,9 +32,12 @@ use crate::{
         wall::{Wall, WallEntry, WallType},
     },
     installations::{
+        clashes,
         electrics::{Electrics, ElectricsEntry},
-        heat_pump::HeatPump,
-        ventilation::Ventilation,
+        floor_heating::FloorHeating,
+        heat_pump::{HeatPump, HeatPumpEntry},
+        plumbing::{Plumbing, PlumbingEntry},
+        ventilation::{Ventilation, VentilationEntry},
     },
     surfaces::surface::Surface,
     ui::link::Link,
@@ -78,7 +81,9 @@ pub(crate) struct House {
     pub(crate) fences: Vec<Fence>,
     pub(crate) fixtures: Vec<Fixture>,
     pub(crate) heat_pump: Option<HeatPump>,
+    pub(crate) floor_heating: Option<FloorHeating>,
     pub(crate) ventilation: Option<Ventilation>,
+    pub(crate) plumbing: Option<Plumbing>,
     pub(crate) electrics: Option<Electrics>,
 }
 
@@ -118,8 +123,9 @@ struct HouseEntry {
     fences: Vec<Fence>,
     #[serde(default)]
     fixtures: Vec<Fixture>,
-    heat_pump: Option<HeatPump>,
-    ventilation: Option<Ventilation>,
+    heat_pump: Option<HeatPumpEntry>,
+    ventilation: Option<VentilationEntry>,
+    plumbing: Option<PlumbingEntry>,
     electrics: Option<ElectricsEntry>,
 }
 
@@ -186,7 +192,15 @@ impl TryFrom<HouseEntry> for House {
             .slabs
             .into_iter()
             .map(|slab| slab.resolve(&entry.slab_types, &entry.materials))
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<Slab>, _>>()?;
+        let heat_pump = entry
+            .heat_pump
+            .map(|heat_pump| heat_pump.resolve(&slabs))
+            .transpose()?;
+        let ventilation = entry
+            .ventilation
+            .map(|ventilation| ventilation.resolve(&entry.rooms))
+            .transpose()?;
         let roof_stack = |layers| layer::resolve_stack("a roof", layers, &entry.materials);
         let mut house = Self {
             name: entry.name,
@@ -206,8 +220,10 @@ impl TryFrom<HouseEntry> for House {
             posts: entry.posts,
             fences: entry.fences,
             fixtures: entry.fixtures,
-            heat_pump: entry.heat_pump,
-            ventilation: entry.ventilation,
+            heat_pump,
+            floor_heating: None,
+            ventilation,
+            plumbing: None,
             electrics,
         };
         house.roofs = entry
@@ -221,6 +237,14 @@ impl TryFrom<HouseEntry> for House {
                 )
             })
             .collect::<Result<_, _>>()?;
+        house.plumbing = entry
+            .plumbing
+            .map(|plumbing| plumbing.resolve(&house))
+            .transpose()?;
+        // why: its loops keep clear of the water and sewage pipes
+        house.floor_heating =
+            (house.heat_pump.as_ref()).and_then(|heat_pump| FloorHeating::of(&house, heat_pump));
+        clashes::check(&house)?;
         Ok(house)
     }
 }
@@ -345,6 +369,14 @@ pub(crate) fn askersund() -> House {
 #[cfg(test)]
 pub(crate) fn maja_80() -> House {
     parse(include_str!("../houses/maja_80.ron")).unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn askersund_error(from: &str, to: &str) -> String {
+    let text = include_str!("../houses/askersund.ron");
+    assert!(text.contains(from), "{from}");
+    let changed = text.replacen(from, to, 1);
+    parse(&changed).unwrap_err().to_string()
 }
 
 #[cfg(test)]
@@ -496,6 +528,43 @@ mod tests {
                 "House(name: \"Test\", walls: [Wall(start: (0, 0), {size})])"
             ));
             assert!(error.unwrap_err().to_string().contains("no size"), "{size}");
+        }
+    }
+
+    #[test]
+    fn impossible_numbers_of_installations_are_refused() {
+        for (from, to, problem) in [
+            (
+                "indoor: Placement(at: (3.186,",
+                "indoor: Placement(at: (NaN,",
+                "not a place",
+            ),
+            ("(2.944, 10.77, 0.0)", "(1e12, 10.77, 0.0)", "not a place"),
+            (
+                "(3.925, 11.46), rotation: 180",
+                "(3.925, 11.46), rotation: NaN",
+                "rotation",
+            ),
+            (
+                "line: ColdWater",
+                "line: HotWater",
+                "two pipes for HotWater",
+            ),
+            (
+                "\"heating_pipe\", thickness",
+                "\"rebar\", thickness",
+                "heating pipes",
+            ),
+            ("watts: 9600", "watts: -9600", "impossible numbers"),
+            ("peak_share: 0.35", "peak_share: -5", "impossible numbers"),
+            (
+                "height: 1.45, modules",
+                "height: NaN, modules",
+                "not a place",
+            ),
+        ] {
+            let error = askersund_error(from, to);
+            assert!(error.contains(problem), "{to}: {error}");
         }
     }
 

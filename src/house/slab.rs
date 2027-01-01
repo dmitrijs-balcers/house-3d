@@ -52,6 +52,9 @@ impl SlabEntry {
         types: &HashMap<String, SlabType>,
         materials: &HashMap<String, Material>,
     ) -> Result<Slab, String> {
+        if !self.top.is_finite() {
+            return Err("a slab has no height".into());
+        }
         let slab_type = self
             .type_name
             .map(|name| {
@@ -79,6 +82,16 @@ impl SlabEntry {
 impl Slab {
     pub(crate) fn heating_pipe_depth(&self) -> Option<f32> {
         layer::heating_pipe_depth(&self.layers)
+    }
+
+    // why: pipes that fall towards the sewer do not fit into the concrete, but can lie in the insulation and the ground below
+    pub(crate) fn concrete_bottom(&self) -> f32 {
+        let concrete = if self.layers.is_empty() {
+            self.thickness
+        } else {
+            layer::thickness_above_insulation(&self.layers)
+        };
+        self.top - concrete
     }
 
     pub(crate) fn panel(&self) -> Panel {
@@ -147,6 +160,8 @@ mod tests {
     fn layers_give_the_thickness_and_a_slab_without_them_needs_one() {
         assert!((thickness("type: \"base\"").unwrap() - 0.6).abs() < 1e-5);
         assert_eq!(thickness("thickness: 0.3"), Ok(0.3));
-        assert!(thickness("").unwrap_err().contains("thickness"));
+        for wrong in ["", "thickness: 0", "thickness: -1", "thickness: NaN"] {
+            assert!(thickness(wrong).unwrap_err().contains("thickness"));
+        }
     }
 }

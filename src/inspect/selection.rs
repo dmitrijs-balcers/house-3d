@@ -23,6 +23,16 @@ const SAME_DIRECTION_COSINE: f32 = 0.999;
 #[derive(Resource, Default, PartialEq)]
 pub(crate) struct Selection(pub(crate) Option<Paintable>);
 
+impl Selection {
+    pub(crate) fn is_of(&self, installation: Installation) -> bool {
+        self.0 == Some(Paintable::Installation(installation))
+    }
+
+    pub(crate) fn toggle(&mut self, installation: Installation) {
+        self.0 = (!self.is_of(installation)).then_some(Paintable::Installation(installation));
+    }
+}
+
 // why: a click selects parts of the house only while no tool of the land needs it
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClickMode {
@@ -112,7 +122,7 @@ fn deselect(mut selection: ResMut<Selection>) {
 
 // why: another view or style may hide the selected part, but electrics are drawn anew in each
 fn deselect_hidden(mut selection: ResMut<Selection>) {
-    if selection.0 != Some(Paintable::Installation(Installation::Electrics)) {
+    if !selection.is_of(Installation::Electrics) {
         selection.set_if_neq(Selection(None));
     }
 }

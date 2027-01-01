@@ -6,6 +6,7 @@ pub(crate) mod listing;
 pub(crate) mod neighbor;
 pub(crate) mod offer;
 pub(crate) mod parcel;
+mod pipe_route;
 pub(crate) mod road;
 pub(crate) mod scene;
 pub(crate) mod site;
@@ -18,6 +19,11 @@ pub(crate) mod tree;
 pub(crate) mod tree_bar;
 pub(crate) mod tree_look;
 pub(crate) mod tree_model;
+pub(crate) mod utilities;
+mod utilities_model;
+mod utilities_panel;
+mod utilities_places;
+mod utilities_plan;
 
 use crate::{
     files,
@@ -26,6 +32,7 @@ use crate::{
         offer::Offer,
         parcel::Parcel,
         survey::{SURVEY_FILE, Survey},
+        utilities::{Connections, UtilitiesFile},
     },
     view::{
         camera::{self, Surroundings},
@@ -145,6 +152,8 @@ pub fn plugin(app: &mut App) {
         facts::plugin,
         tree_bar::plugin,
         listing::plugin,
+        utilities::plugin,
+        utilities_model::plugin,
     ));
 }
 
@@ -175,6 +184,8 @@ fn load(
     commands.remove_resource::<Land>();
     commands.remove_resource::<Ground>();
     commands.remove_resource::<Offer>();
+    commands.remove_resource::<UtilitiesFile>();
+    commands.remove_resource::<Connections>();
 
     let Some(folder) = &folder.0 else {
         surroundings.set_if_neq(Surroundings::Lawn);
@@ -184,6 +195,7 @@ fn load(
     match read(&path) {
         Ok((land, ground)) => {
             offer::load(folder, &mut commands);
+            utilities::load(folder, &mut commands);
             commands.insert_resource(land);
             commands.insert_resource(ground);
             commands.spawn((LandRoot, Transform::default()));
@@ -391,6 +403,28 @@ mod tests {
         let under_house = ground.graded.height(Vec2::new(5.0, -3.0));
         assert!((under_house - place.pad.level).abs() < 1e-3);
         assert!(is_saved);
+    }
+
+    #[test]
+    fn connections_follow_the_house_and_leave_with_the_land() {
+        let (mut app, folder) = app_on_land("connections");
+        app.add_plugins(utilities::plugin);
+        let street = "Street(operator: \"A\", price_per_cubic_meter: 2, at: Some((-20, 0)))";
+        let sewer = street.replace("at:", "main_depth: 2, at:");
+        let text = format!("(water: {street}, sewage: {sewer})");
+        files::replace_file(&folder.join("utilities.ron"), &text).unwrap();
+        app.insert_resource(LandFolder(Some(folder.clone())));
+        app.update();
+        let plan = |app: &App| format!("{:?}", app.world().resource::<Connections>());
+        let before = plan(&app);
+        assert!(before.contains("route"), "{before}");
+        app.world_mut().resource_mut::<Site>().position = Vec2::new(5.0, -3.0);
+        app.update();
+        assert_ne!(plan(&app), before);
+        app.insert_resource(LandFolder(None));
+        app.update();
+        assert!(!app.world().contains_resource::<Connections>());
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

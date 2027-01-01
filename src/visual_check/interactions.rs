@@ -12,7 +12,9 @@ use crate::{
         selection::{ClickMode, Selection},
         wall_role::WallTypes,
     },
-    installations::{circuit_hover::CircuitRow, electrics, ventilation_panel::VentilationTab},
+    installations::{
+        circuit_hover::CircuitRow, plumbing_panel::PlumbingTab, ventilation_panel::VentilationTab,
+    },
     land::{
         Land, LandFolder,
         site::{HousePlace, Site},
@@ -45,8 +47,9 @@ const VIEW: URect = URect {
     min: UVec2::new(0, 300),
     max: UVec2::new(780, 720),
 };
-const TABS: [&str; 9] = [
-    "3D", "Plan", "Costs", "Land", "Listing", "Summary", "Circuits", "Unit", "Rooms",
+const TABS: [&str; 11] = [
+    "3D", "Plan", "Costs", "Land", "Listing", "Summary", "Circuits", "Unit", "Rooms", "Fixtures",
+    "Outside",
 ];
 
 struct Test {
@@ -140,6 +143,11 @@ const TESTS: &[Test] = &[
         name: "click-installation-tabs",
         opening: ASKERSUND,
         run: installation_tabs,
+    },
+    Test {
+        name: "click-plumbing-tabs",
+        opening: ASKERSUND,
+        run: plumbing_tabs,
     },
     Test {
         name: "click-land-tabs",
@@ -252,12 +260,14 @@ fn toggle_twice<R: Resource + PartialEq>(
 
 fn switches_of_the_show_menu(stage: &mut Stage) -> Result {
     let electrics = Selection(Some(Paintable::Installation(Installation::Electrics)));
+    let plumbing = Selection(Some(Paintable::Installation(Installation::Plumbing)));
     stage.click("Show")?;
     toggle_twice(stage, "Roofs", &Roofs::Hidden, &Roofs::Shown)?;
     // why: with the roofs shown, no open door can be seen from outside
     stage.click("Roofs")?;
     toggle_twice(stage, "Open doors", &Doors::Open, &Doors::Closed)?;
     toggle_twice(stage, "Electrics", &electrics, &Selection(None))?;
+    toggle_twice(stage, "Water and sewage", &plumbing, &Selection(None))?;
     toggle_twice(stage, "Wall types", &WallTypes::Shown, &WallTypes::Hidden)?;
     stage.click("Wall types")?;
     stage.click("Hide the wall types")?;
@@ -582,7 +592,7 @@ fn hovered_circuit(stage: &mut Stage) -> Result {
     stage.click("Show")?;
     stage.click("Electrics")?;
     expect(
-        electrics::is_shown(stage.get::<Selection>()?),
+        stage.get::<Selection>()?.is_of(Installation::Electrics),
         "the electrics are not shown",
     )?;
     stage.click("Circuits")?;
@@ -608,6 +618,28 @@ fn installation_tabs(stage: &mut Stage) -> Result {
     expect_state(stage, &VentilationTab::Rooms, "Rooms")?;
     stage.click("Unit")?;
     expect_state(stage, &VentilationTab::Unit, "Unit")
+}
+
+fn plumbing_tabs(stage: &mut Stage) -> Result {
+    stage.click("Show")?;
+    stage.click("Water and sewage")?;
+    expect(
+        stage.get::<Selection>()?.is_of(Installation::Plumbing),
+        "the water and sewage pipes are not shown",
+    )?;
+    for (name, tab, text) in [
+        ("Fixtures", PlumbingTab::Fixtures, "Hot water"),
+        ("Outside", PlumbingTab::Outside, "Outside"),
+        ("Summary", PlumbingTab::Summary, "Checks"),
+    ] {
+        stage.click(name)?;
+        expect_state(stage, &tab, name)?;
+        expect(
+            stage.is_shown(text),
+            format!("{name:?} does not show {text:?}"),
+        )?;
+    }
+    Ok(())
 }
 
 fn land_tabs(stage: &mut Stage) -> Result {

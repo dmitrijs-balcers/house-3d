@@ -1,6 +1,6 @@
 use crate::{
     geometry::{
-        outline::Outline,
+        outline::{Outline, distance_to_any},
         placement::at_level,
         polygon::{area_around, grid_points, nearest_on_side, pairs},
     },
@@ -288,17 +288,7 @@ pub(crate) struct Pad {
 
 impl Pad {
     pub(crate) fn distance_to(&self, point: Vec2) -> f32 {
-        (self.distance_to_building(point) - PAD_MARGIN_METERS).max(0.0)
-    }
-
-    fn distance_to_building(&self, point: Vec2) -> f32 {
-        if self.outlines.iter().any(|outline| outline.contains(point)) {
-            return 0.0;
-        }
-        self.outlines
-            .iter()
-            .map(|outline| outline.distance_to(point))
-            .fold(f32::INFINITY, f32::min)
+        (distance_to_any(&self.outlines, point) - PAD_MARGIN_METERS).max(0.0)
     }
 
     fn area(&self) -> Option<Rect> {
@@ -388,7 +378,7 @@ impl Earthworks {
         let to_driveway = (self.driveway.as_ref())
             .and_then(|driveway| driveway.nearest(point))
             .map_or(f32::INFINITY, |(distance, _)| distance);
-        self.pad.distance_to_building(point).min(to_driveway)
+        distance_to_any(&self.pad.outlines, point).min(to_driveway)
     }
 
     fn reaches(&self) -> impl Iterator<Item = Reach> {

@@ -23,6 +23,7 @@ pub(crate) struct WithoutEdges;
 pub(crate) enum Installation {
     HeatPump,
     Ventilation,
+    Plumbing,
     Electrics,
     Appliance(usize),
 }

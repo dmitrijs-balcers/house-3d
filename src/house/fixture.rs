@@ -8,6 +8,7 @@ use crate::{
         House, HouseRoot,
         paintable::{Installation, Paintable},
     },
+    installations::drains::DrainSize,
     surfaces::surface::{Surface, Surfaces},
 };
 use bevy::{
@@ -67,6 +68,20 @@ enum FixtureKind {
     Television,
     Toilet,
     Wardrobe,
+}
+
+pub(crate) struct WaterUse {
+    pub(crate) name: &'static str,
+    pub(crate) taps: Taps,
+    pub(crate) drain: DrainSize,
+    // why: where the water pipes end, above the floor
+    pub(crate) tap_height: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Taps {
+    Cold,
+    ColdAndHot { hot_liters_per_second: f32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -229,15 +244,14 @@ impl Part {
 }
 
 impl Fixture {
-    pub(crate) fn uses_water(&self) -> bool {
-        matches!(
-            self.kind,
-            FixtureKind::Bathtub
-                | FixtureKind::LaundryTower
-                | FixtureKind::Shower
-                | FixtureKind::Sink
-                | FixtureKind::Toilet
-        )
+    pub(crate) fn water_use(&self) -> Option<WaterUse> {
+        self.kind.water_use()
+    }
+
+    // why: pipes come out of the floor behind a fixture, beside its back
+    pub(crate) fn place_behind(&self, to_right: f32, from_back: f32) -> Vec2 {
+        let back = -self.size().y / 2.0;
+        placement::placed(&self.transform(), Vec2::new(to_right, back + from_back))
     }
 
     // why: a lamp above a table or a socket behind a bench does not feed them
@@ -389,6 +403,44 @@ impl Fixture {
 }
 
 impl FixtureKind {
+    fn water_use(self) -> Option<WaterUse> {
+        let water_use = |name, taps, drain, tap_height| {
+            Some(WaterUse {
+                name,
+                taps,
+                drain,
+                tap_height,
+            })
+        };
+        // why: flows are from annex 3 of LBN 221-15, rows 2, 4, 6 and 10
+        let mixer = |hot_liters_per_second| Taps::ColdAndHot {
+            hot_liters_per_second,
+        };
+        match self {
+            Self::Bathtub => water_use("Bathtub", mixer(0.18), DrainSize::Mm50, 0.6),
+            Self::LaundryTower => water_use("Washing machine", Taps::Cold, DrainSize::Mm50, 0.6),
+            Self::Shower => water_use("Shower", mixer(0.09), DrainSize::Mm50, 1.1),
+            Self::Sink => water_use("Sink", mixer(0.09), DrainSize::Mm50, 0.55),
+            Self::Toilet => water_use("Toilet", Taps::Cold, DrainSize::Mm110, 0.2),
+            Self::Armchair
+            | Self::Bed
+            | Self::Chair
+            | Self::CoffeeTable
+            | Self::Counter
+            | Self::Dresser
+            | Self::Fridge
+            | Self::Hob
+            | Self::LoungeChair
+            | Self::MediaUnit
+            | Self::PendantLamp
+            | Self::Plant
+            | Self::Sofa
+            | Self::Table
+            | Self::Television
+            | Self::Wardrobe => None,
+        }
+    }
+
     fn usual_size(self) -> Vec2 {
         let (width, depth) = match self {
             Self::Armchair => (0.821, 0.986),
