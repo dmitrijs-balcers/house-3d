@@ -12,8 +12,9 @@ use crate::{
     },
     surfaces::surface::{Surface, Surfaces},
     view::{
-        camera::{Orbit, View},
+        camera::{CameraSystems, View},
         layers::LAWN_LAYER,
+        orbit::Orbit,
     },
 };
 use bevy::{
@@ -62,7 +63,8 @@ pub fn plugin(app: &mut App) {
                 move_land
                     .run_if(resource_exists_and_changed::<HousePlace>)
                     .after(LandSystems::Place)
-                    .before(LandSystems::Grade),
+                    .before(LandSystems::Grade)
+                    .before(CameraSystems::Place),
                 grade.in_set(LandSystems::Grade),
                 (drape_terrain, drape_boundary)
                     .run_if(resource_exists_and_changed::<Ground>)
@@ -143,7 +145,7 @@ fn move_land(
     view: Res<View>,
     mut previous: Local<Option<Isometry3d>>,
     land: Single<(&mut Transform, Ref<LandRoot>)>,
-    camera: Single<(&mut Orbit, &mut Transform), Without<LandRoot>>,
+    mut orbit: Single<&mut Orbit>,
 ) {
     let (mut land, root) = land.into_inner();
     let to_house = place.to_house();
@@ -153,9 +155,7 @@ fn move_land(
         && *view == View::Orbit
         && !root.is_added()
     {
-        let (mut orbit, mut transform) = camera.into_inner();
         orbit.carry(to_house * previous.inverse());
-        *transform = orbit.transform(*view);
     }
 }
 

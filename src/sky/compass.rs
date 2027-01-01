@@ -1,7 +1,7 @@
 use crate::{
     sky::{Sky, SkySystems, clockwise_radians},
     ui::{tooltip::spawn_tooltip_above, widget},
-    view::camera::{Orbit, View},
+    view::{camera::View, orbit::Orbit},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
 
@@ -164,12 +164,10 @@ fn face_north(
     compass: Query<(), With<Compass>>,
     sky: Res<Sky>,
     view: Res<View>,
-    camera: Single<(&mut Orbit, &mut Transform)>,
+    mut orbit: Single<&mut Orbit>,
 ) {
     if compass.contains(activated.entity) && *view == View::Orbit {
-        let (mut orbit, mut transform) = camera.into_inner();
         orbit.face(sky.north);
-        *transform = orbit.transform(*view);
     }
 }
 

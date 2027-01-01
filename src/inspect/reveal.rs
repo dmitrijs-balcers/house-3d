@@ -8,7 +8,10 @@ use crate::{
     inspect::selection::{Deselect, Selection},
     surfaces::surface::Surfaces,
     ui::widget,
-    view::{camera::View, layers::Scenery},
+    view::{
+        camera::{CameraSystems, View},
+        layers::Scenery,
+    },
 };
 use bevy::{
     camera::visibility::{RenderLayers, VisibilitySystems},
@@ -154,6 +157,7 @@ pub fn plugin(app: &mut App) {
                     .or_eager(resource_exists_and_changed::<House>),
             )
             .after(Deselect)
+            .after(CameraSystems::Place)
             .before(widget::Style)
             .before(UiSystems::Prepare)
             .before(VisibilitySystems::VisibilityPropagate)

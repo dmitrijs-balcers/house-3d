@@ -18,6 +18,7 @@ use crate::{
     land::{Land, LandSystems, site::HousePlace},
     sky::{clock::Clock, orbits::Horizon},
     ui::widget,
+    view::camera::CameraSystems,
 };
 use bevy::{camera::visibility::VisibilitySystems, math::DVec2, prelude::*, ui::UiSystems};
 
@@ -86,6 +87,7 @@ pub fn plugin(app: &mut App) {
             PostUpdate,
             SkySystems
                 .after(Turn)
+                .after(CameraSystems::Place)
                 .before(widget::Style)
                 .before(UiSystems::Prepare)
                 .before(TransformSystems::Propagate)

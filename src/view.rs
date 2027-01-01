@@ -1,5 +1,6 @@
 pub(crate) mod camera;
 pub(crate) mod layers;
+pub(crate) mod orbit;
 pub(crate) mod shading;
 
 use bevy::prelude::*;

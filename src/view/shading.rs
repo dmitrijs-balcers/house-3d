@@ -1,4 +1,4 @@
-use crate::view::camera::View;
+use crate::view::camera::{CameraSystems, View};
 use bevy::{
     anti_alias::smaa::Smaa,
     core_pipeline::prepass::{DepthPrepass, NormalPrepass},
@@ -25,7 +25,12 @@ const SMALLEST_REACH_METERS: f32 = 0.01;
 pub(crate) struct ShadingSystems;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PostUpdate, shade_corners.in_set(ShadingSystems));
+    app.add_systems(
+        PostUpdate,
+        shade_corners
+            .in_set(ShadingSystems)
+            .after(CameraSystems::Place),
+    );
 }
 
 // why: the house stands at the origin, and effects fade with this so that none of them pops up

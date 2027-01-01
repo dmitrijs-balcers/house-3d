@@ -1,6 +1,9 @@
-use crate::ui::widget;
+use crate::{
+    ui::widget,
+    view::orbit::{MAX_DISTANCE, Orbit},
+};
 use bevy::{
-    camera::ScalingMode,
+    camera::{CameraUpdateSystems, visibility::VisibilitySystems},
     core_pipeline::tonemapping::Tonemapping,
     input::{
         common_conditions::input_just_pressed,
@@ -10,38 +13,12 @@ use bevy::{
     prelude::*,
     render::view::NoIndirectDrawing,
 };
-use std::{
-    f32::consts::{FRAC_PI_2, FRAC_PI_4},
-    mem,
-};
+use std::mem;
 
 const VIEW_KEY: KeyCode = KeyCode::KeyP;
-const ORBIT_RADIANS_PER_PIXEL: f32 = 0.005;
-const PAN_METERS_PER_PIXEL_AT_ONE_METER: f32 = 0.001;
-const ZOOM_PER_LINE: f32 = 0.1;
 // why: trackpads report scrolling in pixels, mouse wheels in lines
 const PIXELS_PER_LINE: f32 = 100.0;
-const MIN_DISTANCE: f32 = 1.0;
-const MAX_DISTANCE: f32 = 100.0;
 const MAX_LAND_DISTANCE: f32 = 400.0;
-// why: from here on the plan would show less than the whole house, or the house too small to read
-const LOST_HOUSE_METERS: f32 = 20.0;
-const LOST_HOUSE_DISTANCE: f32 = 50.0;
-const START: Orbit = Orbit {
-    target: Vec3::ZERO,
-    yaw: FRAC_PI_4,
-    pitch: 0.6,
-    distance: 27.0,
-};
-// why: from above the tallest trees, which hide the house from anywhere lower
-const LAND_START: Orbit = Orbit {
-    pitch: 1.0,
-    distance: 75.0,
-    ..START
-};
-const MIN_PITCH_ABOVE_FLOOR: f32 = 0.05;
-// why: looking straight down leaves the camera's "up" direction undefined
-const MAX_PITCH: f32 = FRAC_PI_2 - 0.01;
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub(crate) enum View {
@@ -51,7 +28,7 @@ pub(crate) enum View {
 }
 
 impl View {
-    fn toggled(self) -> Self {
+    pub(super) fn toggled(self) -> Self {
         match self {
             Self::Orbit => Self::Plan,
             Self::Plan => Self::Orbit,
@@ -85,8 +62,8 @@ pub(crate) enum Surroundings {
 impl Surroundings {
     fn start(self) -> Orbit {
         match self {
-            Self::Lawn => START,
-            Self::Land => LAND_START,
+            Self::Lawn => Orbit::START,
+            Self::Land => Orbit::LAND_START,
         }
     }
 
@@ -96,6 +73,11 @@ impl Surroundings {
             _ => MAX_DISTANCE,
         }
     }
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum CameraSystems {
+    Place,
 }
 
 pub fn plugin(app: &mut App) {
@@ -110,84 +92,16 @@ pub fn plugin(app: &mut App) {
                 start_over.run_if(resource_changed::<Surroundings>),
             )
                 .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            place
+                .run_if(resource_changed::<View>.or_eager(any_match_filter::<Changed<Orbit>>))
+                .in_set(CameraSystems::Place)
+                .before(CameraUpdateSystems)
+                .before(TransformSystems::Propagate)
+                .before(VisibilitySystems::VisibilityPropagate),
         );
-}
-
-#[derive(Component, Clone, Copy)]
-pub(crate) struct Orbit {
-    target: Vec3,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
-}
-
-impl Orbit {
-    fn rotate(&mut self, pixels: Vec2) {
-        self.yaw -= pixels.x * ORBIT_RADIANS_PER_PIXEL;
-        self.pitch = (self.pitch + pixels.y * ORBIT_RADIANS_PER_PIXEL)
-            .clamp(MIN_PITCH_ABOVE_FLOOR, MAX_PITCH);
-    }
-
-    fn pan_along_floor(&mut self, pixels: Vec2, view: View) {
-        let screen_yaw = match view {
-            View::Orbit => self.yaw,
-            View::Plan => 0.0,
-        };
-        let floor_move = Vec3::new(-pixels.x, 0.0, -pixels.y)
-            * PAN_METERS_PER_PIXEL_AT_ONE_METER
-            * self.distance;
-        self.target += Quat::from_rotation_y(screen_yaw) * floor_move;
-    }
-
-    fn zoom(&mut self, lines: f32, farthest: f32) {
-        self.distance =
-            (self.distance * (-lines * ZOOM_PER_LINE).exp()).clamp(MIN_DISTANCE, farthest);
-    }
-
-    // why: the movement may turn only around the upright axis
-    pub(crate) fn carry(&mut self, movement: Isometry3d) {
-        let (turned, _, _) = movement.rotation.to_euler(EulerRot::YXZ);
-        self.target = movement * self.target;
-        self.yaw += turned;
-    }
-
-    pub(crate) fn face(&mut self, heading: Vec3) {
-        self.yaw = (-heading.x).atan2(-heading.z);
-    }
-
-    fn has_lost_house(&self) -> bool {
-        self.target.length() > LOST_HOUSE_METERS || self.distance > LOST_HOUSE_DISTANCE
-    }
-
-    pub(crate) fn transform(&self, view: View) -> Transform {
-        let (rotation, distance) = match view {
-            View::Orbit => (
-                Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0),
-                self.distance,
-            ),
-            // why: without perspective the height changes nothing, but a low camera would cut off walls
-            View::Plan => (Quat::from_rotation_x(-FRAC_PI_2), MAX_DISTANCE),
-        };
-        Transform::from_translation(self.target + rotation * Vec3::Z * distance)
-            .with_rotation(rotation)
-    }
-
-    fn projection(&self, view: View) -> Projection {
-        match view {
-            View::Orbit => PerspectiveProjection::default().into(),
-            View::Plan => OrthographicProjection {
-                scaling_mode: ScalingMode::FixedVertical {
-                    viewport_height: self.visible_height_at_target(),
-                },
-                ..OrthographicProjection::default_3d()
-            }
-            .into(),
-        }
-    }
-
-    fn visible_height_at_target(&self) -> f32 {
-        2.0 * self.distance * (PerspectiveProjection::default().fov / 2.0).tan()
-    }
 }
 
 fn spawn(mut commands: Commands) {
@@ -195,22 +109,14 @@ fn spawn(mut commands: Commands) {
         Camera3d::default(),
         // why: keeps colors true, while Bevy's default needs an extra lookup texture
         Tonemapping::KhronosPbrNeutral,
-        START.transform(View::default()),
-        START,
+        Orbit::START,
         // why: without it the walk wander-turaida-5, which is by day, ends with stray triangles in Bevy 0.20.1
         NoIndirectDrawing,
     ));
 }
 
-fn start_over(
-    surroundings: Res<Surroundings>,
-    view: Res<View>,
-    camera: Single<(&mut Orbit, &mut Transform, &mut Projection)>,
-) {
-    let (mut orbit, mut transform, mut projection) = camera.into_inner();
-    *orbit = surroundings.start();
-    *transform = orbit.transform(*view);
-    *projection = orbit.projection(*view);
+fn start_over(surroundings: Res<Surroundings>, mut orbit: Single<&mut Orbit>) {
+    **orbit = surroundings.start();
 }
 
 fn toggle_view(mut view: ResMut<View>) {
@@ -227,7 +133,7 @@ pub(crate) fn control(
     view: Res<View>,
     surroundings: Res<Surroundings>,
     mut far_from_house: Local<Option<Orbit>>,
-    camera: Single<(&mut Orbit, &mut Transform, &mut Projection)>,
+    mut orbit: Single<&mut Orbit>,
 ) {
     let right = buttons.pressed(MouseButton::Right);
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -242,16 +148,15 @@ pub(crate) fn control(
         return;
     }
 
-    let (mut orbit, mut transform, mut projection) = camera.into_inner();
     // why: the plan shows only the house, which may be out of sight on the land
     if *surroundings == Surroundings::Land && view.is_changed() {
         match *view {
             View::Plan if orbit.has_lost_house() => {
-                *far_from_house = Some(mem::replace(&mut *orbit, START));
+                *far_from_house = Some(mem::replace(&mut **orbit, Orbit::START));
             }
             View::Orbit => {
                 if let Some(before) = far_from_house.take() {
-                    *orbit = before;
+                    **orbit = before;
                 }
             }
             View::Plan => {}
@@ -267,6 +172,10 @@ pub(crate) fn control(
         MouseScrollUnit::Pixel => scrolled / PIXELS_PER_LINE,
     };
     orbit.zoom(lines, surroundings.farthest(*view));
+}
+
+fn place(view: Res<View>, camera: Single<(&Orbit, &mut Transform, &mut Projection)>) {
+    let (orbit, mut transform, mut projection) = camera.into_inner();
     *transform = orbit.transform(*view);
     *projection = orbit.projection(*view);
 }
@@ -274,104 +183,44 @@ pub(crate) fn control(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input::InputPlugin;
 
-    const ORBIT: Orbit = Orbit {
-        target: Vec3::ZERO,
-        yaw: 0.0,
-        pitch: 0.6,
-        distance: 14.0,
-    };
-
-    #[test]
-    fn camera_looks_at_target_from_its_distance() {
-        let transform = ORBIT.transform(View::Orbit);
-        let to_target = ORBIT.target - transform.translation;
-
-        assert!((to_target.length() - ORBIT.distance).abs() < 1e-4);
-        assert!(transform.forward().dot(to_target.normalize()) > 0.9999);
+    fn placed(app: &mut App) -> (Transform, bool) {
+        let world = app.world_mut();
+        let mut cameras = world.query::<(&Transform, &Projection)>();
+        let (transform, projection) = cameras.single(world).unwrap();
+        let has_perspective = matches!(projection, Projection::Perspective(_));
+        (*transform, has_perspective)
     }
 
     #[test]
-    fn camera_faces_the_heading_it_is_turned_to() {
-        for heading in [Vec3::NEG_Z, Vec3::X, Vec3::new(-0.6, 0.0, 0.8)] {
-            let mut orbit = ORBIT;
-            orbit.face(heading);
-            let forward = orbit.transform(View::Orbit).forward().with_y(0.0);
-            assert!(forward.normalize().abs_diff_eq(heading, 1e-5));
-        }
-    }
+    fn camera_is_placed_only_when_its_orbit_or_the_view_changes() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, InputPlugin, plugin))
+            .init_resource::<HoverMap>();
+        app.update();
+        let start = placed(&mut app);
+        assert_eq!(start, (Orbit::START.transform(View::Orbit), true));
 
-    #[test]
-    fn extreme_drags_keep_camera_above_floor() {
-        for vertical_drag in [-1e6, 1e6] {
-            let mut orbit = ORBIT;
-            orbit.rotate(Vec2::new(0.0, vertical_drag));
-            assert!(orbit.transform(View::Orbit).translation.y > 0.0);
-        }
-    }
+        let world = app.world_mut();
+        let mut transforms = world.query_filtered::<&mut Transform, With<Orbit>>();
+        let elsewhere = Transform::from_xyz(1.0, 2.0, 3.0);
+        *transforms.single_mut(world).unwrap() = elsewhere;
+        app.update();
+        assert_eq!(placed(&mut app).0, elsewhere);
 
-    #[test]
-    fn panning_never_leaves_the_floor() {
-        let mut orbit = ORBIT;
-        orbit.rotate(Vec2::new(300.0, 100.0));
-        orbit.pan_along_floor(Vec2::new(50.0, -80.0), View::Orbit);
+        let world = app.world_mut();
+        let mut orbits = world.query::<&mut Orbit>();
+        let mut orbit = orbits.single_mut(world).unwrap();
+        orbit.rotate(Vec2::new(40.0, 0.0));
+        let turned = orbit.transform(View::Orbit);
+        app.update();
+        assert_eq!(placed(&mut app), (turned, true));
 
-        assert!(orbit.target.length() > 0.0);
-        assert!(orbit.target.y.abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn scrolling_up_zooms_in_until_the_limit() {
-        let mut orbit = ORBIT;
-        orbit.zoom(1.0, MAX_DISTANCE);
-        assert!(orbit.distance < ORBIT.distance);
-
-        orbit.zoom(1000.0, MAX_DISTANCE);
-        assert!((orbit.distance - MIN_DISTANCE).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn plan_view_shows_x_to_the_right_and_plan_y_downwards() {
-        let mut orbit = ORBIT;
-        orbit.rotate(Vec2::new(300.0, 100.0));
-        let transform = orbit.transform(View::Plan);
-
-        assert!(transform.right().abs_diff_eq(Vec3::X, 1e-5));
-        assert!(transform.up().abs_diff_eq(Vec3::NEG_Z, 1e-5));
+        app.insert_resource(View::Plan);
+        app.update();
+        let (transform, has_perspective) = placed(&mut app);
         assert!(transform.forward().abs_diff_eq(Vec3::NEG_Y, 1e-5));
-    }
-
-    #[test]
-    fn carried_camera_sees_the_moved_land_as_before() {
-        let mut orbit = ORBIT;
-        orbit.rotate(Vec2::new(300.0, 100.0));
-        let movement = Isometry3d::new(Vec3::new(7.0, -0.4, 3.0), Quat::from_rotation_y(0.7));
-        let before = Transform::from_isometry(movement) * orbit.transform(View::Orbit);
-        orbit.carry(movement);
-        let after = orbit.transform(View::Orbit);
-
-        assert!(after.translation.abs_diff_eq(before.translation, 1e-4));
-        assert!(after.rotation.angle_between(before.rotation) < 1e-3);
-    }
-
-    #[test]
-    fn panning_in_plan_view_ignores_yaw() {
-        let mut orbit = ORBIT;
-        orbit.rotate(Vec2::new(300.0, 0.0));
-        orbit.pan_along_floor(Vec2::new(-50.0, 0.0), View::Plan);
-
-        assert!(orbit.target.x > 0.0);
-        assert!(orbit.target.z.abs() < 1e-6);
-    }
-
-    #[test]
-    fn leaving_plan_view_restores_the_orbit_camera() {
-        let mut orbit = ORBIT;
-        orbit.rotate(Vec2::new(300.0, 100.0));
-        let before = orbit.transform(View::Orbit);
-        orbit.pan_along_floor(Vec2::ZERO, View::Plan);
-        orbit.zoom(0.0, MAX_DISTANCE);
-
-        assert_eq!(orbit.transform(View::Orbit.toggled().toggled()), before);
+        assert!(!has_perspective);
     }
 }

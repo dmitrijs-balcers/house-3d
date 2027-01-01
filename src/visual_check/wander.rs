@@ -8,7 +8,10 @@ use crate::{
         wall_role::WallTypes,
     },
     land::tree::ClearedPlants,
-    view::camera::{Orbit, PlanStyle, View},
+    view::{
+        camera::{PlanStyle, View},
+        orbit::Orbit,
+    },
     visual_check::{
         ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems,
         picture::Picture,

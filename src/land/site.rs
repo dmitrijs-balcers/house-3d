@@ -14,7 +14,10 @@ use crate::{
         survey::Tree,
     },
     ui::{icon::Icon, widget},
-    view::camera::{self, View},
+    view::{
+        camera::{self, View},
+        orbit::Orbit,
+    },
 };
 use bevy::{
     camera::visibility::VisibilitySystems, picking::hover::HoverMap, prelude::*, ui::UiSystems,
@@ -412,7 +415,8 @@ fn drag_house(
     hovered: Res<HoverMap>,
     interface: Query<(), With<Node>>,
     window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<(&Camera, &Transform)>,
+    view: Res<View>,
+    camera: Single<(&Camera, &Orbit)>,
     ground: Res<Ground>,
     place: Res<HousePlace>,
     mut site: ResMut<Site>,
@@ -424,9 +428,12 @@ fn drag_house(
         }
         return;
     }
+    let (camera, orbit) = *camera;
+    // why: the transform of the camera does not know yet how this frame zooms or turns
+    let transform = orbit.transform(*view);
     let Some(under_cursor) = window
         .cursor_position()
-        .and_then(|cursor| place.point_under(cursor, *camera, &ground.natural))
+        .and_then(|cursor| place.point_under(cursor, (camera, &transform), &ground.natural))
     else {
         return;
     };

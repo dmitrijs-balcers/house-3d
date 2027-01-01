@@ -235,16 +235,15 @@ mod tests {
         },
         sky,
         surfaces::surface::Surfaces,
-        view::{
-            camera::{Orbit, View},
-            layers::LAWN_LAYER,
-        },
+        view::{camera::View, layers::LAWN_LAYER, orbit::Orbit},
     };
     use bevy::{
-        camera::visibility::RenderLayers,
+        camera::{RenderTargetInfo, visibility::RenderLayers},
         input::{
             ButtonState, InputPlugin,
             keyboard::{Key, KeyboardInput, NativeKey},
+            mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+            touch::TouchPhase,
         },
         light::DirectionalLightShadowMap,
         picking::{
@@ -403,6 +402,80 @@ mod tests {
         let under_house = ground.graded.height(Vec2::new(5.0, -3.0));
         assert!((under_house - place.pad.level).abs() < 1e-3);
         assert!(is_saved);
+    }
+
+    #[test]
+    fn a_dragged_house_keeps_the_grabbed_point_under_the_cursor_on_a_slope() {
+        const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
+        const MOST_PIXELS_APART: f32 = 0.5;
+        let (mut app, folder) = app_on_land("drag");
+        let world = app.world_mut();
+        // why: without a renderer nothing else tells the camera the size of its picture
+        let mut cameras = world.query::<(&mut Camera, &Projection)>();
+        let (mut camera, projection) = cameras.single_mut(world).unwrap();
+        let mut projection = projection.clone();
+        projection.update(SIZE.x, SIZE.y);
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(RenderTargetInfo {
+            physical_size: SIZE.as_uvec2(),
+            scale_factor: 1.0,
+        });
+        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+        let window = windows.single(world).unwrap();
+        world.insert_resource(ClickMode::MoveHouse);
+        let point_at = |app: &mut App, cursor: Vec2| {
+            let mut window = app.world_mut().get_mut::<Window>(window).unwrap();
+            window.resolution.set(SIZE.x, SIZE.y);
+            window.set_cursor_position(Some(cursor));
+        };
+
+        let grabbed_at = SIZE / 2.0 + Vec2::new(30.0, 20.0);
+        point_at(&mut app, grabbed_at);
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window,
+        });
+        app.update();
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<(&Camera, &Transform), With<Orbit>>();
+        let camera = cameras.single(world).unwrap();
+        let place = world.resource::<HousePlace>();
+        let ground = &world.resource::<Ground>().natural;
+        let point = place.point_under(grabbed_at, camera, ground).unwrap();
+        // why: the house stands still in the world, so the grabbed point of it does too
+        let grabbed = place.to_house() * ground.on_surface(point, 0.0);
+        let start = place.clone();
+
+        for (step, lines) in [
+            (Vec2::new(-40.0, 15.0), 0.0),
+            (Vec2::new(-90.0, 30.0), 0.0),
+            (Vec2::new(-90.0, 30.0), 2.0),
+            (Vec2::new(70.0, -35.0), -1.0),
+        ] {
+            let cursor = grabbed_at + step;
+            point_at(&mut app, cursor);
+            app.world_mut().write_message(MouseWheel {
+                unit: MouseScrollUnit::Line,
+                x: 0.0,
+                y: lines,
+                window,
+                phase: TouchPhase::Moved,
+            });
+            app.update();
+            let (camera, transform) = cameras.single(app.world()).unwrap();
+            let shown = camera
+                .world_to_viewport(&(*transform).into(), grabbed)
+                .unwrap();
+            assert!(
+                shown.distance(cursor) < MOST_PIXELS_APART,
+                "{shown} {cursor}"
+            );
+            let place = app.world().resource::<HousePlace>();
+            let climbed = (place.floor() - start.floor()).abs();
+            assert!(climbed > 0.1, "{climbed}");
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
