@@ -6,8 +6,8 @@ PATH="$PWD/scripts/visual_stubs:$HOME/.cargo/bin:$PATH"
 export PATH
 output=target/visual
 references=visual/references
-# why: more at once would only wait for the same GPU
-at_once=4
+# why: six already keep the GPU busy, and more would only wait for it
+at_once=6
 
 usage() {
     echo 'usage: scripts/visual.sh check [NAME...] | approve [NAME...] | list' >&2

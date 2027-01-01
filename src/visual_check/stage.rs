@@ -58,8 +58,8 @@ use std::{
 
 pub(super) const SIZE: UVec2 = UVec2::new(1280, 800);
 const FRAME: Duration = Duration::from_micros(16_667);
-// why: a card gets its size one frame after its text, and its scroll bar one more frame later
-const QUIET_FRAMES: u8 = 4;
+// why: a card gets its size one frame after its text and its scroll bar one later, so the third has nothing new
+const QUIET_FRAMES: u8 = 3;
 // why: the first run after a build once took over 12 seconds to get its shaders
 const LONGEST_WAIT: Duration = Duration::from_secs(45);
 const LONGEST_READBACK_FRAMES: usize = 20;
@@ -527,6 +527,10 @@ impl Stage {
     pub(super) fn click_at(&mut self, position: Vec2) -> Result {
         self.send_move(position)?;
         self.update()?;
+        self.click_in_place()
+    }
+
+    fn click_in_place(&mut self) -> Result {
         self.press(MouseButton::Left, ButtonState::Pressed)?;
         self.press(MouseButton::Left, ButtonState::Released)
     }
@@ -735,7 +739,7 @@ impl Stage {
 
     pub(super) fn click_control(&mut self, control: &Control) -> Result {
         let control = self.point_at(control)?;
-        self.click_at(control.area.center())?;
+        self.click_in_place()?;
         self.clicked_controls.insert(control.name);
         Ok(())
     }

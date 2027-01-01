@@ -18,10 +18,13 @@ use crate::{
         clashes::{Run, System},
         equipment::{Equipment, Finish},
         heat_pump::HeatPump,
-        heating_layout::{self, HeatedRoom, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright},
+        heating_layout::{
+            self, HeatedRoom, Layout, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright,
+        },
     },
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
+use std::sync::{Mutex, PoisonError};
 
 const PORT_SPACING_METERS: f32 = 0.05;
 pub(crate) const MANIFOLD_DEPTH_METERS: f32 = 0.12;
@@ -42,6 +45,9 @@ const SUPPLY_COLOR: Color = Color::srgb(0.9, 0.2, 0.12);
 const RETURN_COLOR: Color = Color::srgb(0.12, 0.4, 0.9);
 // why: real pipes are too thin to see from outside the house
 const SHOWN_RADIUS_METERS: f32 = 0.013;
+
+// why: enough to go back and forth between the houses, while a file edited by hand may give any number
+const REMEMBERED_LAYOUTS: usize = 4;
 
 struct Bar {
     height: f32,
@@ -88,20 +94,14 @@ impl FloorHeating {
                 radius: pipe.radius,
             })
         });
-        let layout = heating_layout::lay(&Site {
-            foundation: &seen_outline(&foundation.outline),
-            rooms: &(house.rooms.iter())
-                .map(|room| HeatedRoom {
-                    name: room.name.clone(),
-                    outline: seen_outline(&room.outline),
-                })
-                .collect::<Vec<_>>(),
-            uprights: &uprights.collect::<Vec<_>>(),
-            ports: |number, loops| {
-                let offset = f32::from(number) * PORT_SPACING_METERS;
-                let width = f32::from(loops) * PORT_SPACING_METERS;
-                [&SUPPLY_BAR, &RETURN_BAR].map(|bar| bar.at(port_x(offset, width, bar)).xz())
-            },
+        let rooms = house.rooms.iter().map(|room| HeatedRoom {
+            name: room.name.clone(),
+            outline: seen_outline(&room.outline),
+        });
+        let layout = layout_for(Site {
+            foundation: seen_outline(&foundation.outline),
+            rooms: rooms.collect(),
+            uprights: uprights.collect(),
         });
         let in_slab = |point: Vec2| manifold.transform_point(at_level(point, level));
         Some(Self {
@@ -209,6 +209,25 @@ impl FloorHeating {
         }
         Ok(manifold)
     }
+}
+
+fn ports(number: u16, loops: u16) -> [Vec2; 2] {
+    let offset = f32::from(number) * PORT_SPACING_METERS;
+    let width = f32::from(loops) * PORT_SPACING_METERS;
+    [&SUPPLY_BAR, &RETURN_BAR].map(|bar| bar.at(port_x(offset, width, bar)).xz())
+}
+
+// why: one click on a finish reads the house twice, and laying the same loops again took most of that time
+fn layout_for(site: Site) -> Layout {
+    static NEWEST_FIRST: Mutex<Vec<(Site, Layout)>> = Mutex::new(Vec::new());
+    let mut remembered = NEWEST_FIRST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, layout)) = remembered.iter().find(|(before, _)| *before == site) {
+        return layout.clone();
+    }
+    let layout = heating_layout::lay(&site, ports);
+    remembered.truncate(REMEMBERED_LAYOUTS - 1);
+    remembered.insert(0, (site, layout.clone()));
+    layout
 }
 
 fn port_x(offset: f32, width: f32, bar: &Bar) -> f32 {

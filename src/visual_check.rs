@@ -89,11 +89,11 @@ fn fail_if_blank(picture: &Picture, name: &str) -> Result {
 pub fn run() -> ExitCode {
     let mut names = env::args().skip(1).peekable();
     if names.peek().is_none() {
-        let all = scenes::names()
-            .chain(interactions::names())
+        // why: the script starts them in this order, and a long check that starts last would run alone
+        let others = interactions::names()
             .chain(camera_move::names())
-            .map(str::to_owned)
-            .chain(wander::names());
+            .chain(scenes::names());
+        let all = wander::names().chain(others.map(str::to_owned));
         for name in all.chain([interactions::COVERAGE.to_owned()]) {
             println!("{name}");
         }

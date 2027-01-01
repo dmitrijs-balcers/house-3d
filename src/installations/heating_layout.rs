@@ -7,7 +7,11 @@ use bevy::{
     platform::collections::{HashMap, HashSet},
     prelude::*,
 };
-use std::{cmp::Reverse, collections::BinaryHeap, iter, mem};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BinaryHeap},
+    iter, mem,
+};
 
 // why: pipes run along the sides of square cells, so this is also the least distance between two of them
 const CELL_METERS: f32 = 0.05;
@@ -129,17 +133,19 @@ impl Cells {
     }
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct HeatedRoom {
     pub(crate) name: String,
     pub(crate) outline: Outline,
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Upright {
     pub(crate) at: Vec2,
     pub(crate) radius: f32,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Layout {
     // why: in the order of the ports, each from its supply to its return
     pub(crate) loops: Vec<Vec<Vec2>>,
@@ -147,13 +153,15 @@ pub(crate) struct Layout {
 }
 
 // why: places are seen from the manifold, whose ports lie along x near y = 0
-pub(crate) struct Site<'a> {
-    pub(crate) foundation: &'a Outline,
-    pub(crate) rooms: &'a [HeatedRoom],
-    pub(crate) uprights: &'a [Upright],
-    // why: the supply and the return of a loop, by its number and the count of loops
-    pub(crate) ports: fn(u16, u16) -> [Vec2; 2],
+#[derive(PartialEq)]
+pub(crate) struct Site {
+    pub(crate) foundation: Outline,
+    pub(crate) rooms: Vec<HeatedRoom>,
+    pub(crate) uprights: Vec<Upright>,
 }
+
+// why: the supply and the return of a loop, by its number and the count of loops
+pub(crate) type Ports = fn(u16, u16) -> [Vec2; 2];
 
 struct Section {
     room: usize,
@@ -265,7 +273,7 @@ fn nodes_of(cells: &Cells) -> Cells {
 
 impl Ground {
     fn new(site: &Site, loops: i32) -> Self {
-        let area = cells_around(site.foundation);
+        let area = cells_around(&site.foundation);
         let clears_uprights = |cell: &IVec2| {
             site.uprights.iter().all(|upright| {
                 let to_middle = (middle(*cell) - upright.at).abs();
@@ -274,7 +282,7 @@ impl Ground {
             })
         };
         let is_beside_fan = |cell: &IVec2| cell.x.abs() > loops + 1 || cell.y.abs() >= FAN_CELLS;
-        let inside = cells_inside(site.foundation, SLAB_EDGE_GAP_METERS);
+        let inside = cells_inside(&site.foundation, SLAB_EDGE_GAP_METERS);
         let free = Cells::of(area, inside.filter(is_beside_fan).filter(clears_uprights));
         let middles =
             (site.rooms.iter()).flat_map(|room| cells_inside(&room.outline, OPEN_FLOOR_METERS));
@@ -320,14 +328,15 @@ impl Ground {
     // why: with these costs each of the many searches for a lead goes almost straight to its room
     fn costs_to(&self, floor: &Cells) -> Vec<i32> {
         let mut costs = vec![i32::MAX; self.nodes.is_in.len() * DIRECTIONS.len()];
-        let mut open = BinaryHeap::new();
-        let mut reach = |open: &mut BinaryHeap<_>, cost: i32, node: IVec2, direction: u8| {
+        // why: few costs are open at once, so a list for each is much faster than sorting every place
+        let mut open: BTreeMap<i32, Vec<(IVec2, u8)>> = BTreeMap::new();
+        let mut reach = |open: &mut BTreeMap<_, Vec<_>>, cost: i32, node: IVec2, direction: u8| {
             let best = self
                 .state(node, direction)
                 .and_then(|state| costs.get_mut(state));
             if let Some(best) = best.filter(|best| cost < **best) {
                 *best = cost;
-                open.push((Reverse(cost), node.to_array(), direction));
+                open.entry(cost).or_default().push((node, direction));
             }
         };
         for node in floor.iter() {
@@ -335,24 +344,21 @@ impl Ground {
                 reach(&mut open, 0, node, direction);
             }
         }
-        while let Some((Reverse(cost), node, direction)) = open.pop() {
-            let node = IVec2::from(node);
-            let Some(&step) = DIRECTIONS.get(usize::from(direction)) else {
-                continue;
-            };
-            let from = node - step;
-            if !self.can_step(from, step) {
-                continue;
-            }
-            for (earlier, &before) in (0..).zip(&DIRECTIONS) {
-                if before != -step {
-                    let turn = if earlier == direction { 0 } else { TURN_COST };
-                    reach(
-                        &mut open,
-                        cost + self.floor_cost(node) + turn,
-                        from,
-                        earlier,
-                    );
+        while let Some((cost, reached)) = open.pop_first() {
+            for (node, direction) in reached {
+                let Some(&step) = DIRECTIONS.get(usize::from(direction)) else {
+                    continue;
+                };
+                let from = node - step;
+                if !self.can_step(from, step) {
+                    continue;
+                }
+                let straight = cost + self.floor_cost(node);
+                for (earlier, &before) in (0..).zip(&DIRECTIONS) {
+                    if before != -step {
+                        let turn = if earlier == direction { 0 } else { TURN_COST };
+                        reach(&mut open, straight + turn, from, earlier);
+                    }
                 }
             }
         }
@@ -763,7 +769,7 @@ pub(crate) fn length(path: &[Vec2]) -> f32 {
     pairs(path).map(|(from, to)| from.distance(to)).sum()
 }
 
-fn lay_sections(site: &Site, counts: &[usize]) -> (Layout, Vec<usize>) {
+fn lay_sections(site: &Site, ports: Ports, counts: &[usize]) -> (Layout, Vec<usize>) {
     let loops = i32::try_from(counts.iter().sum::<usize>()).unwrap_or_default();
     let ground = &Ground::new(site, loops);
     let area = ground.free.area;
@@ -786,7 +792,7 @@ fn lay_sections(site: &Site, counts: &[usize]) -> (Layout, Vec<usize>) {
             })
         })
         .collect();
-    let mut leads = best_leads(ground, site.rooms, &sections).unwrap_or_default();
+    let mut leads = best_leads(ground, &site.rooms, &sections).unwrap_or_default();
     leads.sort_by_key(|lead| lead.path.first().map(|cell| cell.x));
     let filled: Vec<(usize, Vec<IVec2>)> = (leads.iter().enumerate())
         .filter_map(|(number, lead)| {
@@ -804,7 +810,7 @@ fn lay_sections(site: &Site, counts: &[usize]) -> (Layout, Vec<usize>) {
     let (long, short): (Vec<_>, Vec<_>) = (0..)
         .zip(filled)
         .map(|(number, (room, corners))| {
-            let [supply, back] = (site.ports)(number, count);
+            let [supply, back] = ports(number, count);
             let away = corners.first().map_or(0, |corner| corner.y.signum());
             let fan_start = Vec2::Y * FAN_START_METERS * IVec2::new(0, away).as_vec2().y;
             let path: Vec<Vec2> = [supply, supply.with_y(0.0) + fan_start]
@@ -834,7 +840,7 @@ fn lay_sections(site: &Site, counts: &[usize]) -> (Layout, Vec<usize>) {
     (layout, long.into_iter().map(|(room, _)| room).collect())
 }
 
-pub(crate) fn lay(site: &Site) -> Layout {
+pub(crate) fn lay(site: &Site, ports: Ports) -> Layout {
     let least_count = |room: &HeatedRoom| {
         let corners = room.outline.points().iter();
         let to_room = corners
@@ -849,7 +855,7 @@ pub(crate) fn lay(site: &Site) -> Layout {
     let mut counts: Vec<usize> = site.rooms.iter().map(least_count).collect();
     let mut round = 1;
     loop {
-        let (layout, long) = lay_sections(site, &counts);
+        let (layout, long) = lay_sections(site, ports, &counts);
         // why: a loop that stays too long is left out, and its room is reported as cold
         if long.is_empty() || round == SPLITTING_ROUNDS {
             return layout;
@@ -872,14 +878,14 @@ mod tests {
                 outline: (*outline).clone(),
             })
             .collect();
-        lay(&Site {
-            foundation: &rectangle(Vec2::new(-8.0, -0.4), Vec2::new(8.0, 12.0)),
-            rooms: &rooms,
-            uprights,
-            ports: |number, loops| {
-                let x = (f32::from(number) - f32::from(loops) / 2.0) * 0.05;
-                [Vec2::new(x, 0.02), Vec2::new(x + 0.025, -0.02)]
-            },
+        let site = Site {
+            foundation: rectangle(Vec2::new(-8.0, -0.4), Vec2::new(8.0, 12.0)),
+            rooms,
+            uprights: uprights.to_vec(),
+        };
+        lay(&site, |number, loops| {
+            let x = (f32::from(number) - f32::from(loops) / 2.0) * 0.05;
+            [Vec2::new(x, 0.02), Vec2::new(x + 0.025, -0.02)]
         })
     }
 

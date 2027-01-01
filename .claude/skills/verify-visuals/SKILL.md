@@ -11,7 +11,7 @@ Repeat these steps until everything is clean.
 
     scripts/visual.sh check
 
-It takes about 2 minutes once built, and longer when it has to build first. Give the command a limit of 10 minutes, or run it in the background. While fixing one thing, name the checks: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Finish with a run of everything, because `click-every-control` runs only then.
+It takes about 100 seconds once built, and longer when it has to build first. Give the command a limit of 10 minutes, or run it in the background. While fixing one thing, name the checks: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Finish with a run of everything, because `click-every-control` runs only then.
 
 The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps by day, then turns everything off and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
 

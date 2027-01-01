@@ -4,6 +4,9 @@ use bevy::{
 };
 
 const CHANNELS: usize = 4;
+const EVERY_SECOND_CHANNEL: u32 = 0x00FF_00FF;
+
+type Pixel = [u8; CHANNELS];
 
 pub fn plugin(app: &mut App) {
     // why: after the events are written but before the image first reaches the GPU
@@ -55,28 +58,34 @@ fn mip_chain(full_size: Vec<u8>, size: Extent3d) -> (u32, Vec<u8>) {
 }
 
 fn halved(pixels: &[u8], width: usize, height: usize) -> Vec<u8> {
-    let value = |x: usize, y: usize, channel| {
-        let pixel = y.min(height - 1) * width + x.min(width - 1);
-        u16::from(
-            pixels
-                .get(pixel * CHANNELS + channel)
-                .copied()
-                .unwrap_or_default(),
-        )
+    let (pixels, _) = pixels.as_chunks::<CHANNELS>();
+    let row = |y: usize| {
+        let start = y.min(height - 1) * width;
+        pixels.get(start..start + width).unwrap_or_default()
     };
-    let mut smaller = Vec::with_capacity(pixels.len() / 4);
-    for y in (0..(height / 2).max(1)).map(|row| row * 2) {
-        for x in (0..(width / 2).max(1)).map(|column| column * 2) {
-            smaller.extend((0..CHANNELS).map(|channel| {
-                let sum = value(x, y, channel)
-                    + value(x + 1, y, channel)
-                    + value(x, y + 1, channel)
-                    + value(x + 1, y + 1, channel);
-                u8::try_from(sum / 4).unwrap_or(u8::MAX)
-            }));
+    let (half_width, half_height) = ((width / 2).max(1), (height / 2).max(1));
+    let mut smaller = Vec::with_capacity(half_width * half_height * CHANNELS);
+    for y in 0..half_height {
+        let pairs = row(2 * y).chunks(2).zip(row(2 * y + 1).chunks(2));
+        for (upper, lower) in pairs.take(half_width) {
+            smaller.extend_from_slice(&average(upper, lower));
         }
     }
     smaller
+}
+
+// why: adding two channels at a time within one number takes a fifth of the time, and every start waits for it
+fn average(upper: &[Pixel], lower: &[Pixel]) -> Pixel {
+    let ([a, .., b] | [a @ b], [c, .., d] | [c @ d]) = (upper, lower) else {
+        return Pixel::default();
+    };
+    let pixels = [a, b, c, d].map(|pixel| u32::from_le_bytes(*pixel));
+    let [even, odd] = [0, 8].map(|shift| {
+        let channels = pixels.map(|pixel| (pixel >> shift) & EVERY_SECOND_CHANNEL);
+        let sum: u32 = channels.iter().sum();
+        ((sum / 4) & EVERY_SECOND_CHANNEL) << shift
+    });
+    (even | odd).to_le_bytes()
 }
 
 #[cfg(test)]
