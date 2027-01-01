@@ -1,11 +1,13 @@
 use crate::{
     house::{
-        House,
-        paintable::{Finish, Paintable, WithoutEdges},
+        House, HouseRoot,
+        paintable::{Paintable, WithoutEdges},
         roof::RoofPart,
-        slab::Slab,
     },
-    inspect::selection::{Deselect, Selection},
+    inspect::{
+        exposure::Exposure,
+        selection::{Deselect, Selection},
+    },
     surfaces::surface::Surfaces,
     ui::widget,
     view::{
@@ -34,76 +36,6 @@ pub(crate) struct Replaced;
 // why: roof parts get their visibility anew on every update, so layers hide the parts instead
 pub(crate) fn replaced() -> impl Bundle {
     (Replaced, RenderLayers::none())
-}
-
-pub(crate) fn uncover_rooms(
-    parts: &Query<(Entity, &Paintable), With<RoofPart>>,
-    commands: &mut Commands,
-) {
-    for (entity, part) in parts {
-        if *part != Paintable::Finish(Finish::FlatRoof) {
-            commands.entity(entity).insert(replaced());
-        }
-    }
-}
-
-// why: shows the pipes in the foundation under clear concrete
-pub(crate) fn open_slabs(
-    house: &House,
-    clear_depth: impl Fn(&Slab) -> Option<f32>,
-    root: Entity,
-    parts: &Query<(Entity, &Paintable), Without<Revealed>>,
-    surfaces: &Surfaces,
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) -> Result {
-    for (entity, &part) in parts {
-        let is_opened = match part {
-            Paintable::Floor(_) => true,
-            Paintable::Slab(number) => {
-                (house.slabs.get(number)).is_some_and(|slab| clear_depth(slab).is_some())
-            }
-            Paintable::Wall(_)
-            | Paintable::Lining(_)
-            | Paintable::Finish(_)
-            | Paintable::Installation(_) => false,
-        };
-        if is_opened {
-            commands.entity(entity).insert(replaced());
-        }
-    }
-    let clear_concrete = materials.add(StandardMaterial {
-        base_color: CLEAR_CONCRETE_COLOR,
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 0.95,
-        ..default()
-    });
-    for (number, slab) in house.slabs.iter().enumerate() {
-        let Some(depth) = clear_depth(slab) else {
-            continue;
-        };
-        let below = slab.outline.solid_mesh_below(slab.thickness - depth);
-        commands.spawn((
-            Revealed,
-            Paintable::Slab(number),
-            Mesh3d(meshes.add(slab.surface.wrap(below)?)),
-            surfaces.material(slab.surface),
-            Transform::from_xyz(0.0, slab.top - depth, 0.0),
-            ChildOf(root),
-        ));
-        commands.spawn((
-            Revealed,
-            Paintable::Slab(number),
-            // why: the shadow of clear concrete would darken the pipes in it
-            NotShadowCaster,
-            Mesh3d(meshes.add(slab.outline.solid_mesh_below(depth))),
-            MeshMaterial3d(clear_concrete.clone()),
-            Transform::from_xyz(0.0, slab.top, 0.0),
-            ChildOf(root),
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn in_color(
@@ -141,14 +73,17 @@ pub(crate) fn seen_through_house(
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 struct Restore;
 
-// why: these systems run when the selection, the view or the house changes, after the previous part is closed
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+struct Expose;
+
+// why: these systems run when the selection, the view or the house changes, after the house is cut open for them
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Reveal;
 
 pub fn plugin(app: &mut App) {
     app.configure_sets(
         PostUpdate,
-        (Restore, Reveal)
+        (Restore, Expose, Reveal)
             .chain()
             .run_if(
                 // why: a new view changes the selection too, and both changes must count as one
@@ -163,8 +98,11 @@ pub fn plugin(app: &mut App) {
             .before(VisibilitySystems::VisibilityPropagate)
             .before(TransformSystems::Propagate),
     )
-    .configure_sets(PostUpdate, Reveal.run_if(resource_exists::<House>))
-    .add_systems(PostUpdate, restore.in_set(Restore));
+    .configure_sets(
+        PostUpdate,
+        (Expose, Reveal).run_if(resource_exists::<House>),
+    )
+    .add_systems(PostUpdate, (restore.in_set(Restore), apply.in_set(Expose)));
 }
 
 fn restore(
@@ -181,4 +119,86 @@ fn restore(
     for mut visibility in &mut scenery {
         visibility.set_if_neq(Visibility::Inherited);
     }
+}
+
+fn apply(
+    selection: Res<Selection>,
+    house: Res<House>,
+    view: Res<View>,
+    root: Single<Entity, With<HouseRoot>>,
+    parts: Query<(Entity, &Paintable, Has<RoofPart>), Without<Revealed>>,
+    mut scenery: Query<&mut Visibility, With<Scenery>>,
+    surfaces: Res<Surfaces>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) -> Result {
+    let is_drawn = |installation| selection.is_of(installation);
+    let exposure = Exposure::of(&selection, is_drawn, &house, *view);
+    spawn_clear_slabs(
+        &exposure,
+        &house,
+        *root,
+        &surfaces,
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+    )?;
+    for (entity, &part, is_roof_part) in &parts {
+        if exposure.hides(part, is_roof_part) {
+            commands.entity(entity).insert(replaced());
+        }
+    }
+    if exposure.is_scenery_hidden {
+        for mut visibility in &mut scenery {
+            *visibility = Visibility::Hidden;
+        }
+    }
+    Ok(())
+}
+
+// why: shows the pipes in the foundation under clear concrete
+fn spawn_clear_slabs(
+    exposure: &Exposure,
+    house: &House,
+    root: Entity,
+    surfaces: &Surfaces,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Result {
+    if exposure.opened_slabs.is_empty() {
+        return Ok(());
+    }
+    let clear_concrete = materials.add(StandardMaterial {
+        base_color: CLEAR_CONCRETE_COLOR,
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    for (number, slab) in house.slabs.iter().enumerate() {
+        let Some(&depth) = exposure.opened_slabs.get(&number) else {
+            continue;
+        };
+        let below = slab.outline.solid_mesh_below(slab.thickness - depth);
+        commands.spawn((
+            Revealed,
+            Paintable::Slab(number),
+            Mesh3d(meshes.add(slab.surface.wrap(below)?)),
+            surfaces.material(slab.surface),
+            Transform::from_xyz(0.0, slab.top - depth, 0.0),
+            ChildOf(root),
+        ));
+        commands.spawn((
+            Revealed,
+            Paintable::Slab(number),
+            // why: the shadow of clear concrete would darken the pipes in it
+            NotShadowCaster,
+            Mesh3d(meshes.add(slab.outline.solid_mesh_below(depth))),
+            MeshMaterial3d(clear_concrete.clone()),
+            Transform::from_xyz(0.0, slab.top, 0.0),
+            ChildOf(root),
+        ));
+    }
+    Ok(())
 }

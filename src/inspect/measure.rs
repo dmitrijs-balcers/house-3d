@@ -60,7 +60,7 @@ fn extent(part: Paintable, house: &House) -> Option<String> {
         Paintable::Finish(finish @ Finish::Doors) => {
             return Some(openings(house, "All inside doors", finish));
         }
-        Paintable::Installation(_) => return None,
+        Paintable::Installation(_) | Paintable::Fixture(_) => return None,
     };
     Some(with_area(label, square_meters))
 }

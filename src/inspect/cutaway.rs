@@ -12,7 +12,7 @@ use crate::{
         reveal::{self, Reveal, Revealed},
         selection::Selection,
     },
-    view::{camera::View, layers::Scenery},
+    view::camera::View,
 };
 use bevy::{camera::visibility::VisibilitySystems, mesh::MeshMergeError, prelude::*};
 
@@ -53,9 +53,10 @@ impl<'a> Cutaway<'a> {
             Paintable::Finish(Finish::Ceiling) => {
                 house.roofs.iter().filter_map(Roof::ceiling_panel).collect()
             }
-            Paintable::Floor(_) | Paintable::Finish(_) | Paintable::Installation(_) => {
-                house.roofs.iter().flat_map(Roof::slope_panels).collect()
-            }
+            Paintable::Floor(_)
+            | Paintable::Finish(_)
+            | Paintable::Installation(_)
+            | Paintable::Fixture(_) => house.roofs.iter().flat_map(Roof::slope_panels).collect(),
         };
         Some(Self { panels, layers })
     }
@@ -77,7 +78,7 @@ fn takes_place_of(selected: Paintable, part: Paintable) -> bool {
 
 #[derive(Component)]
 #[require(Revealed)]
-pub(crate) struct LayerBlock {
+struct LayerBlock {
     idle: Handle<StandardMaterial>,
 }
 
@@ -120,7 +121,6 @@ fn open(
     camera: Single<&Transform, With<Camera3d>>,
     root: Single<(Entity, &Transform), With<HouseRoot>>,
     parts: Query<(Entity, &Paintable), Without<Revealed>>,
-    mut scenery: Query<&mut Visibility, With<Scenery>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -135,12 +135,6 @@ fn open(
     };
     if *view == View::Plan {
         return Ok(());
-    }
-    // why: the house stands on its slabs and the lawn covers them
-    if matches!(selected, Paintable::Slab(_)) {
-        for mut visibility in &mut scenery {
-            *visibility = Visibility::Hidden;
-        }
     }
     for (entity, &part) in &parts {
         if takes_place_of(selected, part) {

@@ -1,6 +1,8 @@
 pub(crate) mod build_up;
 mod costs;
 pub(crate) mod cutaway;
+mod dress;
+mod exposure;
 mod measure;
 mod picker;
 pub(crate) mod reveal;
@@ -14,6 +16,7 @@ use bevy::prelude::*;
 pub fn plugin(app: &mut App) {
     app.add_plugins((
         wall_role::plugin,
+        dress::plugin,
         wall_legend::plugin,
         selection::plugin,
         reveal::plugin,

@@ -9,7 +9,6 @@ use crate::{
         fixture::Fixture,
         paintable::{Installation, Paintable, WithoutEdges},
         price::{Estimate, Euros},
-        roof::RoofPart,
         wall::Wall,
     },
     inspect::{
@@ -428,25 +427,31 @@ impl Route<'_> {
 }
 
 pub(crate) fn shown_routes<'a>(selection: &Selection, house: &'a House) -> Vec<Route<'a>> {
+    (selection.0).map_or_else(Vec::new, |selected| routes_to(selected, house))
+}
+
+pub(crate) fn routes_to(part: Paintable, house: &House) -> Vec<Route<'_>> {
     let Some(electrics) = &house.electrics else {
         return Vec::new();
     };
-    let Some(Paintable::Installation(selected)) = selection.0 else {
-        return Vec::new();
-    };
-    let areas: Vec<Outline> = match selected {
-        Installation::Electrics => return electrics.routes().collect(),
-        Installation::HeatPump => (house.heat_pump.iter())
+    let areas: Vec<Outline> = match part {
+        Paintable::Installation(Installation::Electrics) => return electrics.routes().collect(),
+        Paintable::Installation(Installation::HeatPump) => (house.heat_pump.iter())
             .flat_map(HeatPump::footprints)
             .map(|(_, outline)| outline)
             .collect(),
-        Installation::Plumbing => return Vec::new(),
-        Installation::Ventilation => (house.ventilation.iter())
+        Paintable::Installation(Installation::Ventilation) => (house.ventilation.iter())
             .map(|ventilation| ventilation.footprint().1)
             .collect(),
-        Installation::Appliance(number) => (house.fixtures.get(number).into_iter())
+        Paintable::Fixture(number) => (house.fixtures.get(number).into_iter())
             .map(Fixture::outline)
             .collect(),
+        Paintable::Installation(Installation::Plumbing)
+        | Paintable::Wall(_)
+        | Paintable::Lining(_)
+        | Paintable::Floor(_)
+        | Paintable::Slab(_)
+        | Paintable::Finish(_) => return Vec::new(),
     };
     electrics.routes_into(&areas).collect()
 }
@@ -515,7 +520,6 @@ fn show_cables(
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
-    roof_parts: Query<(Entity, &Paintable), With<RoofPart>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -533,7 +537,6 @@ fn show_cables(
     let Some(selected) = selection.0.filter(|_| !routes.is_empty()) else {
         return Ok(());
     };
-    reveal::uncover_rooms(&roof_parts, &mut commands);
     for route in &routes {
         if let Some(mesh) = merged(route.cables().map(|cable| CABLE.mesh(cable)))? {
             let color = route.circuit.kind().color();
@@ -721,7 +724,7 @@ mod tests {
             };
             let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
                 .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
-                .map(|(number, _)| names(Paintable::Installation(Installation::Appliance(number))))
+                .map(|(number, _)| names(Paintable::Fixture(number)))
                 .collect();
             appliances.sort();
             assert_eq!(

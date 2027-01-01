@@ -11,11 +11,12 @@ use crate::{
         opening::Opening,
         paintable::{Installation, Paintable},
         price::{Estimate, Euros},
-        roof::{Roof, RoofPart},
+        roof::Roof,
+        slab::Slab,
         wall::{Wall, WallRole},
     },
     inspect::{
-        reveal::{self, Reveal, Revealed},
+        reveal::{self, Reveal},
         selection::Selection,
     },
     installations::{
@@ -27,7 +28,6 @@ use crate::{
         ventilation::{Ventilation, roof_heights},
         water_grid::{PITCH_METERS, WaterGrid},
     },
-    surfaces::surface::Surfaces,
     ui::{details::Details, link::Link},
     view::camera::View,
 };
@@ -519,6 +519,11 @@ impl Plumbing {
         self.entry.footprint()
     }
 
+    pub(crate) fn clear_depth(&self, slab: &Slab) -> Option<f32> {
+        let has_pipes = slab.outline.contains(self.entry.place.translation.xz());
+        has_pipes.then_some(CLEAR_TOP_METERS.min(slab.thickness))
+    }
+
     pub(crate) fn runs(&self, house: &House) -> Vec<Run> {
         let mains = Run {
             system: System::Water,
@@ -864,9 +869,6 @@ fn show_pipes(
     selection: Res<Selection>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
-    roof_parts: Query<(Entity, &Paintable), With<RoofPart>>,
-    parts: Query<(Entity, &Paintable), Without<Revealed>>,
-    surfaces: Res<Surfaces>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -877,21 +879,6 @@ fn show_pipes(
     let Some(plumbing) = &house.plumbing else {
         return Ok(());
     };
-    reveal::uncover_rooms(&roof_parts, &mut commands);
-    let entry = plumbing.entry.place.translation.xz();
-    reveal::open_slabs(
-        &house,
-        |slab| {
-            let has_pipes = slab.outline.contains(entry);
-            has_pipes.then_some(CLEAR_TOP_METERS.min(slab.thickness))
-        },
-        *root,
-        &parts,
-        &surfaces,
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-    )?;
     for kind in PipeKind::ALL {
         if let Some(mesh) = merged(plumbing.shown_pipes(kind).into_iter())? {
             let pipes = reveal::seen_through_house(
@@ -912,10 +899,7 @@ fn show_pipes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        geometry::tube::sampled,
-        house::{self, slab::Slab},
-    };
+    use crate::{geometry::tube::sampled, house};
 
     fn plumbing(house: &House) -> &Plumbing {
         house.plumbing.as_ref().unwrap()

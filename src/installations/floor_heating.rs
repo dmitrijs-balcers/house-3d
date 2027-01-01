@@ -11,7 +11,7 @@ use crate::{
         slab::Slab,
     },
     inspect::{
-        reveal::{self, Reveal, Revealed},
+        reveal::{self, Reveal},
         selection::Selection,
     },
     installations::{
@@ -20,7 +20,6 @@ use crate::{
         heat_pump::HeatPump,
         heating_layout::{self, HeatedRoom, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright},
     },
-    surfaces::surface::Surfaces,
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
 
@@ -236,8 +235,6 @@ fn show_circuits(
     selection: Res<Selection>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
-    parts: Query<(Entity, &Paintable), Without<Revealed>>,
-    surfaces: Res<Surfaces>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -248,16 +245,6 @@ fn show_circuits(
     let Some(heating) = &house.floor_heating else {
         return Ok(());
     };
-    reveal::open_slabs(
-        &house,
-        Slab::heating_pipe_depth,
-        *root,
-        &parts,
-        &surfaces,
-        &mut commands,
-        &mut meshes,
-        &mut materials,
-    )?;
     let pipe = Tube {
         radius: SHOWN_RADIUS_METERS,
         bend: ROW_SPACING_METERS / 2.0,

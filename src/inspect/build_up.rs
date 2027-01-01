@@ -40,9 +40,10 @@ impl<'a> Section<'a> {
                 }
             }
             Paintable::Finish(Finish::FlatRoof) | Paintable::Slab(_) => Faces::Outdoors,
-            Paintable::Floor(_) | Paintable::Finish(_) | Paintable::Installation(_) => {
-                Faces::OutdoorsAndRoom
-            }
+            Paintable::Floor(_)
+            | Paintable::Finish(_)
+            | Paintable::Installation(_)
+            | Paintable::Fixture(_) => Faces::OutdoorsAndRoom,
         };
         (!layers.is_empty()).then(|| Self {
             title: match faces {
