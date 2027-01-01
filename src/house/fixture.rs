@@ -4,10 +4,7 @@ use crate::{
         placement::{self, on_plan},
         rounded::rounded_block,
     },
-    house::{
-        House, HouseRoot,
-        paintable::{Installation, Paintable},
-    },
+    house::{House, HouseRoot, paintable::Paintable},
     installations::drains::DrainSize,
     surfaces::surface::{Surface, Surfaces},
 };
@@ -961,8 +958,7 @@ fn spawn_fixtures(
     let mut paints = HashMap::new();
     for (number, fixture) in house.fixtures.iter().enumerate() {
         let is_powered = (house.electrics.iter()).any(|electrics| electrics.feeds(fixture));
-        let appliance =
-            is_powered.then_some(Paintable::Installation(Installation::Appliance(number)));
+        let appliance = is_powered.then_some(Paintable::Fixture(number));
         let parts = match fixture.shape() {
             Shape::Parts(parts) => parts,
             Shape::Model(model) => {

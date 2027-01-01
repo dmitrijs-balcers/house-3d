@@ -53,9 +53,10 @@ impl<'a> Cutaway<'a> {
             Paintable::Finish(Finish::Ceiling) => {
                 house.roofs.iter().filter_map(Roof::ceiling_panel).collect()
             }
-            Paintable::Floor(_) | Paintable::Finish(_) | Paintable::Installation(_) => {
-                house.roofs.iter().flat_map(Roof::slope_panels).collect()
-            }
+            Paintable::Floor(_)
+            | Paintable::Finish(_)
+            | Paintable::Installation(_)
+            | Paintable::Fixture(_) => house.roofs.iter().flat_map(Roof::slope_panels).collect(),
         };
         Some(Self { panels, layers })
     }

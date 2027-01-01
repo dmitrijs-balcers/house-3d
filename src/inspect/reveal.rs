@@ -64,7 +64,8 @@ pub(crate) fn open_slabs(
             Paintable::Wall(_)
             | Paintable::Lining(_)
             | Paintable::Finish(_)
-            | Paintable::Installation(_) => false,
+            | Paintable::Installation(_)
+            | Paintable::Fixture(_) => false,
         };
         if is_opened {
             commands.entity(entity).insert(replaced());

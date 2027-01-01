@@ -11,7 +11,7 @@ pub(crate) fn repainted(part: Paintable, house_text: &str, surface: Surface) -> 
         Paintable::Lining(number) => ("walls", number, "lining_surface"),
         Paintable::Floor(number) => ("rooms", number, "floor"),
         Paintable::Slab(number) => ("slabs", number, "surface"),
-        Paintable::Installation(_) => return None,
+        Paintable::Installation(_) | Paintable::Fixture(_) => return None,
         Paintable::Finish(finish) => {
             let field = finish.field();
             return if let Some(finishes) = value_of(&code, house.clone(), "finishes") {

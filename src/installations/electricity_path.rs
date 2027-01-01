@@ -1,8 +1,5 @@
 use crate::{
-    house::{
-        House,
-        paintable::{Installation, Paintable},
-    },
+    house::{House, paintable::Paintable},
     inspect::selection::Selection,
     installations::{
         circuit::Device,
@@ -33,10 +30,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn is_appliance_shown(page: Res<Page>) -> bool {
-    matches!(
-        *page,
-        Page::Part(Paintable::Installation(Installation::Appliance(_)))
-    )
+    matches!(*page, Page::Part(Paintable::Fixture(_)))
 }
 
 fn show_page(selection: Res<Selection>, house: Res<House>, mut body: PanelBody) {

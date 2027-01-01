@@ -11,21 +11,21 @@ pub(crate) enum Paintable {
     Floor(usize),
     Slab(usize),
     Finish(Finish),
+    // why: these two can be selected, but have no surface to choose and no layers
     Installation(Installation),
+    Fixture(usize),
 }
 
 // why: outlining every seam would cover the texture being chosen
 #[derive(Component, Default)]
 pub(crate) struct WithoutEdges;
 
-// why: these can be selected, but have no surface to choose and no layers
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Installation {
     HeatPump,
     Ventilation,
     Plumbing,
     Electrics,
-    Appliance(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,7 +86,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => Some(finishes.frames),
             Self::Finish(Finish::Entrance) => Some(finishes.entrance),
             Self::Finish(Finish::Doors) => Some(finishes.doors),
-            Self::Installation(_) => None,
+            Self::Installation(_) | Self::Fixture(_) => None,
         }
     }
 
@@ -104,7 +104,7 @@ impl Paintable {
             Self::Finish(Finish::Roof | Finish::Trim) => house.gable_layers(),
             Self::Finish(Finish::FlatRoof) => &house.flat_layers,
             Self::Finish(Finish::Ceiling) => &house.ceiling_layers,
-            Self::Finish(_) | Self::Floor(_) | Self::Installation(_) => &[],
+            Self::Finish(_) | Self::Floor(_) | Self::Installation(_) | Self::Fixture(_) => &[],
         }
     }
 
@@ -121,7 +121,8 @@ impl Paintable {
             Self::Floor(_)
             | Self::Slab(_)
             | Self::Finish(Finish::Ceiling)
-            | Self::Installation(_) => NO_ALTERNATIVES,
+            | Self::Installation(_)
+            | Self::Fixture(_) => NO_ALTERNATIVES,
             Self::Finish(Finish::Roof) => ROOFS,
             Self::Finish(Finish::FlatRoof) => FLAT_ROOFS,
             Self::Finish(Finish::Trim | Finish::Entrance) => DARK_PARTS,
@@ -149,7 +150,7 @@ impl Paintable {
             Self::Finish(Finish::Frames) => "Window frames",
             Self::Finish(Finish::Entrance) => "Front door",
             Self::Finish(Finish::Doors) => "Doors",
-            Self::Installation(_) => return None,
+            Self::Installation(_) | Self::Fixture(_) => return None,
         })
     }
 }

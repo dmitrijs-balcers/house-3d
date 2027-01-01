@@ -208,7 +208,7 @@ pub(crate) fn of_part(part: Paintable, house: &House) -> Option<Estimate> {
         }
         Paintable::Installation(Installation::Plumbing) => house.plumbing.as_ref()?.price(house),
         Paintable::Installation(Installation::Electrics) => house.electrics.as_ref()?.price(),
-        Paintable::Installation(Installation::Appliance(_)) => return None,
+        Paintable::Fixture(_) => return None,
     })
 }
 
@@ -357,7 +357,8 @@ fn layered_area(part: Paintable, house: &House) -> Option<f32> {
         Paintable::Finish(Finish::Ceiling) => house.roofs.iter().map(Roof::ceiling_area).sum(),
         Paintable::Floor(_)
         | Paintable::Finish(Finish::Posts | Finish::Frames | Finish::Entrance | Finish::Doors)
-        | Paintable::Installation(_) => return None,
+        | Paintable::Installation(_)
+        | Paintable::Fixture(_) => return None,
     })
 }
 
