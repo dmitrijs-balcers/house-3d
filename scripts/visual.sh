@@ -31,6 +31,8 @@ fi
 cargo build --locked --quiet --features visual-check
 # why: a build of the app in the meantime would replace the program while it runs
 check=target/visual-check
+# why: macOS kills a program whose file was overwritten since it last ran
+rm -f "$check"
 cp target/debug/house-3d "$check"
 
 case $command in

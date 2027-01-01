@@ -33,7 +33,7 @@ enum Motion {
 impl Motion {
     fn apply(self, stage: &mut Stage) -> Result {
         match self {
-            Self::Turn { pixels } => stage.turn_view(Vec2::X * pixels),
+            Self::Turn { pixels } => stage.drag_by(Vec2::X * pixels)?,
             Self::Zoom { lines } => stage.scroll(lines)?,
             Self::Rest => {}
         }

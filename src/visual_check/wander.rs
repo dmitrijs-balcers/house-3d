@@ -1,0 +1,473 @@
+use crate::{
+    debug_info::DebugInfo,
+    files,
+    house::{HouseFile, door::Doors, paintable::Paintable, roof::Roofs},
+    inspect::{
+        reveal::{Replaced, Revealed},
+        selection::Selection,
+        wall_role::WallTypes,
+    },
+    land::tree::ClearedPlants,
+    view::camera::{Orbit, PlanStyle, View},
+    visual_check::{
+        ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems,
+        picture::Picture,
+        picture_path,
+        stage::{Opening, Stage},
+    },
+};
+use bevy::{ecs::component::Mutable, prelude::*};
+use std::{
+    any::type_name,
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
+};
+
+const PREFIX: &str = "wander-";
+const STEPS_ANYWHERE: usize = 100;
+// why: a house or land that loads again takes the traces of earlier steps away with it
+const STEPS_AT_HOME: usize = 50;
+const PROJECT_MENU: &str = "House and land";
+const HOUSES: [&str; 2] = [ASKERSUND.house, MAJA_80.house];
+const CHOICES: [&str; 5] = ["Askersund", "Maja 80", "Turaida", "Baltezers", "No land"];
+const KEYS: [KeyCode; 10] = [
+    KeyCode::KeyC,
+    KeyCode::KeyE,
+    KeyCode::KeyH,
+    KeyCode::KeyM,
+    KeyCode::KeyO,
+    KeyCode::KeyP,
+    KeyCode::KeyT,
+    KeyCode::KeyU,
+    KeyCode::KeyW,
+    KeyCode::Escape,
+];
+const BUTTONS: [MouseButton; 3] = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
+const MOST_ZOOM_LINES: f32 = 10.0;
+// why: no card covers this part of the window, so a click here never presses a button
+const FREE_VIEW: Rect = Rect {
+    min: Vec2::new(300.0, 80.0),
+    max: Vec2::new(780.0, 720.0),
+};
+
+struct Walk {
+    name: &'static str,
+    opening: Opening,
+    house: &'static str,
+    land: &'static str,
+    seeds: [u64; 2],
+}
+
+const WALKS: &[Walk] = &[
+    Walk {
+        name: "askersund",
+        opening: ASKERSUND,
+        house: "Askersund",
+        land: "No land",
+        seeds: [1, 2],
+    },
+    Walk {
+        name: "maja-80",
+        opening: MAJA_80,
+        house: "Maja 80",
+        land: "No land",
+        seeds: [3, 4],
+    },
+    Walk {
+        name: "turaida",
+        opening: TURAIDA,
+        house: "Askersund",
+        land: "Turaida",
+        seeds: [5, 6],
+    },
+    Walk {
+        name: "baltezers",
+        opening: BALTEZERS,
+        house: "Askersund",
+        land: "Baltezers",
+        seeds: [7, 8],
+    },
+];
+
+impl Walk {
+    fn seed_in(&self, check: &str) -> Option<u64> {
+        let seed = check
+            .strip_prefix(PREFIX)?
+            .strip_prefix(self.name)?
+            .strip_prefix('-')?;
+        seed.parse().ok()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    Press(KeyCode),
+    Select(Paintable),
+    Click(Vec2),
+    Drag(MouseButton, Vec2, Vec2),
+    Zoom(f32),
+    SaveAs(&'static str),
+    Open(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    Anywhere,
+    Home,
+}
+
+// why: the same seed must give the same walk on every machine
+struct Random(u64);
+
+impl Random {
+    fn roll(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mixed = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^ (mixed >> 31)
+    }
+
+    fn pick<T: Copy>(&mut self, options: &[T]) -> Option<T> {
+        let count = u64::try_from(options.len()).ok()?;
+        let number = self.roll().checked_rem(count)?;
+        options.get(usize::try_from(number).ok()?).copied()
+    }
+
+    fn whole_between(&mut self, low: f32, high: f32) -> f32 {
+        const SHARES: u16 = 1000;
+        let share = u16::try_from(self.roll() % u64::from(SHARES)).unwrap_or_default();
+        low.lerp(high, f32::from(share) / f32::from(SHARES)).round()
+    }
+
+    fn place(&mut self) -> Vec2 {
+        Vec2::new(
+            self.whole_between(FREE_VIEW.min.x, FREE_VIEW.max.x),
+            self.whole_between(FREE_VIEW.min.y, FREE_VIEW.max.y),
+        )
+    }
+
+    fn step(&mut self, reach: Reach, parts: &[Paintable]) -> Option<Step> {
+        let kinds = match reach {
+            Reach::Anywhere => 14,
+            Reach::Home => 11,
+        };
+        Some(match self.roll() % kinds {
+            0..=4 => Step::Press(self.pick(&KEYS)?),
+            5 | 6 => Step::Select(self.pick(parts)?),
+            7 => Step::Click(self.place()),
+            8 | 9 => Step::Drag(self.pick(&BUTTONS)?, self.place(), self.place()),
+            10 => Step::Zoom(self.whole_between(-MOST_ZOOM_LINES, MOST_ZOOM_LINES)),
+            11 => Step::SaveAs(self.pick(&HOUSES)?),
+            _ => Step::Open(self.pick(&CHOICES)?),
+        })
+    }
+}
+
+type Camera = (Orbit, Transform, Projection);
+
+struct Home {
+    walk: &'static Walk,
+    camera: Camera,
+    picture: Picture,
+}
+
+impl Home {
+    fn of(walk: &'static Walk, stage: &mut Stage) -> Result<Self> {
+        // why: a lawn that comes back is drawn after the house, which decides between faces in the same place
+        for land in ["Turaida", "No land"] {
+            open(stage, land)?;
+        }
+        open_home(walk, stage)?;
+        stage.move_to(FREE_VIEW.center())?;
+        let picture = stage.picture()?;
+        let world = stage.app.world_mut();
+        let mut cameras = world.query::<(&Orbit, &Transform, &Projection)>();
+        let (orbit, transform, projection) = cameras.single(world)?;
+        Ok(Self {
+            walk,
+            camera: (*orbit, *transform, projection.clone()),
+            picture,
+        })
+    }
+
+    fn return_from(&self, reach: Reach, stage: &mut Stage) -> Result {
+        if reach == Reach::Anywhere {
+            open_home(self.walk, stage)?;
+        }
+        let world = stage.app.world_mut();
+        let camera = world
+            .query_filtered::<Entity, With<Orbit>>()
+            .single(world)?;
+        world.entity_mut(camera).insert(self.camera.clone());
+        stage.move_to(FREE_VIEW.center())
+    }
+
+    fn compare(&self, stage: &mut Stage, name: &str) -> Result {
+        let difference = stage.picture()?.difference(&self.picture)?;
+        if difference.changed_pixels == 0 {
+            return Ok(());
+        }
+        let path = picture_path("diff", name);
+        difference.picture.save(&path)?;
+        Err(format!(
+            "{} pixels differ from the start after everything was turned off, see {}",
+            difference.changed_pixels,
+            path.display()
+        )
+        .into())
+    }
+}
+
+fn save_as(house: &str, path: &Path) -> Result {
+    let text = files::read(&Path::new(PROJECT_FOLDER).join(house))?;
+    files::replace_file(path, &text)?;
+    Ok(())
+}
+
+// why: without a window nothing watches the file, and this makes the app read it again in the same way
+fn reload_house(stage: &mut Stage) -> Result {
+    stage
+        .app
+        .world_mut()
+        .resource_mut::<HouseFile>()
+        .set_changed();
+    stage.settle()
+}
+
+fn open(stage: &mut Stage, choice: &str) -> Result {
+    stage.click(PROJECT_MENU)?;
+    stage.click(choice)
+}
+
+fn open_home(walk: &Walk, stage: &mut Stage) -> Result {
+    for house in HOUSES {
+        save_as(house, Path::new(house))?;
+    }
+    open(stage, walk.house)?;
+    open(stage, walk.land)?;
+    reload_house(stage)
+}
+
+// why: a model that loads at another moment must not change which part a seed selects
+fn parts(stage: &mut Stage) -> Vec<Paintable> {
+    let world = stage.app.world_mut();
+    let mut parts: Vec<_> = world.query::<&Paintable>().iter(world).copied().collect();
+    parts.sort_by_cached_key(|part| format!("{part:?}"));
+    parts.dedup();
+    parts
+}
+
+fn take(step: Step, stage: &mut Stage) -> Result {
+    match step {
+        Step::Press(key) => stage.press_key(key),
+        Step::Select(part) => {
+            stage.app.insert_resource(Selection(Some(part)));
+            stage.settle()
+        }
+        Step::Click(place) => {
+            stage.click_at(place)?;
+            stage.settle()
+        }
+        Step::Drag(button, from, to) => stage.drag(button, from, to),
+        Step::Zoom(lines) => {
+            stage.move_to(FREE_VIEW.center())?;
+            stage.zoom_in(lines)
+        }
+        Step::SaveAs(house) => {
+            let path = stage.get::<HouseFile>()?.0.clone();
+            save_as(house, &path)?;
+            reload_house(stage)
+        }
+        Step::Open(choice) => open(stage, choice),
+    }
+}
+
+fn fail_if_unhealthy(stage: &mut Stage) -> Result {
+    fail_on_problems(stage)?;
+    let world = stage.app.world_mut();
+    let camera = world
+        .query_filtered::<&Transform, With<Camera3d>>()
+        .single(world)?;
+    if camera.is_finite() {
+        Ok(())
+    } else {
+        Err(format!("the camera is at {camera:?}").into())
+    }
+}
+
+// why: a change that changes nothing would still make the app clean up, and hide what Escape left behind
+fn reset<R: Resource<Mutability = Mutable> + Default + PartialEq>(world: &mut World) {
+    world.resource_mut::<R>().set_if_neq(R::default());
+}
+
+fn turn_off<R: Resource<Mutability = Mutable> + Default + PartialEq>(stage: &mut Stage) -> Result {
+    reset::<R>(stage.app.world_mut());
+    stage.settle()
+}
+
+fn fail_if_left<C: Component>(stage: &mut Stage) -> Result {
+    let world = stage.app.world_mut();
+    let count = world.query_filtered::<(), With<C>>().iter(world).count();
+    if count == 0 {
+        return Ok(());
+    }
+    let name = type_name::<C>();
+    Err(format!("{count} entities are still {name} after Escape").into())
+}
+
+fn turn_everything_off(stage: &mut Stage) -> Result {
+    stage.press_key(KeyCode::Escape)?;
+    fail_if_left::<Revealed>(stage)?;
+    fail_if_left::<Replaced>(stage)?;
+    turn_off::<View>(stage)?;
+    turn_off::<PlanStyle>(stage)?;
+    turn_off::<WallTypes>(stage)?;
+    turn_off::<Roofs>(stage)?;
+    turn_off::<Doors>(stage)?;
+    turn_off::<ClearedPlants>(stage)?;
+    turn_off::<DebugInfo>(stage)?;
+    fail_if_unhealthy(stage)
+}
+
+fn wander(
+    walk: &'static Walk,
+    check: &str,
+    seed: u64,
+    stage: &mut Stage,
+    steps: &mut Vec<Step>,
+) -> Result {
+    let mut random = Random(seed);
+    let home = Home::of(walk, stage)?;
+    for (reach, count) in [
+        (Reach::Anywhere, STEPS_ANYWHERE),
+        (Reach::Home, STEPS_AT_HOME),
+    ] {
+        for _ in 0..count {
+            let parts = parts(stage);
+            let step = random.step(reach, &parts).ok_or("the house has no parts")?;
+            steps.push(step);
+            take(step, stage)?;
+            fail_if_unhealthy(stage)?;
+        }
+        turn_everything_off(stage)?;
+        home.return_from(reach, stage)?;
+        home.compare(stage, check)?;
+    }
+    Ok(())
+}
+
+fn list(steps: &[Step]) -> String {
+    let lines = (1..).zip(steps);
+    let lines: Vec<_> = lines
+        .map(|(number, step)| format!("      {number:3}. {step:?}"))
+        .collect();
+    lines.join("\n")
+}
+
+fn check_walk(walk: &'static Walk, check: &str, seed: u64) -> Result {
+    let mut steps = Vec::new();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut stage = Stage::open(walk.opening)?;
+        let result = wander(walk, check, seed, &mut stage, &mut steps);
+        if result.is_err() {
+            stage.picture()?.save(&picture_path("failed", check))?;
+        }
+        result
+    }));
+    // why: a panic would end the process before the steps that led to it are printed
+    let problem = match result {
+        Ok(Ok(())) => return Ok(()),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => "the app panicked, see target/visual/log.txt".to_owned(),
+    };
+    Err(format!(
+        "{}\n      with seed {seed} after {} steps:\n{}",
+        problem.trim(),
+        steps.len(),
+        list(&steps)
+    )
+    .into())
+}
+
+pub(super) fn names() -> impl Iterator<Item = String> {
+    WALKS.iter().flat_map(|walk| {
+        walk.seeds
+            .iter()
+            .map(|seed| format!("{PREFIX}{}-{seed}", walk.name))
+    })
+}
+
+// why: a name may end with any seed, so that a walk can be tried without changing the code
+pub(super) fn check(report: &mut Report, name: &str) {
+    for walk in WALKS {
+        if let Some(seed) = walk.seed_in(name) {
+            report.check(name, || check_walk(walk, name, seed));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{collections::HashSet, mem};
+
+    const PARTS: [Paintable; 2] = [Paintable::Wall(0), Paintable::Slab(1)];
+
+    fn steps(seed: u64, reach: Reach) -> Vec<Step> {
+        let mut random = Random(seed);
+        (0..300)
+            .map(|_| random.step(reach, &PARTS).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_seed_always_gives_the_same_steps_and_another_seed_others() {
+        assert_eq!(steps(7, Reach::Anywhere), steps(7, Reach::Anywhere));
+        assert_ne!(steps(7, Reach::Anywhere), steps(8, Reach::Anywhere));
+    }
+
+    #[test]
+    fn a_walk_takes_every_kind_of_step_but_stays_at_home_when_asked() {
+        let kinds = |reach| {
+            let steps = steps(1, reach);
+            steps.iter().map(mem::discriminant).collect::<HashSet<_>>()
+        };
+        assert_eq!(kinds(Reach::Anywhere).len(), 7);
+        assert_eq!(kinds(Reach::Home).len(), 5);
+        let leaves = |step: &Step| matches!(step, Step::SaveAs(_) | Step::Open(_));
+        assert!(!steps(1, Reach::Home).iter().any(leaves));
+    }
+
+    #[test]
+    fn a_reset_counts_as_a_change_only_when_the_value_was_another() {
+        let mut world = World::new();
+        for (view, is_change) in [(View::default(), false), (View::Plan, true)] {
+            world.insert_resource(view);
+            world.clear_trackers();
+            reset::<View>(&mut world);
+            assert_eq!(*world.resource::<View>(), View::default());
+            assert_eq!(world.is_resource_changed::<View>(), is_change, "{view:?}");
+        }
+    }
+
+    #[test]
+    fn places_stay_in_the_free_part_of_the_window() {
+        let mut random = Random(3);
+        assert!((0..300).all(|_| FREE_VIEW.contains(random.place())));
+    }
+
+    #[test]
+    fn a_check_can_be_named_with_any_seed() {
+        let seeds = |name: &str| -> Vec<_> {
+            let seeds = WALKS.iter().filter_map(|walk| walk.seed_in(name));
+            seeds.collect()
+        };
+        assert_eq!(seeds("wander-maja-80-4711"), [4711]);
+        for name in ["wander-maja-80", "wander-askersund-x", "askersund-day"] {
+            assert!(seeds(name).is_empty(), "{name}");
+        }
+        for name in names() {
+            assert_eq!(seeds(&name).len(), 1, "{name}");
+        }
+    }
+}

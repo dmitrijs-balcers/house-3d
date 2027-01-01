@@ -16,6 +16,7 @@ use bevy::{
     },
     input::{
         ButtonState,
+        keyboard::{Key, KeyboardInput, NativeKey},
         mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::TouchPhase,
     },
@@ -379,8 +380,13 @@ impl Stage {
     }
 
     fn send_move(&mut self, position: Vec2) -> Result {
-        let (entity, mut window) = self.window()?;
+        let (_, window) = self.window()?;
         let delta = position - window.cursor_position().unwrap_or_default();
+        self.send_motion(position, delta)
+    }
+
+    fn send_motion(&mut self, position: Vec2, delta: Vec2) -> Result {
+        let (entity, mut window) = self.window()?;
         window.set_cursor_position(Some(position));
         self.send(CursorMoved {
             window: entity,
@@ -408,8 +414,31 @@ impl Stage {
         Ok(())
     }
 
-    pub(super) fn turn_view(&mut self, pixels: Vec2) {
-        self.send(MouseMotion { delta: pixels });
+    // why: one step of a drag, whose button the caller holds while it films
+    pub(super) fn drag_by(&mut self, pixels: Vec2) -> Result {
+        let (_, window) = self.window()?;
+        let from = window
+            .cursor_position()
+            .ok_or("the cursor is outside the window")?;
+        // why: a difference of two places is rounded, which would turn the camera unevenly
+        self.send_motion(from + pixels, pixels)
+    }
+
+    pub(super) fn press_key(&mut self, key_code: KeyCode) -> Result {
+        let (window, _) = self.window()?;
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.send(KeyboardInput {
+                key_code,
+                // why: the app reads only the place of a key, not its letter
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state,
+                text: None,
+                repeat: false,
+                window,
+            });
+            self.update()?;
+        }
+        self.settle()
     }
 
     pub(super) fn press(&mut self, button: MouseButton, state: ButtonState) -> Result {
@@ -434,16 +463,16 @@ impl Stage {
         self.press(MouseButton::Left, ButtonState::Released)
     }
 
-    pub(super) fn drag(&mut self, from: Vec2, to: Vec2) -> Result {
+    pub(super) fn drag(&mut self, button: MouseButton, from: Vec2, to: Vec2) -> Result {
         const STEPS: u8 = 8;
         self.send_move(from)?;
         self.update()?;
-        self.press(MouseButton::Left, ButtonState::Pressed)?;
-        for step in 1..=STEPS {
-            self.send_move(from.lerp(to, f32::from(step) / f32::from(STEPS)))?;
+        self.press(button, ButtonState::Pressed)?;
+        for _ in 0..STEPS {
+            self.drag_by((to - from) / f32::from(STEPS))?;
             self.update()?;
         }
-        self.press(MouseButton::Left, ButtonState::Released)?;
+        self.press(button, ButtonState::Released)?;
         self.settle()
     }
 

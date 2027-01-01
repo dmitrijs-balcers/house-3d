@@ -4,6 +4,7 @@ mod log;
 mod picture;
 mod scenes;
 mod stage;
+mod wander;
 
 use crate::visual_check::{
     picture::Picture,
@@ -86,8 +87,10 @@ pub fn run() -> ExitCode {
     if names.peek().is_none() {
         let all = scenes::names()
             .chain(interactions::names())
-            .chain(camera_move::names());
-        for name in all.chain([interactions::COVERAGE]) {
+            .chain(camera_move::names())
+            .map(str::to_owned)
+            .chain(wander::names());
+        for name in all.chain([interactions::COVERAGE.to_owned()]) {
             println!("{name}");
         }
         return ExitCode::SUCCESS;
@@ -99,6 +102,7 @@ pub fn run() -> ExitCode {
         scenes::check(&mut report, &name);
         interactions::check(&mut report, &name);
         camera_move::check(&mut report, &name);
+        wander::check(&mut report, &name);
         if report.checked == 0 {
             println!("FAIL  there is no check called {name:?}");
         }

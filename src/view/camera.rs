@@ -8,6 +8,7 @@ use bevy::{
     },
     picking::hover::HoverMap,
     prelude::*,
+    render::view::NoIndirectDrawing,
 };
 use std::{
     f32::consts::{FRAC_PI_2, FRAC_PI_4},
@@ -196,6 +197,8 @@ fn spawn(mut commands: Commands) {
         Tonemapping::KhronosPbrNeutral,
         START.transform(View::default()),
         START,
+        // why: without it the walk wander-turaida-5, which is by day, ends with stray triangles in Bevy 0.20.1
+        NoIndirectDrawing,
     ));
 }
 

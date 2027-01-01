@@ -664,7 +664,7 @@ fn land_tools(stage: &mut Stage) -> Result {
     expect_state(stage, &ClickMode::MoveHouse, "Move house")?;
     let start = stage.get::<Site>()?.clone();
     let before = view_in(&stage.picture()?);
-    stage.drag(middle, middle + Vec2::new(-60.0, 30.0))?;
+    stage.drag(MouseButton::Left, middle, middle + Vec2::new(-60.0, 30.0))?;
     let moved = stage.get::<Site>()?.clone();
     expect(
         moved.position.distance(start.position) > 1.0,

@@ -26,7 +26,7 @@ const CLEAR_CONCRETE_COLOR: Color = Color::srgba(0.66, 0.66, 0.65, 0.3);
 pub(crate) struct Revealed;
 
 #[derive(Component)]
-struct Replaced;
+pub(crate) struct Replaced;
 
 // why: roof parts get their visibility anew on every update, so layers hide the parts instead
 pub(crate) fn replaced() -> impl Bundle {
