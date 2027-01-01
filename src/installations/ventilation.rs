@@ -9,7 +9,7 @@ use crate::{
         layer::is_positive,
         paintable::{Installation, Paintable},
         price::{Estimate, Euros},
-        roof::{Roof, RoofPart},
+        roof::Roof,
         room::{CEILING_METERS, Room},
     },
     inspect::{
@@ -628,7 +628,6 @@ fn show_room_ducts(
     selection: Res<Selection>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
-    roof_parts: Query<(Entity, &Paintable), With<RoofPart>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -639,7 +638,6 @@ fn show_room_ducts(
     let Some(ventilation) = &house.ventilation else {
         return Ok(());
     };
-    reveal::uncover_rooms(&roof_parts, &mut commands);
     for air in Air::ALL {
         // why: the colored duct covers the real one, which has the same path
         const COVER_METERS: f32 = 0.004;

@@ -1,6 +1,7 @@
 pub(crate) mod build_up;
 mod costs;
 pub(crate) mod cutaway;
+mod exposure;
 mod measure;
 mod picker;
 pub(crate) mod reveal;

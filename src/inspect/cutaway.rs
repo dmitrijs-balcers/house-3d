@@ -12,7 +12,7 @@ use crate::{
         reveal::{self, Reveal, Revealed},
         selection::Selection,
     },
-    view::{camera::View, layers::Scenery},
+    view::camera::View,
 };
 use bevy::{camera::visibility::VisibilitySystems, mesh::MeshMergeError, prelude::*};
 
@@ -121,7 +121,6 @@ fn open(
     camera: Single<&Transform, With<Camera3d>>,
     root: Single<(Entity, &Transform), With<HouseRoot>>,
     parts: Query<(Entity, &Paintable), Without<Revealed>>,
-    mut scenery: Query<&mut Visibility, With<Scenery>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -136,12 +135,6 @@ fn open(
     };
     if *view == View::Plan {
         return Ok(());
-    }
-    // why: the house stands on its slabs and the lawn covers them
-    if matches!(selected, Paintable::Slab(_)) {
-        for mut visibility in &mut scenery {
-            *visibility = Visibility::Hidden;
-        }
     }
     for (entity, &part) in &parts {
         if takes_place_of(selected, part) {
