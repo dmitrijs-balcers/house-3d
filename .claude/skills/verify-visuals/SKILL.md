@@ -17,6 +17,8 @@ The checks called `wander-PLACE-SEED` walk through the app: each takes 150 rando
 
     scripts/visual.sh check wander-askersund-11 wander-maja-80-12 wander-turaida-13 wander-baltezers-14
 
+Scenes with `Subject::House` hide the interface, so that a new button changes only the scenes with `Subject::Interface`. Give a new view of a house or land the first, and a new panel, menu or button the second.
+
 ## 2. Look
 
 Open the pictures with the Read tool. Passing is not enough: the comparison cannot tell that an approved picture was wrong, or that a new scene shows the wrong thing.

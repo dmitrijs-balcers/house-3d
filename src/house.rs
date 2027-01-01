@@ -254,6 +254,12 @@ impl House {
         area_around(self.walls.iter().flat_map(Wall::footprint))
     }
 
+    pub(crate) fn top(&self) -> f32 {
+        let walls = self.walls.iter().map(Wall::height);
+        let roofs = self.roofs.iter().map(Roof::top);
+        walls.chain(roofs).fold(0.0, f32::max)
+    }
+
     pub(crate) fn floor_area(&self) -> f32 {
         self.rooms.iter().map(|room| room.outline.area()).sum()
     }

@@ -44,15 +44,19 @@ pub(super) fn help_button() -> impl Bundle {
 fn inputs(view: View) -> &'static [(&'static str, &'static str)] {
     match view {
         View::Orbit => &[
-            ("Orbit", "Right-drag"),
-            ("Pan", "Shift + right-drag"),
-            ("Zoom", "Scroll"),
+            ("Pan", "Drag"),
+            ("Turn", "Right-drag"),
+            ("Zoom", "Scroll or pinch"),
+            ("Look closer", "Double-click"),
+            ("Whole house", "A"),
             ("3D or plan", "P"),
             ("Deselect, leave a tool", "Esc"),
         ],
         View::Plan => &[
-            ("Pan", "Right-drag"),
-            ("Zoom", "Scroll"),
+            ("Pan", "Drag"),
+            ("Zoom", "Scroll or pinch"),
+            ("Look closer", "Double-click"),
+            ("Whole house", "A"),
             ("3D or plan", "P"),
             ("Deselect", "Esc"),
         ],

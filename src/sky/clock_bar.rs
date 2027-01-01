@@ -1,4 +1,5 @@
 use crate::{
+    hud::fit,
     sky::{SkySystems, clock_menu, clock_text::ClockText, compass, playback::Playback},
     ui::{
         icon::Icon,
@@ -41,6 +42,7 @@ pub fn plugin(app: &mut App) {
 fn spawn(mut commands: Commands) {
     widget::spawn_bar(&mut commands, Anchor, widget::bottom_left(), |bar| {
         compass::spawn(bar);
+        fit::spawn(bar);
         bar.spawn((
             ClockControls,
             Node {

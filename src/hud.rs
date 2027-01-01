@@ -1,4 +1,5 @@
 mod choice;
+pub(crate) mod fit;
 mod help;
 mod project;
 mod show_menu;
@@ -16,6 +17,7 @@ pub fn plugin(app: &mut App) {
         view_tabs::plugin,
         show_menu::plugin,
         help::plugin,
+        fit::plugin,
     ))
     .add_systems(Startup, spawn);
 }

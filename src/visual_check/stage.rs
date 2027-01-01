@@ -16,6 +16,7 @@ use bevy::{
     },
     input::{
         ButtonState,
+        gestures::PinchGesture,
         keyboard::{Key, KeyboardInput, NativeKey},
         mouse::{MouseButtonInput, MouseMotion, MouseScrollUnit, MouseWheel},
         touch::TouchPhase,
@@ -41,7 +42,10 @@ use bevy::{
     time::TimeUpdateStrategy,
     ui::{CalculatedClip, Checked, IsDefaultUiCamera, UiGlobalTransform},
     ui_widgets::{Button, Slider},
-    window::{CursorMoved, PrimaryWindow, RequestRedraw, WindowEvent, WindowResolution},
+    window::{
+        CursorEntered, CursorLeft, CursorMoved, PrimaryWindow, RequestRedraw, WindowEvent,
+        WindowResolution,
+    },
     winit::WinitPlugin,
 };
 use std::{
@@ -81,6 +85,37 @@ pub(super) struct Control {
     is_reachable: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Grip {
+    Left,
+    ShiftAndLeft,
+    Middle,
+    Right,
+    ShiftAndRight,
+}
+
+pub(super) const GRIPS: [Grip; 5] = [
+    Grip::Left,
+    Grip::ShiftAndLeft,
+    Grip::Middle,
+    Grip::Right,
+    Grip::ShiftAndRight,
+];
+
+impl Grip {
+    fn button(self) -> MouseButton {
+        match self {
+            Self::Left | Self::ShiftAndLeft => MouseButton::Left,
+            Self::Middle => MouseButton::Middle,
+            Self::Right | Self::ShiftAndRight => MouseButton::Right,
+        }
+    }
+
+    fn holds_shift(self) -> bool {
+        matches!(self, Self::ShiftAndLeft | Self::ShiftAndRight)
+    }
+}
+
 #[derive(Resource, Clone)]
 struct Canvas(ImageRenderTarget);
 
@@ -90,6 +125,8 @@ struct Frames(Vec<(usize, Image)>);
 pub(super) struct Stage {
     pub(super) app: App,
     redraws: MessageCursor<RequestRedraw>,
+    // why: the window forgets the cursor outside it, but a drag goes on there
+    cursor: Vec2,
     pub(super) seen_controls: BTreeSet<String>,
     pub(super) clicked_controls: BTreeSet<String>,
 }
@@ -190,6 +227,7 @@ impl Stage {
         let mut stage = Self {
             app: new_app(opening)?,
             redraws: MessageCursor::default(),
+            cursor: Vec2::ZERO,
             seen_controls: BTreeSet::new(),
             clicked_controls: BTreeSet::new(),
         };
@@ -361,6 +399,14 @@ impl Stage {
             .collect()
     }
 
+    pub(super) fn hide_interface(&mut self) {
+        let world = self.app.world_mut();
+        let mut roots = world.query_filtered::<&mut Visibility, (With<Node>, Without<ChildOf>)>();
+        for mut visibility in roots.iter_mut(world) {
+            *visibility = Visibility::Hidden;
+        }
+    }
+
     pub(super) fn picture(&mut self) -> Result<Picture> {
         let frames = self.film(1, |_| Ok(()))?;
         Ok(frames.into_iter().next().ok_or("no frame arrived")?)
@@ -379,21 +425,34 @@ impl Stage {
         Ok(windows.single_mut(world)?)
     }
 
+    // why: as in winit on macOS, which goes on telling the place outside the window while a button is held
     fn send_move(&mut self, position: Vec2) -> Result {
-        let (_, window) = self.window()?;
-        let delta = position - window.cursor_position().unwrap_or_default();
-        self.send_motion(position, delta)
+        let screen = Rect::from_corners(Vec2::ZERO, SIZE.as_vec2());
+        let (window, mut shown) = self.window()?;
+        let was_inside = shown.cursor_position().is_some();
+        let is_inside = screen.contains(position);
+        if was_inside && !is_inside {
+            shown.set_cursor_position(None);
+            self.send(CursorLeft { window });
+        } else if is_inside && !was_inside {
+            self.send(CursorEntered { window });
+        }
+        self.send_place(position)?;
+        let delta = position - self.cursor;
+        self.cursor = position;
+        self.send(MouseMotion { delta });
+        Ok(())
     }
 
-    fn send_motion(&mut self, position: Vec2, delta: Vec2) -> Result {
-        let (entity, mut window) = self.window()?;
-        window.set_cursor_position(Some(position));
+    fn send_place(&mut self, position: Vec2) -> Result {
+        let (window, mut shown) = self.window()?;
+        let delta = shown.cursor_position().map(|before| position - before);
+        shown.set_cursor_position(Some(position));
         self.send(CursorMoved {
-            window: entity,
+            window,
             position,
-            delta: Some(delta),
+            delta,
         });
-        self.send(MouseMotion { delta });
         Ok(())
     }
 
@@ -416,33 +475,42 @@ impl Stage {
 
     // why: one step of a drag, whose button the caller holds while it films
     pub(super) fn drag_by(&mut self, pixels: Vec2) -> Result {
-        let (_, window) = self.window()?;
-        let from = window
-            .cursor_position()
-            .ok_or("the cursor is outside the window")?;
-        // why: a difference of two places is rounded, which would turn the camera unevenly
-        self.send_motion(from + pixels, pixels)
+        self.send_move(self.cursor + pixels)
+    }
+
+    fn send_key(&mut self, key_code: KeyCode, state: ButtonState) -> Result {
+        let (window, _) = self.window()?;
+        self.send(KeyboardInput {
+            key_code,
+            // why: the app reads only the place of a key, not its letter
+            logical_key: Key::Unidentified(NativeKey::Unidentified),
+            state,
+            text: None,
+            repeat: false,
+            window,
+        });
+        self.update()
     }
 
     pub(super) fn press_key(&mut self, key_code: KeyCode) -> Result {
-        let (window, _) = self.window()?;
         for state in [ButtonState::Pressed, ButtonState::Released] {
-            self.send(KeyboardInput {
-                key_code,
-                // why: the app reads only the place of a key, not its letter
-                logical_key: Key::Unidentified(NativeKey::Unidentified),
-                state,
-                text: None,
-                repeat: false,
-                window,
-            });
-            self.update()?;
+            self.send_key(key_code, state)?;
         }
         self.settle()
     }
 
+    pub(super) fn pinch(&mut self, magnification: f32) -> Result {
+        self.send_place(self.cursor)?;
+        self.send(PinchGesture(magnification));
+        self.settle()
+    }
+
     pub(super) fn press(&mut self, button: MouseButton, state: ButtonState) -> Result {
-        let (window, _) = self.window()?;
+        let (window, shown) = self.window()?;
+        // why: winit tells the place again with a button, but on macOS not when it goes up outside the window
+        if shown.cursor_position().is_some() {
+            self.send_place(self.cursor)?;
+        }
         self.send(MouseButtonInput {
             button,
             state,
@@ -463,16 +531,29 @@ impl Stage {
         self.press(MouseButton::Left, ButtonState::Released)
     }
 
-    pub(super) fn drag(&mut self, button: MouseButton, from: Vec2, to: Vec2) -> Result {
+    pub(super) fn double_click_at(&mut self, position: Vec2) -> Result {
+        self.click_at(position)?;
+        self.click_at(position)?;
+        self.settle()
+    }
+
+    pub(super) fn drag(&mut self, grip: Grip, from: Vec2, to: Vec2) -> Result {
         const STEPS: u8 = 8;
+        let button = grip.button();
         self.send_move(from)?;
         self.update()?;
+        if grip.holds_shift() {
+            self.send_key(KeyCode::ShiftLeft, ButtonState::Pressed)?;
+        }
         self.press(button, ButtonState::Pressed)?;
         for _ in 0..STEPS {
             self.drag_by((to - from) / f32::from(STEPS))?;
             self.update()?;
         }
         self.press(button, ButtonState::Released)?;
+        if grip.holds_shift() {
+            self.send_key(KeyCode::ShiftLeft, ButtonState::Released)?;
+        }
         self.settle()
     }
 

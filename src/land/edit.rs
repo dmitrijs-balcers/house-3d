@@ -6,6 +6,7 @@ use crate::{
         survey::Tree,
         tree::LandTree,
     },
+    view::press::Press,
 };
 use bevy::{input::common_conditions::input_just_pressed, prelude::*};
 
@@ -87,13 +88,14 @@ fn forget_edits(_: On<Remove<LandRoot>>, mut edits: ResMut<TreeEdits>) {
 fn choose_entry(
     click: On<PointerClick>,
     interface: Query<(), With<Node>>,
+    press: Res<Press>,
     camera: Single<(&Camera, &Transform)>,
     land: Res<Land>,
     ground: Res<Ground>,
     place: Res<HousePlace>,
     mut site: ResMut<Site>,
 ) {
-    if clicked_in_view(&click, &interface).is_none() {
+    if clicked_in_view(&click, &interface, &press).is_none() {
         return;
     }
     let entry = place
@@ -107,13 +109,14 @@ fn choose_entry(
 fn edit_tree(
     click: On<PointerClick>,
     interface: Query<(), With<Node>>,
+    press: Res<Press>,
     trees: Query<&LandTree>,
     lands: Query<(), With<LandRoot>>,
     place: Res<HousePlace>,
     mut site: ResMut<Site>,
     mut edits: ResMut<TreeEdits>,
 ) {
-    let Some(clicked) = clicked_in_view(&click, &interface) else {
+    let Some(clicked) = clicked_in_view(&click, &interface, &press) else {
         return;
     };
     if let Ok(tree) = trees.get(clicked) {

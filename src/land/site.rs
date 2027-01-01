@@ -13,16 +13,14 @@ use crate::{
         read_ron,
         survey::Tree,
     },
-    ui::{icon::Icon, widget},
+    ui::icon::Icon,
     view::{
         camera::{self, View},
         orbit::Orbit,
+        press::{Press, PressOwner},
     },
 };
-use bevy::{
-    camera::visibility::VisibilitySystems, picking::hover::HoverMap, prelude::*, ui::UiSystems,
-    window::PrimaryWindow,
-};
+use bevy::{camera::visibility::VisibilitySystems, prelude::*, ui::UiSystems};
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -411,10 +409,7 @@ fn deselect(mode: Res<ClickMode>, mut selection: ResMut<Selection>) {
 
 fn drag_house(
     mode: Res<ClickMode>,
-    buttons: Res<ButtonInput<MouseButton>>,
-    hovered: Res<HoverMap>,
-    interface: Query<(), With<Node>>,
-    window: Single<&Window, With<PrimaryWindow>>,
+    press: Res<Press>,
     view: Res<View>,
     camera: Single<(&Camera, &Orbit)>,
     ground: Res<Ground>,
@@ -422,31 +417,28 @@ fn drag_house(
     mut site: ResMut<Site>,
     mut drag: ResMut<Drag>,
 ) {
-    if *mode != ClickMode::MoveHouse || !buttons.pressed(MouseButton::Left) {
-        if drag.from_cursor_to_house.is_some() {
-            drag.from_cursor_to_house = None;
+    let is_held = *mode == ClickMode::MoveHouse && press.owner() == Some(PressOwner::House);
+    if is_held {
+        let (camera, orbit) = *camera;
+        // why: the transform of the camera does not know yet how this frame zooms or turns
+        let transform = orbit.transform(*view);
+        let point_under = |cursor| place.point_under(cursor, (camera, &transform), &ground.natural);
+        if let Some(grabbed) = press.just_started_at().and_then(point_under) {
+            drag.from_cursor_to_house = Some(site.position - grabbed);
         }
-        return;
+        if let Some(to_house) = drag.from_cursor_to_house
+            && let Some(under_cursor) = press.dragged_to().and_then(point_under)
+        {
+            let area = ground.natural.area();
+            let position = (under_cursor + to_house).clamp(area.min, area.max);
+            if position != site.position {
+                site.position = position;
+            }
+        }
     }
-    let (camera, orbit) = *camera;
-    // why: the transform of the camera does not know yet how this frame zooms or turns
-    let transform = orbit.transform(*view);
-    let Some(under_cursor) = window
-        .cursor_position()
-        .and_then(|cursor| place.point_under(cursor, (camera, &transform), &ground.natural))
-    else {
-        return;
-    };
-    if buttons.just_pressed(MouseButton::Left) {
-        if !widget::is_over_card(&hovered, &interface) {
-            drag.from_cursor_to_house = Some(site.position - under_cursor);
-        }
-    } else if let Some(to_house) = drag.from_cursor_to_house {
-        let area = ground.natural.area();
-        let position = (under_cursor + to_house).clamp(area.min, area.max);
-        if position != site.position {
-            site.position = position;
-        }
+    // why: the app may sleep after the button went up, so the land must not wait for the next frame
+    if (!is_held || press.is_over()) && drag.from_cursor_to_house.is_some() {
+        drag.from_cursor_to_house = None;
     }
 }
 

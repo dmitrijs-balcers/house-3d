@@ -1,10 +1,12 @@
 use crate::ui::icon::Icon;
 use bevy::{
+    ecs::entity::EntityHashMap,
     input_focus::{
         InputFocus, InputFocusVisible,
         tab_navigation::{TabGroup, TabIndex, TabNavigationPlugin},
     },
-    picking::hover::{HoverMap, Hovered},
+    picking::{backend::HitData, hover::Hovered, pointer::PointerId},
+    platform::collections::HashMap,
     prelude::*,
     ui::{Checkable, Checked, UiSystems},
     ui_widgets::{
@@ -263,7 +265,10 @@ pub(crate) fn grouped(number: f32) -> String {
     text
 }
 
-pub(crate) fn is_over_card(hovered: &HoverMap, interface: &Query<(), With<Node>>) -> bool {
+pub(crate) fn is_over_card(
+    hovered: &HashMap<PointerId, EntityHashMap<HitData>>,
+    interface: &Query<(), With<Node>>,
+) -> bool {
     hovered
         .values()
         .flat_map(|entities| entities.keys())

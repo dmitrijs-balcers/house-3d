@@ -16,7 +16,7 @@ use crate::{
         ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems,
         picture::Picture,
         picture_path,
-        stage::{Opening, Stage},
+        stage::{GRIPS, Grip, Opening, Stage},
     },
 };
 use bevy::{ecs::component::Mutable, prelude::*};
@@ -33,7 +33,8 @@ const STEPS_AT_HOME: usize = 50;
 const PROJECT_MENU: &str = "House and land";
 const HOUSES: [&str; 2] = [ASKERSUND.house, MAJA_80.house];
 const CHOICES: [&str; 5] = ["Askersund", "Maja 80", "Turaida", "Baltezers", "No land"];
-const KEYS: [KeyCode; 10] = [
+const KEYS: [KeyCode; 11] = [
+    KeyCode::KeyA,
     KeyCode::KeyC,
     KeyCode::KeyE,
     KeyCode::KeyH,
@@ -45,12 +46,16 @@ const KEYS: [KeyCode; 10] = [
     KeyCode::KeyW,
     KeyCode::Escape,
 ];
-const BUTTONS: [MouseButton; 3] = [MouseButton::Left, MouseButton::Middle, MouseButton::Right];
 const MOST_ZOOM_LINES: f32 = 10.0;
 // why: no card covers this part of the window, so a click here never presses a button
 const FREE_VIEW: Rect = Rect {
     min: Vec2::new(300.0, 80.0),
     max: Vec2::new(780.0, 720.0),
+};
+// why: a drag may end over a card or outside the window of 1280 by 800 pixels
+const DRAG_ENDS: Rect = Rect {
+    min: Vec2::new(-200.0, -200.0),
+    max: Vec2::new(1480.0, 1000.0),
 };
 
 struct Walk {
@@ -107,7 +112,9 @@ enum Step {
     Press(KeyCode),
     Select(Paintable),
     Click(Vec2),
-    Drag(MouseButton, Vec2, Vec2),
+    DoubleClick(Vec2),
+    Drag(Grip, Vec2, Vec2),
+    DragFromCard(Grip, Vec2),
     Zoom(f32),
     SaveAs(&'static str),
     Open(&'static str),
@@ -142,25 +149,31 @@ impl Random {
         low.lerp(high, f32::from(share) / f32::from(SHARES)).round()
     }
 
-    fn place(&mut self) -> Vec2 {
+    fn place_in(&mut self, area: Rect) -> Vec2 {
         Vec2::new(
-            self.whole_between(FREE_VIEW.min.x, FREE_VIEW.max.x),
-            self.whole_between(FREE_VIEW.min.y, FREE_VIEW.max.y),
+            self.whole_between(area.min.x, area.max.x),
+            self.whole_between(area.min.y, area.max.y),
         )
     }
 
     fn step(&mut self, reach: Reach, parts: &[Paintable]) -> Option<Step> {
         let kinds = match reach {
-            Reach::Anywhere => 14,
-            Reach::Home => 11,
+            Reach::Anywhere => 16,
+            Reach::Home => 13,
         };
         Some(match self.roll() % kinds {
             0..=4 => Step::Press(self.pick(&KEYS)?),
             5 | 6 => Step::Select(self.pick(parts)?),
-            7 => Step::Click(self.place()),
-            8 | 9 => Step::Drag(self.pick(&BUTTONS)?, self.place(), self.place()),
-            10 => Step::Zoom(self.whole_between(-MOST_ZOOM_LINES, MOST_ZOOM_LINES)),
-            11 => Step::SaveAs(self.pick(&HOUSES)?),
+            7 => Step::Click(self.place_in(FREE_VIEW)),
+            8 | 9 => Step::Drag(
+                self.pick(&GRIPS)?,
+                self.place_in(FREE_VIEW),
+                self.place_in(DRAG_ENDS),
+            ),
+            10 => Step::DragFromCard(self.pick(&GRIPS)?, self.place_in(FREE_VIEW)),
+            11 => Step::Zoom(self.whole_between(-MOST_ZOOM_LINES, MOST_ZOOM_LINES)),
+            12 => Step::DoubleClick(self.place_in(FREE_VIEW)),
+            13 => Step::SaveAs(self.pick(&HOUSES)?),
             _ => Step::Open(self.pick(&CHOICES)?),
         })
     }
@@ -271,7 +284,12 @@ fn take(step: Step, stage: &mut Stage) -> Result {
             stage.click_at(place)?;
             stage.settle()
         }
-        Step::Drag(button, from, to) => stage.drag(button, from, to),
+        Step::DoubleClick(place) => stage.double_click_at(place),
+        Step::Drag(grip, from, to) => stage.drag(grip, from, to),
+        Step::DragFromCard(grip, to) => {
+            let card = stage.control(PROJECT_MENU)?;
+            stage.drag(grip, card.area.center(), to)
+        }
         Step::Zoom(lines) => {
             stage.move_to(FREE_VIEW.center())?;
             stage.zoom_in(lines)
@@ -435,8 +453,8 @@ mod tests {
             let steps = steps(1, reach);
             steps.iter().map(mem::discriminant).collect::<HashSet<_>>()
         };
-        assert_eq!(kinds(Reach::Anywhere).len(), 7);
-        assert_eq!(kinds(Reach::Home).len(), 5);
+        assert_eq!(kinds(Reach::Anywhere).len(), 9);
+        assert_eq!(kinds(Reach::Home).len(), 7);
         let leaves = |step: &Step| matches!(step, Step::SaveAs(_) | Step::Open(_));
         assert!(!steps(1, Reach::Home).iter().any(leaves));
     }
@@ -456,7 +474,7 @@ mod tests {
     #[test]
     fn places_stay_in_the_free_part_of_the_window() {
         let mut random = Random(3);
-        assert!((0..300).all(|_| FREE_VIEW.contains(random.place())));
+        assert!((0..300).all(|_| FREE_VIEW.contains(random.place_in(FREE_VIEW))));
     }
 
     #[test]

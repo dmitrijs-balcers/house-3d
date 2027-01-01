@@ -13,7 +13,10 @@ use crate::{
     view::camera::View,
 };
 use bevy::{
-    ecs::system::SystemParam, prelude::*, ui::UiSystems, ui_widgets::Activate,
+    ecs::system::SystemParam,
+    prelude::*,
+    ui::{UiGlobalTransform, UiSystems},
+    ui_widgets::Activate,
     window::RequestRedraw,
 };
 
@@ -139,6 +142,23 @@ impl PanelBody<'_, '_> {
 
     pub(crate) fn widen(&mut self, pixels: f32) {
         self.panel.width = px(pixels);
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct OpenPanel<'w, 's> {
+    page: Res<'w, Page>,
+    panels: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform), With<Panel>>,
+}
+
+impl OpenPanel<'_, '_> {
+    pub(crate) fn left_edge(&self) -> Option<f32> {
+        if *self.page == Page::Closed {
+            return None;
+        }
+        let (node, transform) = self.panels.iter().next()?;
+        let left = transform.translation.x - node.size().x / 2.0;
+        Some(left * node.inverse_scale_factor())
     }
 }
 

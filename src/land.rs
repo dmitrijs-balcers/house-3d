@@ -235,7 +235,7 @@ mod tests {
         },
         sky,
         surfaces::surface::Surfaces,
-        view::{camera::View, layers::LAWN_LAYER, orbit::Orbit},
+        view::{camera::View, flight, gesture, layers::LAWN_LAYER, orbit::Orbit, press},
     };
     use bevy::{
         camera::{RenderTargetInfo, visibility::RenderLayers},
@@ -251,10 +251,10 @@ mod tests {
                 PointerHits,
                 ray::{RayId, RayMap},
             },
-            hover::HoverMap,
+            hover::{HoverMap, PreviousHoverMap},
             pointer::PointerId,
         },
-        window::{PrimaryWindow, RequestRedraw},
+        window::{CursorMoved, PrimaryWindow, RequestRedraw, WindowEvent},
     };
     use std::fs;
 
@@ -294,6 +294,8 @@ mod tests {
         .init_asset::<GizmoAsset>()
         .init_resource::<DirectionalLightShadowMap>()
         .init_resource::<HoverMap>()
+        .init_resource::<PreviousHoverMap>()
+        .add_message::<WindowEvent>()
         .init_resource::<RayMap>()
         .add_message::<PointerHits>()
         .init_resource::<Selection>()
@@ -302,7 +304,15 @@ mod tests {
         .init_resource::<Surfaces>()
         .add_message::<RequestRedraw>()
         .insert_resource(house::askersund())
-        .add_plugins((camera::plugin, scene::plugin, site::plugin, sky::plugin));
+        .add_plugins((
+            press::plugin,
+            gesture::plugin,
+            camera::plugin,
+            flight::plugin,
+            scene::plugin,
+            site::plugin,
+            sky::plugin,
+        ));
         app
     }
 
@@ -408,6 +418,7 @@ mod tests {
     fn a_dragged_house_keeps_the_grabbed_point_under_the_cursor_on_a_slope() {
         const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
         const MOST_PIXELS_APART: f32 = 0.5;
+        const OUTSIDE_WINDOW: Vec2 = Vec2::new(-700.0, 30.0);
         let (mut app, folder) = app_on_land("drag");
         let world = app.world_mut();
         // why: without a renderer nothing else tells the camera the size of its picture
@@ -423,19 +434,23 @@ mod tests {
         let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
         let window = windows.single(world).unwrap();
         world.insert_resource(ClickMode::MoveHouse);
-        let point_at = |app: &mut App, cursor: Vec2| {
-            let mut window = app.world_mut().get_mut::<Window>(window).unwrap();
-            window.resolution.set(SIZE.x, SIZE.y);
-            window.set_cursor_position(Some(cursor));
+        let point_at = |app: &mut App, position: Vec2| {
+            app.world_mut()
+                .write_message(WindowEvent::from(CursorMoved {
+                    window,
+                    position,
+                    delta: None,
+                }));
         };
 
         let grabbed_at = SIZE / 2.0 + Vec2::new(30.0, 20.0);
         point_at(&mut app, grabbed_at);
-        app.world_mut().write_message(MouseButtonInput {
-            button: MouseButton::Left,
-            state: ButtonState::Pressed,
-            window,
-        });
+        app.world_mut()
+            .write_message(WindowEvent::from(MouseButtonInput {
+                button: MouseButton::Left,
+                state: ButtonState::Pressed,
+                window,
+            }));
         app.update();
         let world = app.world_mut();
         let mut cameras = world.query_filtered::<(&Camera, &Transform), With<Orbit>>();
@@ -451,7 +466,9 @@ mod tests {
             (Vec2::new(-40.0, 15.0), 0.0),
             (Vec2::new(-90.0, 30.0), 0.0),
             (Vec2::new(-90.0, 30.0), 2.0),
-            (Vec2::new(70.0, -35.0), -1.0),
+            (Vec2::new(110.0, -55.0), -1.0),
+            (Vec2::new(110.0, -55.0), 12.0),
+            (OUTSIDE_WINDOW, 1.0),
         ] {
             let cursor = grabbed_at + step;
             point_at(&mut app, cursor);
@@ -596,16 +613,15 @@ mod tests {
     #[test]
     fn house_without_a_land_stands_on_the_flat_lawn() {
         let mut app = app_without_land();
-        app.init_resource::<ButtonInput<MouseButton>>()
-            .add_plugins((
-                tree::plugin,
-                tree_look::plugin,
-                road::plugin,
-                neighbor::plugin,
-                edit::plugin,
-                toolbar::plugin,
-                tool_options::plugin,
-            ));
+        app.add_plugins((
+            tree::plugin,
+            tree_look::plugin,
+            road::plugin,
+            neighbor::plugin,
+            edit::plugin,
+            toolbar::plugin,
+            tool_options::plugin,
+        ));
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
         app.update();

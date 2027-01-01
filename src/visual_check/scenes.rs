@@ -23,8 +23,15 @@ use std::path::Path;
 const MOST_CHANGED_PIXELS: usize = 60;
 const VIEW_CENTER: Vec2 = Vec2::new(640.0, 400.0);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Subject {
+    House,
+    Interface,
+}
+
 struct Scene {
     name: &'static str,
+    subject: Subject,
     opening: Opening,
     prepare: fn(&mut Stage) -> Result,
 }
@@ -79,11 +86,13 @@ fn show_connections(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
 const SCENES: &[Scene] = &[
     Scene {
         name: "askersund-day",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |_| Ok(()),
     },
     Scene {
         name: "askersund-roofs-off",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -92,6 +101,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-doors-open",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -101,6 +111,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-plan",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, View::Plan);
@@ -109,6 +120,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-plan-textured",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, View::Plan);
@@ -118,6 +130,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "turaida-trees-close",
+        subject: Subject::House,
         opening: TURAIDA,
         prepare: |stage| {
             look(
@@ -129,11 +142,13 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-living-room",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: look_into_living_room,
     },
     Scene {
         name: "askersund-living-room-night",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             night(stage);
@@ -142,6 +157,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-sofa-corner-night",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             night(stage);
@@ -150,6 +166,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-low-sun",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             low_sun(stage);
@@ -158,6 +175,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-night",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             night(stage);
@@ -166,11 +184,13 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "maja-80-day",
+        subject: Subject::House,
         opening: MAJA_80,
         prepare: |_| Ok(()),
     },
     Scene {
         name: "maja-80-roofs-off",
+        subject: Subject::House,
         opening: MAJA_80,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -179,6 +199,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "maja-80-plan",
+        subject: Subject::House,
         opening: MAJA_80,
         prepare: |stage| {
             set(stage, View::Plan);
@@ -187,11 +208,13 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "turaida-trees-day",
+        subject: Subject::House,
         opening: TURAIDA,
         prepare: |_| Ok(()),
     },
     Scene {
         name: "turaida-trees-night",
+        subject: Subject::House,
         opening: TURAIDA,
         prepare: |stage| {
             night(stage);
@@ -200,6 +223,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "baltezers-low-sun",
+        subject: Subject::House,
         opening: BALTEZERS,
         prepare: |stage| {
             low_sun(stage);
@@ -208,6 +232,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "baltezers-connections",
+        subject: Subject::House,
         opening: BALTEZERS,
         prepare: |stage| {
             set(stage, ClearedPlants::Hidden);
@@ -216,11 +241,13 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "dzidrinas-day",
+        subject: Subject::House,
         opening: DZIDRINAS,
         prepare: |_| Ok(()),
     },
     Scene {
         name: "dzidrinas-connections",
+        subject: Subject::House,
         opening: DZIDRINAS,
         prepare: |stage| {
             show_connections(
@@ -232,6 +259,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "turaida-connections",
+        subject: Subject::House,
         opening: TURAIDA,
         prepare: |stage| {
             show_connections(stage, Vec3::new(8.0, 50.0, 30.0), Vec3::new(8.0, 0.0, 2.0))
@@ -239,31 +267,37 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-project-menu",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| stage.click("House and land"),
     },
     Scene {
         name: "widget-show-menu",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| stage.click("Show"),
     },
     Scene {
         name: "widget-help",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| stage.click("Mouse and keys"),
     },
     Scene {
         name: "widget-clock",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| stage.click("Time and date"),
     },
     Scene {
         name: "widget-panel-closed",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| stage.click("Close the panel"),
     },
     Scene {
         name: "widget-wall-types",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             stage.click("Show")?;
@@ -272,11 +306,13 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-roof-layers",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| select(stage, Paintable::Finish(Finish::Roof)),
     },
     Scene {
         name: "widget-wall-layers",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             let parts = stage.parts_in_view()?;
@@ -293,6 +329,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-heat-pump",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -301,6 +338,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-ventilation",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -310,6 +348,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-plumbing",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -318,6 +357,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-plumbing-maja-80",
+        subject: Subject::Interface,
         opening: MAJA_80,
         prepare: |stage| {
             set(stage, Roofs::Hidden);
@@ -327,6 +367,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "askersund-water-entry",
+        subject: Subject::House,
         opening: ASKERSUND,
         prepare: |stage| {
             look(
@@ -338,6 +379,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-electrics",
+        subject: Subject::Interface,
         opening: ASKERSUND,
         prepare: |stage| {
             stage.click("Show")?;
@@ -347,6 +389,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-land-facts",
+        subject: Subject::Interface,
         opening: TURAIDA,
         prepare: |stage| {
             stage.click("Move house")?;
@@ -355,6 +398,7 @@ const SCENES: &[Scene] = &[
     },
     Scene {
         name: "widget-listing",
+        subject: Subject::Interface,
         opening: TURAIDA,
         prepare: |stage| stage.click("Listing"),
     },
@@ -389,6 +433,10 @@ fn check_scene(scene: &Scene) -> Result {
     let mut stage = Stage::open(scene.opening)?;
     (scene.prepare)(&mut stage)?;
     stage.settle()?;
+    // why: a new button would otherwise change the pictures of every house and land
+    if scene.subject == Subject::House {
+        stage.hide_interface();
+    }
     let picture = stage.picture()?;
     picture.save(&picture_path("actual", scene.name))?;
     fail_on_problems(&mut stage)?;

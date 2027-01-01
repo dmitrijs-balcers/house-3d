@@ -20,9 +20,11 @@ The first build compiles all of Bevy and takes a few minutes.
 
 | Input | Action |
 | --- | --- |
-| Right-drag | Orbit, or pan in plan view |
-| Shift + right-drag, or middle-drag | Pan |
-| Scroll | Zoom |
+| Drag, middle-drag, or Shift + right-drag | Pan |
+| Right-drag | Turn the 3D view around the point under the cursor, or pan the plan view |
+| Scroll, or pinch | Zoom to the point under the cursor |
+| Double-click | Fly to the point under the cursor, up to 6 m from it |
+| A | Show the whole house, beside the open panel. The button beside the compass does the same |
 | Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the water meter, the manifolds of the water or the vent of the sewage pipes to see the water and sewage pipes. Click the distribution board, a socket, a switch or a light to see the electrics |
 | Escape | Deselect the part, or close an open menu. A click elsewhere does the same |
 | Tab, then Space or Enter | Move between the controls and use them |
@@ -35,7 +37,7 @@ The first build compiles all of Bevy and takes a few minutes.
 | U | Show or hide the water and sewage pipes of the 3D view: routes, checks and price. They are drawn through walls and furniture |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 
-The bar at the bottom left holds the compass and, in the 3D view, the clock. Click the time to open its sliders:
+The bar at the bottom left holds the compass, the button for the whole house and, in the 3D view, the clock. Click the time to open its sliders:
 
 | Input | Action |
 | --- | --- |
@@ -51,7 +53,7 @@ With a land, the 3D view has more controls:
 
 | Input | Action |
 | --- | --- |
-| G, then left-drag | Move the house. The land is graded again when the house rests |
+| G, then drag | Move the house. Shift + drag still pans, and right-drag turns. The land is graded again when the house rests |
 | Q and R | Turn the house by 5° to the left and right, or by 1° with Shift |
 | ↑ and ↓ | Raise or lower the floor by 0.1 m. Auto above the tool bar lets it follow the ground again |
 | D, then click | Move the driveway entry to the nearest point where a road touches the parcel, drawn in blue |

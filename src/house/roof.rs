@@ -228,6 +228,14 @@ impl Roof {
         })
     }
 
+    pub(crate) fn top(&self) -> f32 {
+        match self {
+            Self::Gable(gable) => gable.height_beside_ridge(0.0) + gable.vertical_thickness(),
+            Self::Flat(flat) => flat.top,
+            Self::Ceiling(ceiling) => ceiling.bottom + ceiling.thickness,
+        }
+    }
+
     // why: from the ceiling side to the top of the covering
     pub(crate) fn heights_at(&self, point: Vec2) -> Option<(f32, f32)> {
         let gable = self.gable()?;

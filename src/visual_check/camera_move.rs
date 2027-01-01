@@ -16,10 +16,19 @@ use bevy::{input::ButtonState, prelude::*};
 
 const FRAME_COUNT: usize = 40;
 const DRAG_PIXELS_PER_FRAME: f32 = 1.0;
+const CLEARLY_A_DRAG_PIXELS: f32 = 10.0;
 // why: a lamp close to the camera would jump past its own thin rim in one frame, which looks like a flash
 const CLOSE_UP_DRAG_PIXELS_PER_FRAME: f32 = 0.15;
-// why: from 27 m to about 8 m, where the corners of the rooms are shaded
-const CLOSE_UP_LINES: f32 = 12.0;
+// why: trees in front of the house move several times as far as the cursor, and their thin leaves would seem to flash
+const FOREGROUND_DRAG_PIXELS_PER_FRAME: f32 = 0.25;
+// why: here the corners of the rooms are shaded
+const CLOSE_UP_METERS: f32 = 8.0;
+// why: the shading of the corners switches on at 16 m, which the film must cross
+const BEFORE_SHADING_METERS: f32 = 16.2;
+// why: brings the camera 16 mm nearer per frame, toward a roof 11 m away
+const ACROSS_SHADING_LINES: f32 = 0.0145;
+const APPROACH_LINES: f32 = 0.1;
+const LONGEST_APPROACH_STEPS: usize = 500;
 const MOST_JUMPING_PIXELS: usize = 9000;
 const MOST_FLASHING_PIXELS: usize = 12;
 
@@ -31,6 +40,28 @@ enum Motion {
 }
 
 impl Motion {
+    fn start(self, stage: &mut Stage) -> Result {
+        match self {
+            Self::Turn { .. } => {
+                stage.press(MouseButton::Right, ButtonState::Pressed)?;
+                // why: the first pixels of a drag only tell it from a click, and then move the view all at once
+                for pixels in [Vec2::X, Vec2::NEG_X] {
+                    stage.drag_by(pixels * CLEARLY_A_DRAG_PIXELS)?;
+                    stage.update()?;
+                }
+                Ok(())
+            }
+            Self::Zoom { .. } | Self::Rest => Ok(()),
+        }
+    }
+
+    fn stop(self, stage: &mut Stage) -> Result {
+        match self {
+            Self::Turn { .. } => stage.press(MouseButton::Right, ButtonState::Released),
+            Self::Zoom { .. } | Self::Rest => Ok(()),
+        }
+    }
+
     fn apply(self, stage: &mut Stage) -> Result {
         match self {
             Self::Turn { pixels } => stage.drag_by(Vec2::X * pixels)?,
@@ -77,7 +108,7 @@ const MOVES: &[Move] = &[
         },
         prepare: |stage| {
             stage.app.insert_resource(Roofs::Hidden);
-            stage.zoom_in(CLOSE_UP_LINES)
+            approach(stage, CLOSE_UP_METERS)
         },
     },
     Move {
@@ -103,7 +134,7 @@ const MOVES: &[Move] = &[
         name: "camera-move-connections",
         opening: BALTEZERS,
         motion: Motion::Turn {
-            pixels: DRAG_PIXELS_PER_FRAME,
+            pixels: FOREGROUND_DRAG_PIXELS_PER_FRAME,
         },
         prepare: |stage| {
             let plumbing = Paintable::Installation(Installation::Plumbing);
@@ -115,8 +146,10 @@ const MOVES: &[Move] = &[
     Move {
         name: "camera-zoom-shading",
         opening: ASKERSUND,
-        motion: Motion::Zoom { lines: 0.01 },
-        prepare: |stage| stage.zoom_in(5.05),
+        motion: Motion::Zoom {
+            lines: ACROSS_SHADING_LINES,
+        },
+        prepare: |stage| approach(stage, BEFORE_SHADING_METERS),
     },
     Move {
         name: "camera-zoom-land",
@@ -135,6 +168,20 @@ const MOVES: &[Move] = &[
     },
 ];
 
+// why: how far one line of scrolling goes depends on what is under the cursor
+fn approach(stage: &mut Stage, meters_to_house: f32) -> Result {
+    for _ in 0..LONGEST_APPROACH_STEPS {
+        let world = stage.app.world_mut();
+        let mut cameras = world.query_filtered::<&Transform, With<Camera3d>>();
+        if cameras.single(world)?.translation.length() <= meters_to_house {
+            return stage.settle();
+        }
+        stage.scroll(APPROACH_LINES)?;
+        stage.update()?;
+    }
+    Err(format!("the camera never came within {meters_to_house} m of the house").into())
+}
+
 fn largest_jump(steps: &[usize]) -> usize {
     let jumps = steps.windows(3).map(|steps| match *steps {
         [before, step, after] => step.saturating_sub(before.max(after)),
@@ -148,10 +195,10 @@ fn check_move(case: &Move) -> Result {
     stage.move_to(Vec2::new(640.0, 400.0))?;
     (case.prepare)(&mut stage)?;
     let start = stage.picture()?;
-    stage.press(MouseButton::Right, ButtonState::Pressed)?;
+    case.motion.start(&mut stage)?;
     let frames = stage.film(FRAME_COUNT, |stage| case.motion.apply(stage))?;
     stage.app.insert_resource(Playback::Paused);
-    stage.press(MouseButton::Right, ButtonState::Released)?;
+    case.motion.stop(&mut stage)?;
     stage.settle()?;
     fail_on_problems(&mut stage)?;
 

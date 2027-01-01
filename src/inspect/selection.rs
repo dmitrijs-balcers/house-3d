@@ -4,11 +4,14 @@ use crate::{
         paintable::{Installation, Paintable, WithoutEdges},
         roof::{self, Roofs},
     },
-    view::camera::{PlanStyle, View},
+    view::{
+        camera::{PlanStyle, View},
+        press::Press,
+    },
 };
 use bevy::{
     camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    platform::collections::HashMap, prelude::*,
+    picking::pointer::PointerId, platform::collections::HashMap, prelude::*,
 };
 use std::iter;
 
@@ -88,7 +91,12 @@ pub fn plugin(app: &mut App) {
 pub(crate) fn clicked_in_view(
     click: &On<PointerClick>,
     interface: &Query<(), With<Node>>,
+    press: &Press,
 ) -> Option<Entity> {
+    // why: Bevy sends a click after a drag too, and a touch does not go through the press of the mouse
+    if click.pointer.id == PointerId::Mouse && press.prevents_click() {
+        return None;
+    }
     let clicked = click.original_event_target();
     let is_bubbling = click.entity != clicked;
     (!is_bubbling && click.button == PointerButton::Primary && !interface.contains(clicked))
@@ -100,13 +108,15 @@ fn select(
     parts: Query<&Paintable>,
     parents: Query<&ChildOf>,
     interface: Query<(), With<Node>>,
+    press: Res<Press>,
     mode: Res<ClickMode>,
     mut selection: ResMut<Selection>,
 ) {
-    if *mode != ClickMode::Look {
+    // why: the first click has put the layers in place of the part, so the second would find nothing to select
+    if *mode != ClickMode::Look || press.double_clicked_at().is_some() {
         return;
     }
-    let Some(clicked) = clicked_in_view(&click, &interface) else {
+    let Some(clicked) = clicked_in_view(&click, &interface, &press) else {
         return;
     };
     // why: the meshes of a loaded model lie below the entity that is the part
@@ -204,19 +214,16 @@ mod tests {
     use super::*;
     use bevy::{
         camera::{ImageRenderTarget, NormalizedRenderTarget},
-        picking::{
-            backend::HitData,
-            events::Pointer,
-            pointer::{Location, PointerId},
-        },
+        picking::{backend::HitData, events::Pointer, pointer::Location},
     };
     use std::time::Duration;
 
     #[test]
-    fn clicks_select_parts_only_while_looking() {
+    fn clicks_select_parts_only_while_looking_and_not_after_a_drag_or_twice() {
         let mut app = App::new();
         app.init_resource::<Selection>()
             .init_resource::<ClickMode>()
+            .init_resource::<Press>()
             .add_observer(select);
         let wall = app.world_mut().spawn(Paintable::Wall(0)).id();
         let click = PointerClick {
@@ -244,6 +251,11 @@ mod tests {
             app.insert_resource(mode);
             app.world_mut().trigger(click.clone());
             assert_eq!(app.world().resource::<Selection>().0, expected, "{mode:?}");
+        }
+        for press in [Press::after_drag(), Press::double_clicked(Vec2::ZERO, None)] {
+            app.insert_resource(Selection(None)).insert_resource(press);
+            app.world_mut().trigger(click.clone());
+            assert_eq!(app.world().resource::<Selection>().0, None);
         }
     }
 

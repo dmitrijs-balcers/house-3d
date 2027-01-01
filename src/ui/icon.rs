@@ -33,6 +33,7 @@ icons! {
     Close => "drawn/close.png",
     Driveway => "drawn/driveway.png",
     FastForward => "lucide/fast-forward.png",
+    Fit => "drawn/fit.png",
     Layers => "drawn/layers.png",
     Move => "drawn/move.png",
     Panel => "drawn/panel.png",

@@ -24,16 +24,19 @@ use crate::{
     sky::{Sky, clock::Clock, playback::Playback},
     surfaces::surface::Surface,
     ui::link::Link,
-    view::camera::{PlanStyle, View},
+    view::{
+        camera::{PlanStyle, View},
+        press,
+    },
     visual_check::{
         ASKERSUND, BALTEZERS, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems, output_folder,
         picture::Picture,
         picture_path,
-        stage::{Control, Opening, SIZE, Stage},
+        stage::{Control, GRIPS, Grip, Opening, SIZE, Stage},
     },
 };
-use bevy::prelude::*;
-use std::{any::type_name, collections::BTreeSet, env, fs, path::Path};
+use bevy::{input::ButtonState, picking::hover::HoverMap, prelude::*};
+use std::{any::type_name, collections::BTreeSet, env, fs, ops::Range, path::Path};
 
 // why: runs after all other checks, as it reads what they saw and clicked
 pub(super) const COVERAGE: &str = "click-every-control";
@@ -42,6 +45,7 @@ const CLICKED_FOLDER: &str = "controls/clicked";
 const OPENED_PAGE_FILE: &str = "opened_page";
 const LEAST_HIGHLIGHTED_PIXELS: usize = 40;
 const LEAST_CHANGED_PIXELS: usize = 100;
+const MOST_PIXELS_APART: f32 = 0.5;
 const AWAY_FROM_CONTROLS: Vec2 = Vec2::new(640.0, 500.0);
 const VIEW: URect = URect {
     min: UVec2::new(0, 300),
@@ -100,6 +104,16 @@ const TESTS: &[Test] = &[
         run: compass,
     },
     Test {
+        name: "click-fit",
+        opening: ASKERSUND,
+        run: whole_house,
+    },
+    Test {
+        name: "double-click",
+        opening: ASKERSUND,
+        run: double_clicks_fly_to_their_point,
+    },
+    Test {
         name: "click-help",
         opening: ASKERSUND,
         run: help,
@@ -123,6 +137,16 @@ const TESTS: &[Test] = &[
         name: "select-inside",
         opening: ASKERSUND,
         run: |stage| parts_are_selected(stage, Roofs::Hidden),
+    },
+    Test {
+        name: "drag-view",
+        opening: ASKERSUND,
+        run: drags_move_the_view,
+    },
+    Test {
+        name: "drag-plan",
+        opening: ASKERSUND,
+        run: drags_pan_the_plan,
     },
     Test {
         name: "click-finishes",
@@ -174,6 +198,14 @@ fn expect_state<R: Resource + PartialEq>(stage: &Stage, expected: &R, step: &str
     expect(
         found == expected,
         format!("{step:?} did not change {}", type_name::<R>()),
+    )
+}
+
+fn expect_unchanged<R: Resource + PartialEq>(stage: &Stage, before: &R, step: &str) -> Result {
+    let found = stage.get::<R>()?;
+    expect(
+        found == before,
+        format!("{step} changed {}", type_name::<R>()),
     )
 }
 
@@ -397,8 +429,125 @@ fn compass(stage: &mut Stage) -> Result {
     )
 }
 
+fn shown_house(stage: &mut Stage) -> Result<Rect> {
+    let house = stage.get::<House>()?;
+    let size = house.bounds().ok_or("the house has no walls")?.size();
+    let bounds = Rect::from_center_size(Vec2::ZERO, size);
+    let heights = [0.0, house.top()];
+    let world = stage.app.world_mut();
+    let mut cameras = world.query::<(&Camera, &GlobalTransform)>();
+    let (camera, transform) = cameras.single(world)?;
+    let mut shown = Rect::EMPTY;
+    for x in [bounds.min.x, bounds.max.x] {
+        for z in [bounds.min.y, bounds.max.y] {
+            for height in heights {
+                let place = camera
+                    .world_to_viewport(transform, Vec3::new(x, height, z))
+                    .map_err(|error| format!("a corner of the house is not shown: {error:?}"))?;
+                shown = shown.union_point(place);
+            }
+        }
+    }
+    Ok(shown)
+}
+
+fn expect_whole_house(stage: &mut Stage, right_edge: f32, step: &str) -> Result {
+    const LEAST_SHARE: f32 = 0.6;
+    let shown = shown_house(stage)?;
+    let free = Rect::new(0.0, 0.0, right_edge, SIZE.as_vec2().y);
+    expect(
+        free.contains(shown.min) && free.contains(shown.max),
+        format!("{step} shows the house in {shown:?}, which is not within {free:?}"),
+    )?;
+    let share = (shown.size() / free.size()).max_element();
+    expect(
+        share > LEAST_SHARE,
+        format!("{step} shows the house too small, in {shown:?}"),
+    )
+}
+
+fn whole_house(stage: &mut Stage) -> Result {
+    let button = "Show the whole house";
+    let right_edge = SIZE.as_vec2().x;
+    let panel_left = stage.control("Walls")?.area.min.x;
+    for tab in ["3D", "Plan"] {
+        stage.click(tab)?;
+        stage.drag(
+            Grip::Right,
+            AWAY_FROM_CONTROLS,
+            AWAY_FROM_CONTROLS + Vec2::new(250.0, -150.0),
+        )?;
+        stage.zoom_in(5.0)?;
+        let before = camera(stage)?;
+        stage.click(button)?;
+        let fitted = camera(stage)?;
+        expect(fitted != before, format!("{button:?} did nothing in {tab}"))?;
+        expect_whole_house(stage, panel_left, button)?;
+
+        // why: over the bar with the button the wheel would not zoom
+        stage.move_to(AWAY_FROM_CONTROLS)?;
+        stage.zoom_in(-5.0)?;
+        expect(camera(stage)? != fitted, "the wheel did not zoom")?;
+        stage.press_key(KeyCode::KeyA)?;
+        expect_whole_house(stage, panel_left, "A")?;
+        let beside_panel = shown_house(stage)?;
+
+        stage.click("Close the panel")?;
+        stage.press_key(KeyCode::KeyA)?;
+        expect_whole_house(stage, right_edge, "A without the panel")?;
+        let shown = shown_house(stage)?;
+        expect(
+            shown.center().x > beside_panel.center().x + 50.0,
+            format!("A does not use the place of the closed panel: {shown:?}"),
+        )?;
+        stage.click("Open the panel")?;
+    }
+    Ok(())
+}
+
+fn double_clicks_fly_to_their_point(stage: &mut Stage) -> Result {
+    // why: the first click puts the layers of the wall in its place, and the second may find a deeper one
+    const MOST_PIXELS_FROM_MIDDLE: f32 = 80.0;
+    const CLOSE_METERS: Range<f32> = 5.0..7.0;
+    let (part, place) = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
+    let point = point_under(stage, place)?;
+    let before = camera(stage)?;
+    stage.double_click_at(place)?;
+    expect_state(stage, &Selection(Some(part)), "a double-click")?;
+    let after = camera(stage)?;
+    let meters = after.translation.distance(point);
+    expect(
+        CLOSE_METERS.contains(&meters) && !has_turned(before, after),
+        format!("a double-click moved the camera from {before:?} to {after:?}"),
+    )?;
+    let shown = shown_at(stage, point)?;
+    expect(
+        shown.distance(SIZE.as_vec2() / 2.0) < MOST_PIXELS_FROM_MIDDLE,
+        format!("a double-click brought its point to {shown}"),
+    )?;
+    deselect(stage)?;
+    stage.click("Plan")?;
+    let shown = shown_at(stage, point)?;
+    expect(
+        Rect::from_corners(Vec2::ZERO, SIZE.as_vec2()).contains(shown),
+        format!("the plan shows the point of a double-click at {shown}"),
+    )?;
+    stage.click("3D")?;
+    stage.click("Turn the view to the north")?;
+    let north = camera(stage)?;
+    expect(
+        has_turned(after, north) && north.translation.distance(point) < 2.0 * CLOSE_METERS.end,
+        format!("the compass moved the camera from {after:?} to {north:?}"),
+    )?;
+    stage.click("Plan")?;
+    let place = AWAY_FROM_CONTROLS - Vec2::new(150.0, 120.0);
+    let point = plan_point_at(stage, place)?;
+    stage.double_click_at(place)?;
+    expect_shown_at(stage, point, SIZE.as_vec2() / 2.0, "a double-click")
+}
+
 fn help(stage: &mut Stage) -> Result {
-    let hint = "Shift + right-drag";
+    let hint = "Right-drag";
     expect(!stage.is_shown(hint), "the help is open from the start")?;
     stage.click("Mouse and keys")?;
     expect(stage.is_shown(hint), "the help did not open")?;
@@ -523,6 +672,192 @@ fn parts_are_selected(stage: &mut Stage, roofs: Roofs) -> Result {
         deselect(stage)?;
     }
     Ok(())
+}
+
+fn camera(stage: &mut Stage) -> Result<Transform> {
+    let world = stage.app.world_mut();
+    let mut cameras = world.query_filtered::<&Transform, With<Camera3d>>();
+    Ok(*cameras.single(world)?)
+}
+
+fn has_turned(before: Transform, after: Transform) -> bool {
+    before.rotation.angle_between(after.rotation) > 0.01
+}
+
+fn has_panned(before: Transform, after: Transform) -> bool {
+    !has_turned(before, after) && before.translation.distance(after.translation) > 0.1
+}
+
+fn expect_same_camera(stage: &mut Stage, before: Transform, step: &str) -> Result {
+    let after = camera(stage)?;
+    expect(
+        after == before,
+        format!("{step} moved the camera from {before:?} to {after:?}"),
+    )
+}
+
+fn point_under(stage: &mut Stage, place: Vec2) -> Result<Vec3> {
+    stage.move_to(place)?;
+    let hit = press::nearest_hit(stage.get::<HoverMap>()?);
+    Ok(hit.ok_or_else(|| format!("nothing is under the mouse at {place}"))?)
+}
+
+fn shown_at(stage: &mut Stage, point: Vec3) -> Result<Vec2> {
+    let world = stage.app.world_mut();
+    let mut cameras = world.query::<(&Camera, &GlobalTransform)>();
+    let (camera, transform) = cameras.single(world)?;
+    Ok(camera
+        .world_to_viewport(transform, point)
+        .map_err(|error| format!("the point {point} is not in the picture: {error:?}"))?)
+}
+
+fn expect_shown_at(stage: &mut Stage, point: Vec3, place: Vec2, step: &str) -> Result {
+    let shown = shown_at(stage, point)?;
+    expect(
+        shown.distance(place) < MOST_PIXELS_APART,
+        format!("{step} moved the point under the mouse to {shown} instead of {place}"),
+    )
+}
+
+// why: the drawing may have nothing for the mouse to find, and seen from above every depth is the same
+fn plan_point_at(stage: &mut Stage, place: Vec2) -> Result<Vec3> {
+    const BELOW_CAMERA_METERS: f32 = 10.0;
+    let world = stage.app.world_mut();
+    let mut cameras = world.query::<(&Camera, &GlobalTransform)>();
+    let (camera, transform) = cameras.single(world)?;
+    let ray = camera
+        .viewport_to_world(transform, place)
+        .map_err(|error| format!("{place} is not in the plan: {error:?}"))?;
+    Ok(ray.get_point(BELOW_CAMERA_METERS))
+}
+
+fn zoom_around(stage: &mut Stage, point: Vec3, place: Vec2) -> Result {
+    stage.move_to(place)?;
+    for lines in [3.0, -5.0, 2.0] {
+        let before = camera(stage)?;
+        stage.zoom_in(lines)?;
+        expect_shown_at(stage, point, place, &format!("a zoom by {lines} lines"))?;
+        expect(
+            camera(stage)? != before,
+            format!("a zoom by {lines} lines did nothing"),
+        )?;
+    }
+    Ok(())
+}
+
+fn drag_from_card(stage: &mut Stage) -> Result {
+    let card = stage.control("House and land")?.area.center();
+    let before = camera(stage)?;
+    for grip in GRIPS {
+        stage.drag(grip, card, AWAY_FROM_CONTROLS)?;
+        expect_same_camera(stage, before, &format!("a drag from a card with {grip:?}"))?;
+    }
+    Ok(())
+}
+
+// why: the same part is under the cursor at the end, so Bevy sends a click after this drag
+fn drag_there_and_back(stage: &mut Stage, place: Vec2) -> Result {
+    stage.move_to(place)?;
+    stage.press(MouseButton::Left, ButtonState::Pressed)?;
+    for pixels in [Vec2::X, Vec2::NEG_X] {
+        stage.drag_by(pixels * 60.0)?;
+        stage.update()?;
+    }
+    stage.press(MouseButton::Left, ButtonState::Released)?;
+    stage.settle()
+}
+
+fn drags_move_the_view(stage: &mut Stage) -> Result {
+    let wall = |stage: &mut Stage| find_part(stage, |part| matches!(part, Paintable::Wall(_)));
+    let way = Vec2::new(60.0, 20.0);
+    for (grip, is_expected) in [
+        (Grip::Left, has_panned as fn(_, _) -> _),
+        (Grip::ShiftAndLeft, has_panned),
+        (Grip::Middle, has_panned),
+        (Grip::Right, has_turned),
+        (Grip::ShiftAndRight, has_panned),
+    ] {
+        let (_, place) = wall(stage)?;
+        let point = point_under(stage, place)?;
+        let before = camera(stage)?;
+        stage.drag(grip, place, place + way)?;
+        expect_shown_at(stage, point, place + way, &format!("a drag with {grip:?}"))?;
+        let after = camera(stage)?;
+        expect(
+            is_expected(before, after),
+            format!("{grip:?} moved the camera from {before:?} to {after:?}"),
+        )?;
+        expect_unchanged(stage, &Selection(None), &format!("a drag with {grip:?}"))?;
+        stage.drag(grip, place + way, place)?;
+    }
+    let (_, place) = wall(stage)?;
+    let point = point_under(stage, place)?;
+    zoom_around(stage, point, place)?;
+    let (_, place) = wall(stage)?;
+    drag_there_and_back(stage, place)?;
+    expect_unchanged(stage, &Selection(None), "a drag from a wall and back")?;
+    drag_from_card(stage)?;
+    expect_unchanged(stage, &Selection(None), "a drag from a card")?;
+
+    let before = camera(stage)?;
+    let half_way = Vec2::X * 450.0;
+    let start = AWAY_FROM_CONTROLS;
+    stage.drag(Grip::Right, start, start - 2.0 * half_way)?;
+    expect(
+        has_turned(before, camera(stage)?),
+        "a drag out of the window did not turn the camera",
+    )?;
+    for _ in 0..2 {
+        stage.drag(Grip::Right, start, start + half_way)?;
+    }
+    let after = camera(stage)?;
+    expect(
+        !has_turned(before, after),
+        format!("a drag out of the window lost a part of its way: {before:?} became {after:?}"),
+    )?;
+    expect_unchanged(stage, &Selection(None), "a drag out of the window")?;
+
+    let part = wall(stage)?;
+    let before = camera(stage)?;
+    stage.move_to(part.1)?;
+    stage.press(MouseButton::Left, ButtonState::Pressed)?;
+    stage.drag_by(Vec2::new(2.0, -2.0))?;
+    stage.press(MouseButton::Left, ButtonState::Released)?;
+    stage.settle()?;
+    expect_state(stage, &Selection(Some(part.0)), "a click that shakes")?;
+    expect_same_camera(stage, before, "a click that shakes")?;
+    deselect(stage)?;
+
+    stage.move_to(AWAY_FROM_CONTROLS)?;
+    let before = camera(stage)?;
+    stage.pinch(0.5)?;
+    let after = camera(stage)?;
+    expect(
+        after.translation.length() < before.translation.length(),
+        "a pinch did not zoom in",
+    )
+}
+
+fn drags_pan_the_plan(stage: &mut Stage) -> Result {
+    stage.click("Plan")?;
+    let middle = AWAY_FROM_CONTROLS;
+    let beside = middle - Vec2::new(150.0, 120.0);
+    let point = plan_point_at(stage, beside)?;
+    zoom_around(stage, point, beside)?;
+    let way = Vec2::new(60.0, 20.0);
+    for grip in GRIPS {
+        let point = plan_point_at(stage, middle)?;
+        let before = camera(stage)?;
+        stage.drag(grip, middle, middle + way)?;
+        expect_shown_at(stage, point, middle + way, &format!("a drag with {grip:?}"))?;
+        let after = camera(stage)?;
+        expect(
+            has_panned(before, after),
+            format!("{grip:?} moved the camera from {before:?} to {after:?}"),
+        )?;
+        expect_unchanged(stage, &Selection(None), &format!("a drag with {grip:?}"))?;
+    }
+    drag_from_card(stage)
 }
 
 fn finishes(stage: &mut Stage) -> Result {
@@ -665,7 +1000,8 @@ fn land_tools(stage: &mut Stage) -> Result {
     expect_state(stage, &ClickMode::MoveHouse, "Move house")?;
     let start = stage.get::<Site>()?.clone();
     let before = view_in(&stage.picture()?);
-    stage.drag(MouseButton::Left, middle, middle + Vec2::new(-60.0, 30.0))?;
+    let way = Vec2::new(-60.0, 30.0);
+    stage.drag(Grip::Left, middle, middle + way)?;
     let moved = stage.get::<Site>()?.clone();
     expect(
         moved.position.distance(start.position) > 1.0,
@@ -675,6 +1011,23 @@ fn land_tools(stage: &mut Stage) -> Result {
         .difference(&before)?
         .changed_pixels;
     expect(pixels >= LEAST_CHANGED_PIXELS, "the land did not follow")?;
+    for (grip, way, is_expected) in [
+        (Grip::ShiftAndLeft, way, has_panned as fn(_, _) -> _),
+        (Grip::ShiftAndLeft, -way, has_panned),
+        (Grip::Right, way, has_turned),
+        (Grip::Right, -way, has_turned),
+    ] {
+        let before = camera(stage)?;
+        stage.drag(grip, middle, middle + way)?;
+        let after = camera(stage)?;
+        expect(
+            is_expected(before, after),
+            format!("{grip:?} moved the camera from {before:?} to {after:?}"),
+        )?;
+        expect_unchanged(stage, &moved, &format!("a drag with {grip:?}"))?;
+    }
+    drag_from_card(stage)?;
+    expect_unchanged(stage, &moved, "a drag from a card")?;
 
     let floor = |stage: &Stage| Ok::<_, BevyError>(stage.get::<HousePlace>()?.floor());
     for (name, degrees) in [("Turn right", 5.0), ("Turn left", -5.0)] {
@@ -720,6 +1073,8 @@ fn land_tools(stage: &mut Stage) -> Result {
     let whole = stage.get::<Site>()?.clone();
     let trees = stage.places_of::<LandTree>()?;
     let (_, tree) = *trees.first().ok_or("no tree is in view")?;
+    drag_there_and_back(stage, tree)?;
+    expect_unchanged(stage, &whole, "a drag from a tree")?;
     stage.click_at(tree)?;
     stage.settle()?;
     expect(
