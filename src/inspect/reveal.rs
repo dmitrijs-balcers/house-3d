@@ -8,6 +8,7 @@ use crate::{
         exposure::Exposure,
         selection::{Deselect, Selection},
     },
+    installations::overlays::Overlays,
     surfaces::surface::Surfaces,
     ui::widget,
     view::{
@@ -48,6 +49,11 @@ pub(crate) fn in_color(
     seen_through_house(part, color, 0.0, mesh, meshes, materials)
 }
 
+// why: the layers of a selected slab hide the house, but not the installations that are on
+pub(crate) fn in_overlay(part: Paintable) -> impl Bundle {
+    (Revealed, part, Visibility::Visible)
+}
+
 // why: a larger bias draws the mesh as if it were nearer, through what covers it
 pub(crate) fn seen_through_house(
     part: Paintable,
@@ -58,8 +64,7 @@ pub(crate) fn seen_through_house(
     materials: &mut Assets<StandardMaterial>,
 ) -> impl Bundle + use<> {
     (
-        Revealed,
-        part,
+        in_overlay(part),
         Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: color,
@@ -76,7 +81,7 @@ struct Restore;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 struct Expose;
 
-// why: these systems run when the selection, the view or the house changes, after the house is cut open for them
+// why: these systems run when the selection, an overlay, the view or the house changes, after the house is cut open for them
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Reveal;
 
@@ -88,6 +93,7 @@ pub fn plugin(app: &mut App) {
             .run_if(
                 // why: a new view changes the selection too, and both changes must count as one
                 resource_changed::<Selection>
+                    .or_eager(resource_changed::<Overlays>)
                     .or_eager(resource_changed::<View>)
                     .or_eager(resource_exists_and_changed::<House>),
             )
@@ -123,6 +129,7 @@ fn restore(
 
 fn apply(
     selection: Res<Selection>,
+    overlays: Res<Overlays>,
     house: Res<House>,
     view: Res<View>,
     root: Single<Entity, With<HouseRoot>>,
@@ -133,7 +140,7 @@ fn apply(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    let is_drawn = |installation| selection.is_of(installation);
+    let is_drawn = |installation| overlays.draw(installation, *view);
     let exposure = Exposure::of(&selection, is_drawn, &house, *view);
     spawn_clear_slabs(
         &exposure,

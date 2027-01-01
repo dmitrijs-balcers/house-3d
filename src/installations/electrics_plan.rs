@@ -9,6 +9,7 @@ use crate::{
         circuit::{Kind, Point, Shape, Stage},
         circuit_hover,
         electrics::{self, Electrics, Route},
+        overlays::Overlays,
     },
     view::{
         camera::View,
@@ -31,6 +32,7 @@ pub fn plugin(app: &mut App) {
 
 fn show_circuits(
     selection: Res<Selection>,
+    overlays: Res<Overlays>,
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
@@ -40,10 +42,10 @@ fn show_circuits(
     if *view != View::Plan {
         return;
     }
-    let routes = electrics::shown_routes(&selection, &house);
-    for route in &routes {
+    let is_drawn = |installation| overlays.draw(installation, *view);
+    for (_, route) in electrics::drawn_routes(&selection, is_drawn, &house) {
         let mut drawing = GizmoAsset::new();
-        draw_route(&mut drawing, route);
+        draw_route(&mut drawing, &route);
         commands.spawn((
             Revealed,
             circuit_hover::drawing_of(route.number, NOTES_LAYER),

@@ -682,12 +682,20 @@ fn control_row() -> Node {
     })
 }
 
-pub(crate) fn switch(name: &str, key: &str) -> impl Bundle {
+pub(crate) fn switch(name: &str) -> impl Bundle {
+    switch_labeled((inline_row(), children![label(name)]))
+}
+
+pub(crate) fn switch_with_key(name: &str, key: &str) -> impl Bundle {
+    switch_labeled(key_label(name, key))
+}
+
+fn switch_labeled(label: impl Bundle) -> impl Bundle {
     (
         Checkable,
         control(Variant::Row, control_row()),
         children![
-            key_label(name, key),
+            label,
             (
                 SwitchTrack,
                 Node {

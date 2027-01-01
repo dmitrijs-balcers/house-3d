@@ -25,16 +25,19 @@ The first build compiles all of Bevy and takes a few minutes.
 | Scroll, or pinch | Zoom to the point under the cursor |
 | Double-click | Fly to the point under the cursor, up to 6 m from it |
 | A | Show the whole house, beside the open panel. The button beside the compass does the same |
-| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the water meter, the manifolds of the water or the vent of the sewage pipes to see the water and sewage pipes. Click the distribution board, a socket, a switch or a light to see the electrics |
-| Escape | Deselect the part, or close an open menu. A click elsewhere does the same |
+| Rest the mouse on a part | Show its name and a hand if a click selects the part |
+| Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the water meter, the manifolds of the water or the vent of the sewage pipes to see the water and sewage pipes. Click the distribution board, a socket, a switch or a light to see the electrics. What you click of an installation also turns on its pipes, ducts or cables, which then stay on |
+| Escape | Deselect the part, or close an open menu. A click elsewhere does the same. Pipes, ducts and cables that are on stay on |
 | Tab, then Space or Enter | Move between the controls and use them |
-| P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters |
+| P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters. Of the installations, the plan shows only the electrics. The others show again in the orbit view |
 | T | Switch the plan view between the drawing and the textured model from above |
-| H | Show or hide the roofs. The plan view always hides them |
+| Cmd + Z or Ctrl + Z | Undo the last edit: a chosen texture, or a change of the land such as a move of the house, the driveway or a tree. The Undo button at the top does the same, and is there only while there is something to undo. One drag, one press of a key or one click is one edit. The newest 100 edits are kept until another house or land is opened. An edit cannot be redone. A texture that has changed in the house file since is left alone |
+| H | Show or hide the roofs. The plan view always hides them. H, O, P and T deselect a wall or another part of the house, but keep the page of an installation open |
 | M | Show or hide debug info: a chart of how long frames take, how many meshes are drawn and which shadow maps are in use. The chart ends at 33 ms, and longer frames have a white tip. An idle app draws no frames, so few frames in the last second are normal |
 | O | Open or close all doors, the front door included |
-| E | Show or hide the electrics in either view: cables, circuits, load, use and price |
-| U | Show or hide the water and sewage pipes of the 3D view: routes, checks and price. They are drawn through walls and furniture |
+| E | Show or hide the electrics in either view: cables, circuits, load, use and price. Only E, or its switch in the menu Show, hides them again |
+| U | Show or hide the water and sewage pipes of the 3D view: routes, checks and price. They are drawn through walls and furniture. Only U, or its switch in the menu Show, hides them again |
+| Show, then Heating or Ventilation | Show or hide the heating pipes or the air ducts of the 3D view. All installations can be shown at the same time |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 
 The bar at the bottom left holds the compass, the button for the whole house and, in the 3D view, the clock. Click the time to open its sliders:
@@ -54,12 +57,12 @@ With a land, the 3D view has more controls:
 | Input | Action |
 | --- | --- |
 | G, then drag | Move the house. Shift + drag still pans, and right-drag turns. The land is graded again when the house rests |
-| Q and R | Turn the house by 5° to the left and right, or by 1° with Shift |
-| ↑ and ↓ | Raise or lower the floor by 0.1 m. Auto above the tool bar lets it follow the ground again |
+| G, then Q or R | Turn the house by 5° to the left or right, or by 1° with Shift. Without the tool Move house these keys do nothing |
+| G, then ↑ or ↓ | Raise or lower the floor by 0.1 m. Auto above the tool bar lets it follow the ground again |
 | D, then click | Move the driveway entry to the nearest point where a road touches the parcel, drawn in blue |
 | F, then click | Click a tree that is gone in reality to remove it, or empty ground to add a tree of 15 m with a crown of 5 m. To move a tree, remove it and add it elsewhere |
-| Z | Undo the last edit of a tree, while editing trees |
 | C | Hide or show the trees and bushes to clear, to see the land after the work |
+| Z | The same as Cmd + Z, while editing trees |
 | Escape, or the same key again | Stop moving, choosing or editing |
 
 On macOS the house reloads by itself when its file is saved. If the file has a mistake, the reason and line are logged and the last good house stays. A chosen texture is written to the house file at once. The web version keeps it only until the page is reloaded.
@@ -107,7 +110,7 @@ If the land is for sale, write `offer.ron` in the same folder by hand, as in `la
 - `sewage` is a `Street` with its operator, price per m³ and the depth of the sewer, or a `TreatmentPlant` with its price, its deepest inlet and the size of the infiltration field.
 - `at: Some((x, y))` in a `Street` is the real place of the connection in meters from the middle of the parcel. Without it, the pipes go to the nearest edge of the street.
 
-Press U to see the pipes as bands on the ground, blue for water and brown for sewage. The Outside tab shows their length, depth, fall and cost, and warns about problems, such as sewage that needs a pump. The app places the pipes, well, plant and field again when the house rests. It keeps the well, plant and field on the parcel and away from the house, the driveway and streams, with the well at least 30 m from the field.
+Press U to see the pipes as bands on the ground, blue for water and brown for sewage. Press it again to hide them. The Outside tab shows their length, depth, fall and cost, and warns about problems, such as sewage that needs a pump. The app places the pipes, well, plant and field again when the house rests. It keeps the well, plant and field on the parcel and away from the house, the driveway and streams, with the well at least 30 m from the field.
 
 ### Import another plot
 

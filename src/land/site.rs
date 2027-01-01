@@ -294,8 +294,12 @@ fn clearance(outlines: &[Outline], parcel: &Parcel) -> f32 {
 }
 
 #[derive(Resource, Default)]
-struct Drag {
+pub(crate) struct Drag {
     from_cursor_to_house: Option<Vec2>,
+}
+
+pub(crate) fn is_at_rest(drag: Res<Drag>) -> bool {
+    drag.from_cursor_to_house.is_none()
 }
 
 pub fn plugin(app: &mut App) {
@@ -304,7 +308,6 @@ pub fn plugin(app: &mut App) {
         // why: the house can move its pipes without moving itself
         .or_eager(resource_exists_and_changed::<House>)
         .or_eager(resource_changed::<Drag>);
-    let is_at_rest = |drag: Res<Drag>| drag.from_cursor_to_house.is_none();
     app.init_resource::<Drag>()
         .configure_sets(
             PostUpdate,
@@ -334,9 +337,7 @@ pub fn plugin(app: &mut App) {
                 toggle_mode.run_if(resource_equals(View::Orbit)),
                 deselect.run_if(resource_changed::<ClickMode>),
                 drag_house,
-                (turn_house, raise_house)
-                    .run_if(resource_equals(View::Orbit))
-                    .run_if(resource_equals(Selection(None))),
+                (turn_house, raise_house).run_if(resource_equals(ClickMode::MoveHouse)),
             )
                 .chain()
                 .after(camera::control)

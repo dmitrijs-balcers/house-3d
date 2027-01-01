@@ -226,7 +226,8 @@ mod tests {
     use super::*;
     use crate::{
         geometry::outline::{Outline, rectangle},
-        house::{self, roof::Roofs},
+        history::{self, History, Undo},
+        house::{self, HouseFile, roof::Roofs},
         inspect::selection::{ClickMode, Selection},
         land::{
             site::{HousePlace, Site},
@@ -414,43 +415,57 @@ mod tests {
         assert!(is_saved);
     }
 
+    const SCREEN: Vec2 = Vec2::new(1280.0, 720.0);
+
+    // why: without a renderer nothing else tells the camera the size of its picture
+    fn give_camera_a_screen(world: &mut World) {
+        let mut cameras = world.query::<(&mut Camera, &Projection)>();
+        let (mut camera, projection) = cameras.single_mut(world).unwrap();
+        let mut projection = projection.clone();
+        projection.update(SCREEN.x, SCREEN.y);
+        camera.computed.clip_from_view = projection.get_clip_from_view();
+        camera.computed.target_info = Some(RenderTargetInfo {
+            physical_size: SCREEN.as_uvec2(),
+            scale_factor: 1.0,
+        });
+    }
+
+    fn window(world: &mut World) -> Entity {
+        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
+        windows.single(world).unwrap()
+    }
+
+    fn point_at(world: &mut World, position: Vec2) {
+        let window = window(world);
+        world.write_message(WindowEvent::from(CursorMoved {
+            window,
+            position,
+            delta: None,
+        }));
+    }
+
+    fn use_left_button(world: &mut World, state: ButtonState) {
+        let window = window(world);
+        world.write_message(WindowEvent::from(MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window,
+        }));
+    }
+
     #[test]
     fn a_dragged_house_keeps_the_grabbed_point_under_the_cursor_on_a_slope() {
-        const SIZE: Vec2 = Vec2::new(1280.0, 720.0);
         const MOST_PIXELS_APART: f32 = 0.5;
         const OUTSIDE_WINDOW: Vec2 = Vec2::new(-700.0, 30.0);
         let (mut app, folder) = app_on_land("drag");
         let world = app.world_mut();
-        // why: without a renderer nothing else tells the camera the size of its picture
-        let mut cameras = world.query::<(&mut Camera, &Projection)>();
-        let (mut camera, projection) = cameras.single_mut(world).unwrap();
-        let mut projection = projection.clone();
-        projection.update(SIZE.x, SIZE.y);
-        camera.computed.clip_from_view = projection.get_clip_from_view();
-        camera.computed.target_info = Some(RenderTargetInfo {
-            physical_size: SIZE.as_uvec2(),
-            scale_factor: 1.0,
-        });
-        let mut windows = world.query_filtered::<Entity, With<PrimaryWindow>>();
-        let window = windows.single(world).unwrap();
+        give_camera_a_screen(world);
         world.insert_resource(ClickMode::MoveHouse);
-        let point_at = |app: &mut App, position: Vec2| {
-            app.world_mut()
-                .write_message(WindowEvent::from(CursorMoved {
-                    window,
-                    position,
-                    delta: None,
-                }));
-        };
 
-        let grabbed_at = SIZE / 2.0 + Vec2::new(30.0, 20.0);
-        point_at(&mut app, grabbed_at);
-        app.world_mut()
-            .write_message(WindowEvent::from(MouseButtonInput {
-                button: MouseButton::Left,
-                state: ButtonState::Pressed,
-                window,
-            }));
+        let grabbed_at = SCREEN / 2.0 + Vec2::new(30.0, 20.0);
+        let window = window(world);
+        point_at(world, grabbed_at);
+        use_left_button(world, ButtonState::Pressed);
         app.update();
         let world = app.world_mut();
         let mut cameras = world.query_filtered::<(&Camera, &Transform), With<Orbit>>();
@@ -471,7 +486,7 @@ mod tests {
             (OUTSIDE_WINDOW, 1.0),
         ] {
             let cursor = grabbed_at + step;
-            point_at(&mut app, cursor);
+            point_at(app.world_mut(), cursor);
             app.world_mut().write_message(MouseWheel {
                 unit: MouseScrollUnit::Line,
                 x: 0.0,
@@ -491,6 +506,70 @@ mod tests {
             let place = app.world().resource::<HousePlace>();
             let climbed = (place.floor() - start.floor()).abs();
             assert!(climbed > 0.1, "{climbed}");
+        }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_whole_drag_is_undone_at_once_and_a_press_without_a_drag_is_no_edit() {
+        let (mut app, folder) = app_on_land("undo-drag");
+        app.insert_resource(HouseFile("house.ron".into()))
+            .add_plugins(history::plugin);
+        give_camera_a_screen(app.world_mut());
+        press(&mut app, KeyCode::KeyG);
+        let start = app.world().resource::<Site>().clone();
+
+        let way = Vec2::new(-40.0, 15.0);
+        for (steps, is_edit) in [(0_u8, false), (3, true)] {
+            point_at(app.world_mut(), SCREEN / 2.0);
+            use_left_button(app.world_mut(), ButtonState::Pressed);
+            app.update();
+            for step in 1..=steps {
+                point_at(app.world_mut(), SCREEN / 2.0 + way * f32::from(step));
+                app.update();
+                app.world_mut().trigger(Undo);
+                assert_ne!(*app.world().resource::<Site>(), start);
+                assert!(app.world().resource::<History>().is_empty());
+            }
+            use_left_button(app.world_mut(), ButtonState::Released);
+            app.update();
+            assert_eq!(!app.world().resource::<History>().is_empty(), is_edit);
+        }
+
+        app.world_mut().trigger(Undo);
+        app.update();
+        let site = app.world().resource::<Site>().clone();
+        let is_empty = app.world().resource::<History>().is_empty();
+        let saved = Site::read(&folder.join("site.ron")).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(site, start);
+        assert_eq!(saved, start);
+        assert!(is_empty);
+    }
+
+    #[test]
+    fn keys_turn_and_raise_the_house_only_with_the_tool_that_moves_it() {
+        let (mut app, folder) = app_on_land("keys");
+        for (tool, is_moving) in [
+            (None, false),
+            (Some(KeyCode::KeyD), false),
+            (Some(KeyCode::KeyF), false),
+            (Some(KeyCode::KeyG), true),
+        ] {
+            if let Some(tool) = tool {
+                press(&mut app, tool);
+            }
+            for key in [
+                KeyCode::KeyQ,
+                KeyCode::KeyR,
+                KeyCode::ArrowUp,
+                KeyCode::ArrowDown,
+            ] {
+                let before = app.world().resource::<Site>().clone();
+                press(&mut app, key);
+                let has_changed = *app.world().resource::<Site>() != before;
+                assert_eq!(has_changed, is_moving, "{tool:?} {key:?}");
+            }
         }
         fs::remove_dir_all(&folder).unwrap();
     }

@@ -43,8 +43,8 @@ use bevy::{
     ui::{CalculatedClip, Checked, IsDefaultUiCamera, UiGlobalTransform},
     ui_widgets::{Button, Slider},
     window::{
-        CursorEntered, CursorLeft, CursorMoved, PrimaryWindow, RequestRedraw, WindowEvent,
-        WindowResolution,
+        CursorEntered, CursorIcon, CursorLeft, CursorMoved, PrimaryWindow, RequestRedraw,
+        SystemCursorIcon, WindowEvent, WindowResolution,
     },
     winit::WinitPlugin,
 };
@@ -69,6 +69,7 @@ const PART_SEARCH_STEP_PIXELS: usize = 8;
 const PART_EDGE_PIXELS: f32 = 4.0;
 const SCROLL_PIXELS: f32 = 60.0;
 const LONGEST_SCROLL_STEPS: usize = 30;
+const OUTSIDE_WINDOW: Vec2 = Vec2::new(-20.0, 400.0);
 
 #[derive(Clone, Copy)]
 pub(super) struct Opening {
@@ -336,6 +337,11 @@ impl Stage {
         Ok(())
     }
 
+    pub(super) fn count<C: Component>(&mut self) -> usize {
+        let world = self.app.world_mut();
+        world.query_filtered::<(), With<C>>().iter(world).count()
+    }
+
     pub(super) fn problems(&mut self) -> Vec<String> {
         let mut problems = log::take_errors();
         let used: BTreeSet<_> = self.image_ids().into_iter().collect();
@@ -499,6 +505,12 @@ impl Stage {
         self.settle()
     }
 
+    pub(super) fn press_key_with(&mut self, held: KeyCode, key_code: KeyCode) -> Result {
+        self.send_key(held, ButtonState::Pressed)?;
+        self.press_key(key_code)?;
+        self.send_key(held, ButtonState::Released)
+    }
+
     pub(super) fn pinch(&mut self, magnification: f32) -> Result {
         self.send_place(self.cursor)?;
         self.send(PinchGesture(magnification));
@@ -522,6 +534,18 @@ impl Stage {
     pub(super) fn move_to(&mut self, position: Vec2) -> Result {
         self.send_move(position)?;
         self.settle()
+    }
+
+    // why: a part under the mouse shows its name, which would count as a change of the picture
+    pub(super) fn leave_window(&mut self) -> Result {
+        self.move_to(OUTSIDE_WINDOW)
+    }
+
+    pub(super) fn cursor_icon(&mut self) -> Result<SystemCursorIcon> {
+        let world = self.app.world_mut();
+        let mut icons = world.query_filtered::<&CursorIcon, With<PrimaryWindow>>();
+        let icon = icons.single(world)?.as_system().copied();
+        Ok(icon.ok_or("the cursor is a picture")?)
     }
 
     pub(super) fn click_at(&mut self, position: Vec2) -> Result {
@@ -600,6 +624,32 @@ impl Stage {
             .iter(world)
             .filter(|(node, visibility)| visibility.get() && node.size() != Vec2::ZERO)
             .count()
+    }
+
+    pub(super) fn texts_outside_their<C: Component>(&mut self) -> Vec<String> {
+        const ROUNDING_PIXELS: f32 = 1.0;
+        let world = self.app.world_mut();
+        let mut rows =
+            world.query_filtered::<(Entity, &ComputedNode, &UiGlobalTransform), With<C>>();
+        let rows: Vec<_> = rows
+            .iter(world)
+            .map(|(row, node, place)| (row, area_of(node, place).inflate(ROUNDING_PIXELS)))
+            .collect();
+        let texts = world.query::<(Entity, &Text, &ComputedNode, &UiGlobalTransform)>();
+        let parents = |entity| {
+            iter::successors(Some(entity), |&entity| {
+                world.get::<ChildOf>(entity).map(ChildOf::parent)
+            })
+        };
+        let mut outside = Vec::new();
+        for (entity, text, node, place) in texts.iter_manual(world) {
+            let text_area = area_of(node, place);
+            let row = (rows.iter()).find(|(row, _)| parents(entity).any(|parent| parent == *row));
+            if row.is_some_and(|(_, row)| row.union(text_area) != *row) {
+                outside.push(text.0.clone());
+            }
+        }
+        outside
     }
 
     // why: a layer has a row of text and a thin strip, and only the row is easy to point at
@@ -783,12 +833,17 @@ impl Stage {
     }
 }
 
+fn area_of(node: &ComputedNode, place: &UiGlobalTransform) -> Rect {
+    Rect::from_center_size(place.translation, node.size())
+}
+
 fn find_places<C: Component>(
     camera: Single<(&Camera, &GlobalTransform)>,
     mut ray_cast: MeshRayCast,
     wanted: Query<(), With<C>>,
     parents: Query<&ChildOf>,
-    nodes: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility)>,
+    // why: the name beside the mouse covers a place without catching the mouse there
+    nodes: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), Without<Pickable>>,
 ) -> Vec<(Entity, Vec2)> {
     let (camera, transform) = *camera;
     let mut entity_at = |place: Vec2| {

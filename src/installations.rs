@@ -15,6 +15,7 @@ pub(crate) mod heat_pump_model;
 mod heat_pump_panel;
 mod heating_layout;
 mod installation_page;
+pub(crate) mod overlays;
 pub(crate) mod plumbing;
 mod plumbing_model;
 pub(crate) mod plumbing_panel;
@@ -27,6 +28,7 @@ use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins((
+        overlays::plugin,
         heat_pump::plugin,
         floor_heating::plugin,
         ventilation::plugin,

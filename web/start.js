@@ -188,9 +188,17 @@ async function start() {
   await init({ module_or_path: app });
 }
 
+// why: the app undoes with Z, and has to know that Command or Control is held
+function isForUndo(event) {
+  const isModifier = event.key === "Meta" || event.key === "Control";
+  return isModifier || (event.code === "KeyZ" && !event.altKey && !event.shiftKey);
+}
+
 // why: the app would block browser shortcuts such as reload, and macOS never reports the release of a letter pressed with Command
 function leaveShortcutsToBrowser(event) {
-  if (event.metaKey || event.ctrlKey || event.altKey || /^F\d+$/.test(event.key)) {
+  const isShortcut =
+    event.metaKey || event.ctrlKey || event.altKey || /^F\d+$/.test(event.key);
+  if (isShortcut && !isForUndo(event)) {
     event.stopPropagation();
   }
 }

@@ -2,6 +2,7 @@ use crate::{
     house::{
         House,
         paintable::{Finish, Installation, Paintable},
+        roof::Roofs,
         slab::Slab,
     },
     inspect::selection::Selection,
@@ -46,9 +47,17 @@ impl Exposure {
             are_rooms_uncovered: view == View::Orbit
                 && (plumbing.is_some()
                     || shows_ducts
-                    || has_shown_cables(selection, is_drawn, house)),
+                    || !electrics::drawn_routes(selection, is_drawn, house).is_empty()),
             // why: the house stands on its slabs and the lawn covers them
             is_scenery_hidden: layered_slab.is_some(),
+        }
+    }
+
+    pub(crate) fn visible_roofs(&self, roofs: Roofs) -> Roofs {
+        if self.are_rooms_uncovered {
+            Roofs::Hidden
+        } else {
+            roofs
         }
     }
 
@@ -77,32 +86,11 @@ fn selected_slab_with_layers(selection: &Selection, house: &House, view: View) -
     })
 }
 
-fn has_shown_cables(
-    selection: &Selection,
-    is_drawn: impl Fn(Installation) -> bool,
-    house: &House,
-) -> bool {
-    let selected_fixture = (selection.0).filter(|part| matches!(part, Paintable::Fixture(_)));
-    let drawn = [Installation::Electrics, Installation::HeatPump]
-        .into_iter()
-        .filter(|installation| is_drawn(*installation))
-        .map(Paintable::Installation);
-    drawn
-        .chain(selected_fixture)
-        .any(|part| !electrics::routes_to(part, house).is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::house;
 
-    const INSTALLATIONS: [Installation; 4] = [
-        Installation::HeatPump,
-        Installation::Ventilation,
-        Installation::Plumbing,
-        Installation::Electrics,
-    ];
     const HEATING_DEPTH_METERS: f32 = 0.06;
     const PLUMBING_DEPTH_METERS: f32 = 0.19;
 
@@ -136,8 +124,8 @@ mod tests {
     #[test]
     fn every_pair_of_installations_opens_what_either_needs_and_the_deeper_opening_wins() {
         for house in house::all() {
-            for first in INSTALLATIONS {
-                for second in INSTALLATIONS {
+            for first in Installation::ALL {
+                for second in Installation::ALL {
                     let depths = [first, second].map(expected_depth);
                     let deepest = depths.into_iter().flatten().reduce(f32::max);
                     let expected = Exposure {
@@ -184,7 +172,7 @@ mod tests {
     #[test]
     fn plan_opens_slabs_but_has_no_roofs_to_hide() {
         for house in house::all() {
-            for drawn in INSTALLATIONS {
+            for drawn in Installation::ALL {
                 let depth = expected_depth(drawn);
                 let expected = Exposure {
                     opened_slabs: depth.map(|depth| (0, depth)).into_iter().collect(),
@@ -234,7 +222,7 @@ mod tests {
         house.plumbing = None;
         house.electrics = None;
         assert_eq!(
-            exposure(None, &INSTALLATIONS, &house, View::Orbit),
+            exposure(None, &Installation::ALL, &house, View::Orbit),
             Exposure::default()
         );
     }

@@ -12,7 +12,7 @@ use crate::{
         wall::Wall,
     },
     inspect::{
-        reveal::{self, Reveal, Revealed},
+        reveal::{self, Reveal},
         selection::Selection,
     },
     installations::{
@@ -24,17 +24,14 @@ use crate::{
         electrics_model as model,
         equipment::{self, Equipment},
         heat_pump::HeatPump,
+        overlays::Overlays,
     },
     view::camera::View,
 };
-use bevy::{
-    camera::visibility::RenderLayers, input::common_conditions::input_just_pressed,
-    mesh::MeshMergeError, prelude::*,
-};
+use bevy::{camera::visibility::RenderLayers, mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::{cmp::Reverse, collections::HashMap};
 
-const ELECTRICS_KEY: KeyCode = KeyCode::KeyE;
 // why: waste of cut ends, and the cable left hanging out of each box
 const WASTE: f32 = 1.1;
 const SPARE_PER_POINT_METERS: f32 = 0.3;
@@ -426,8 +423,29 @@ impl Route<'_> {
     }
 }
 
-pub(crate) fn shown_routes<'a>(selection: &Selection, house: &'a House) -> Vec<Route<'a>> {
-    (selection.0).map_or_else(Vec::new, |selected| routes_to(selected, house))
+// why: each cable once, with the part that a click on it selects
+pub(crate) fn drawn_routes<'a>(
+    selection: &Selection,
+    is_drawn: impl Fn(Installation) -> bool,
+    house: &'a House,
+) -> Vec<(Paintable, Route<'a>)> {
+    let installations = Installation::ALL
+        .into_iter()
+        .filter(|installation| is_drawn(*installation))
+        .map(Paintable::Installation);
+    let fixture = (selection.0).filter(|part| matches!(part, Paintable::Fixture(_)));
+    let mut routes: Vec<_> = installations
+        .chain(fixture)
+        .flat_map(|part| {
+            routes_to(part, house)
+                .into_iter()
+                .map(move |route| (part, route))
+        })
+        .collect();
+    // why: a route to one appliance ends there, so a longer one of the same circuit covers it
+    routes.sort_by_key(|(_, route)| (route.number, Reverse(route.points.len())));
+    routes.dedup_by_key(|(_, route)| route.number);
+    routes
 }
 
 pub(crate) fn routes_to(part: Paintable, house: &House) -> Vec<Route<'_>> {
@@ -458,21 +476,7 @@ pub(crate) fn routes_to(part: Paintable, house: &House) -> Vec<Route<'_>> {
 
 pub fn plugin(app: &mut App) {
     app.add_observer(spawn_electrics)
-        .add_systems(
-            Update,
-            toggle_with_key
-                .run_if(input_just_pressed(ELECTRICS_KEY))
-                .run_if(is_in_house),
-        )
         .add_systems(PostUpdate, show_cables.in_set(Reveal));
-}
-
-fn is_in_house(house: Option<Res<House>>) -> bool {
-    house.is_some_and(|house| house.electrics.is_some())
-}
-
-fn toggle_with_key(mut selection: ResMut<Selection>) {
-    selection.toggle(Installation::Electrics);
 }
 
 fn spawn_electrics(
@@ -517,6 +521,7 @@ fn spawn_electrics(
 
 fn show_cables(
     selection: Res<Selection>,
+    overlays: Res<Overlays>,
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
@@ -533,14 +538,11 @@ fn show_cables(
     if *view == View::Plan {
         return Ok(());
     }
-    let routes = shown_routes(&selection, &house);
-    let Some(selected) = selection.0.filter(|_| !routes.is_empty()) else {
-        return Ok(());
-    };
-    for route in &routes {
+    let is_drawn = |installation| overlays.draw(installation, *view);
+    for (part, route) in drawn_routes(&selection, is_drawn, &house) {
         if let Some(mesh) = merged(route.cables().map(|cable| CABLE.mesh(cable)))? {
             let color = route.circuit.kind().color();
-            let cables = reveal::in_color(selected, color, mesh, &mut meshes, &mut materials);
+            let cables = reveal::in_color(part, color, mesh, &mut meshes, &mut materials);
             commands.spawn((
                 circuit_hover::drawing_of(route.number, RenderLayers::default()),
                 cables,
@@ -551,15 +553,14 @@ fn show_cables(
     let Some(electrics) = house
         .electrics
         .as_ref()
-        .filter(|_| selection.is_of(Installation::Electrics))
+        .filter(|_| is_drawn(Installation::Electrics))
     else {
         return Ok(());
     };
     let later = electrics.device_models(Stage::Later)?;
     for piece in equipment::pieces(later, &mut meshes, &mut materials) {
         commands.spawn((
-            Revealed,
-            Paintable::Installation(Installation::Electrics),
+            reveal::in_overlay(Paintable::Installation(Installation::Electrics)),
             piece,
             ChildOf(*root),
         ));
@@ -716,10 +717,34 @@ mod tests {
     }
 
     #[test]
+    fn each_cable_is_drawn_once_and_belongs_to_the_electrics_while_they_are_on() {
+        for house in house::all() {
+            let fed_fixture = (house.fixtures.iter())
+                .position(|fixture| house.electrics.as_ref().unwrap().feeds(fixture))
+                .map(Paintable::Fixture);
+            let fixture = Selection(fed_fixture);
+            let every = drawn_routes(&fixture, |_| true, &house);
+            assert_eq!(
+                every.len(),
+                house.electrics.as_ref().unwrap().circuits.len()
+            );
+            for (number, (part, route)) in (1..).zip(&every) {
+                assert_eq!(*part, Paintable::Installation(Installation::Electrics));
+                assert_eq!(route.number, number);
+                assert_eq!(route.points.len(), route.circuit.points.len());
+            }
+            let fed = drawn_routes(&fixture, |_| false, &house);
+            assert!(!fed.is_empty() && fed.iter().all(|(part, _)| Some(*part) == fed_fixture));
+            let none = drawn_routes(&Selection(Some(Paintable::Wall(0))), |_| false, &house);
+            assert!(none.is_empty());
+        }
+    }
+
+    #[test]
     fn appliances_show_the_way_of_their_electricity() {
         for house in house::all() {
             let names = |part| -> Vec<&str> {
-                let routes = shown_routes(&Selection(Some(part)), &house);
+                let routes = routes_to(part, &house);
                 routes.iter().map(|r| r.circuit.name.as_str()).collect()
             };
             let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())

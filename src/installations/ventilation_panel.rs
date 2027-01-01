@@ -39,9 +39,10 @@ fn show_page(house: Res<House>, tab: Res<VentilationTab>, mut body: PanelBody) {
     body.fill(|panel| {
         installation_page::spawn_product_header(
             panel,
-            "Ventilation",
+            Installation::Ventilation,
             &ventilation.name,
             ventilation.link.as_ref(),
+            &house,
         );
         let shown = [
             (VentilationTab::Unit, "Unit"),

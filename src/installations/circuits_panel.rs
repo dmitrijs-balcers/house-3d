@@ -8,21 +8,26 @@ use crate::{
 };
 use bevy::prelude::*;
 
-pub(crate) const WIDTH_PIXELS: f32 = 480.0;
+// why: with the usual gap the four kinds do not fit beside each other
+const LEGEND_GAP_PIXELS: f32 = 5.0;
+const ROW_PADDING_PIXELS: f32 = 3.0;
 
 pub(crate) fn fill_with_circuits(panel: &mut ChildSpawnerCommands, electrics: &Electrics) {
     panel.spawn(widget::spread_row()).with_children(|row| {
         for kind in Kind::ALL {
             row.spawn((
-                widget::inline_row(),
+                Node {
+                    column_gap: px(LEGEND_GAP_PIXELS),
+                    ..widget::inline_row()
+                },
                 children![
                     widget::dot(kind.color()),
-                    widget::muted_text(kind_name(kind))
+                    widget::small_muted_text(kind_name(kind))
                 ],
             ));
         }
     });
-    panel.spawn(widget::muted_text(
+    panel.spawn(widget::note(
         "Phase · breaker · cable, mm² · length · largest voltage drop",
     ));
     panel.spawn(widget::separator());
@@ -58,16 +63,24 @@ fn circuit_row(route: &Route) -> impl Bundle + use<> {
     let name = format!("{}  {}", route.number, circuit.name);
     (
         CircuitRow(route.number),
-        widget::hover_row(widget::spread_row()),
+        widget::hover_row(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(widget::GAP_PIXELS),
+            ..default()
+        }),
         children![
+            widget::dot(circuit.kind().color()),
             (
-                widget::inline_row(),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::vertical(px(ROW_PADDING_PIXELS)),
+                    ..default()
+                },
                 children![
-                    widget::dot(circuit.kind().color()),
-                    widget::muted_text(&name)
+                    widget::label(&name),
+                    widget::small_muted_text(&circuit_text(circuit)),
                 ],
             ),
-            widget::label(&circuit_text(circuit)),
         ],
     )
 }

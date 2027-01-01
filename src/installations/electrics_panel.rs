@@ -42,9 +42,6 @@ fn show_page(house: Res<House>, tab: Res<ElectricsTab>, mut body: PanelBody) {
     let Some(electrics) = &house.electrics else {
         return;
     };
-    if *tab == ElectricsTab::Circuits {
-        body.widen(circuits_panel::WIDTH_PIXELS);
-    }
     body.fill(|panel| {
         let supply = format!(
             "Three-phase supply, 3 × {:.0} A, {:.1} kW",

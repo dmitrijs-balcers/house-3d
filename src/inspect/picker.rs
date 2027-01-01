@@ -1,4 +1,5 @@
 use crate::{
+    history::History,
     house::{House, HouseFile},
     inspect::{section_title, selection::Selection},
     panel::{Page, PanelBody, PanelSystems},
@@ -133,14 +134,21 @@ fn repaint(
     activated: On<Activate>,
     choices: Query<&Choice>,
     selection: Res<Selection>,
+    house: Option<Res<House>>,
     mut file: ResMut<HouseFile>,
+    mut history: ResMut<History>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some((choice, part)) = choices.get(activated.entity).ok().zip(selection.0) else {
         return;
     };
-    match file.repaint(part, choice.0) {
+    let Some(before) = house.and_then(|house| part.surface(&house)) else {
+        return;
+    };
+    let after = choice.0;
+    match file.repaint(part, after) {
         Ok(()) => {
+            history.note_finish(part, before, after);
             // why: the house is read again, so that it always shows what the file says
             file.set_changed();
             redraw.write(RequestRedraw);

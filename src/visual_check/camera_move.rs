@@ -1,8 +1,5 @@
 use crate::{
-    house::{
-        paintable::{Installation, Paintable},
-        roof::Roofs,
-    },
+    house::{paintable::Installation, roof::Roofs},
     inspect::selection::Selection,
     land::tree::ClearedPlants,
     sky::{clock::Clock, playback::Playback},
@@ -137,9 +134,10 @@ const MOVES: &[Move] = &[
             pixels: FOREGROUND_DRAG_PIXELS_PER_FRAME,
         },
         prepare: |stage| {
-            let plumbing = Paintable::Installation(Installation::Plumbing);
             stage.app.insert_resource(ClearedPlants::Hidden);
-            stage.app.insert_resource(Selection(Some(plumbing)));
+            stage
+                .app
+                .insert_resource(Selection::of(Installation::Plumbing));
             Ok(())
         },
     },
@@ -194,7 +192,6 @@ fn check_move(case: &Move) -> Result {
     let mut stage = Stage::open(case.opening)?;
     stage.move_to(Vec2::new(640.0, 400.0))?;
     (case.prepare)(&mut stage)?;
-    let start = stage.picture()?;
     case.motion.start(&mut stage)?;
     let frames = stage.film(FRAME_COUNT, |stage| case.motion.apply(stage))?;
     stage.app.insert_resource(Playback::Paused);
@@ -202,8 +199,12 @@ fn check_move(case: &Move) -> Result {
     stage.settle()?;
     fail_on_problems(&mut stage)?;
 
-    let last = frames.last().ok_or("no frame arrived")?;
-    if last.difference(&start)?.changed_pixels == 0 {
+    // why: from the first frame of the film on, because the name of a part goes away when a drag starts
+    let (first, last) = frames
+        .first()
+        .zip(frames.last())
+        .ok_or("no frame arrived")?;
+    if last.difference(first)?.changed_pixels == 0 {
         return Err("nothing moved".into());
     }
     let steps = frames.iter().zip(frames.iter().skip(1));

@@ -3,6 +3,7 @@ mod code_reload;
 mod debug_info;
 mod files;
 mod geometry;
+mod history;
 mod house;
 mod hud;
 mod inspect;
@@ -69,6 +70,7 @@ fn add_features(app: &mut App) {
         panel::plugin,
         inspect::plugin,
         land::plugin,
+        history::plugin,
         sky::plugin,
         #[cfg(feature = "hotpatching")]
         code_reload::plugin,

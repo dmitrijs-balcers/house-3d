@@ -9,9 +9,11 @@ use crate::{
     },
     inspect::{
         build_up::{HoveredLayer, LayerNumber},
+        exposure::Exposure,
         reveal::{self, Reveal, Revealed},
         selection::Selection,
     },
+    installations::overlays::Overlays,
     view::camera::View,
 };
 use bevy::{camera::visibility::VisibilitySystems, mesh::MeshMergeError, prelude::*};
@@ -117,6 +119,7 @@ fn open(
     selection: Res<Selection>,
     house: Res<House>,
     roofs: Res<Roofs>,
+    overlays: Res<Overlays>,
     view: Res<View>,
     camera: Single<&Transform, With<Camera3d>>,
     root: Single<(Entity, &Transform), With<HouseRoot>>,
@@ -130,12 +133,14 @@ fn open(
     };
     let (root, root_place) = root.into_inner();
     let viewer = camera.translation - root_place.translation;
-    let Some(cutaway) = Cutaway::of(selected, &house, *roofs, viewer) else {
-        return Ok(());
-    };
     if *view == View::Plan {
         return Ok(());
     }
+    let is_drawn = |installation| overlays.draw(installation, *view);
+    let roofs = Exposure::of(&selection, is_drawn, &house, *view).visible_roofs(*roofs);
+    let Some(cutaway) = Cutaway::of(selected, &house, roofs, viewer) else {
+        return Ok(());
+    };
     for (entity, &part) in &parts {
         if takes_place_of(selected, part) {
             commands.entity(entity).insert(reveal::replaced());
@@ -263,7 +268,8 @@ fn bar_footprints(outline: &Outline, bars: Bars) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::house;
+    use crate::house::{self, paintable::Installation};
+    use bevy::ecs::system::RunSystemOnce;
 
     const FROM_ABOVE: Vec3 = Vec3::new(30.0, 20.0, 30.0);
 
@@ -316,6 +322,49 @@ mod tests {
                     assert!((across - expected).abs() < 1e-3, "{across} {expected}");
                 }
             }
+        }
+    }
+
+    fn top_of_layers(wall: usize, roofs: Roofs, drawn: Option<Installation>) -> f32 {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<View>();
+        world.insert_resource(house::askersund());
+        world.insert_resource(roofs);
+        world.insert_resource(Overlays(drawn.into_iter().collect()));
+        world.insert_resource(Selection(Some(Paintable::Wall(wall))));
+        world.spawn((Camera3d::default(), Transform::from_translation(FROM_ABOVE)));
+        world.spawn((HouseRoot, Transform::default()));
+        world.run_system_once::<_, (), _>(open).unwrap();
+        let mut blocks = world.query_filtered::<(&Mesh3d, &Transform), With<LayerBlock>>();
+        let meshes = world.resource::<Assets<Mesh>>();
+        blocks
+            .iter(&world)
+            .flat_map(|(mesh, place)| {
+                let mesh = meshes.get(mesh).unwrap();
+                let corners = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap();
+                let corners = corners.as_float3().unwrap().iter();
+                corners.map(|&corner| place.transform_point(corner.into()).y)
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
+    #[test]
+    fn layers_of_a_wall_lose_their_gable_when_an_overlay_hides_the_roof() {
+        let (wall, whole, without_roof) = (0..house::askersund().walls.len())
+            .map(|wall| {
+                let top = |roofs| top_of_layers(wall, roofs, None);
+                (wall, top(Roofs::Shown), top(Roofs::Hidden))
+            })
+            .find(|(_, whole, without_roof)| *whole > without_roof + 0.5)
+            .unwrap();
+        for installation in Installation::ALL {
+            let top = top_of_layers(wall, Roofs::Shown, Some(installation));
+            assert!(
+                (top - without_roof).abs() < 1e-3,
+                "{installation:?}: {top} {without_roof} {whole}"
+            );
         }
     }
 

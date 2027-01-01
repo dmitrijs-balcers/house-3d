@@ -15,15 +15,13 @@ use crate::{
         slab::Slab,
         wall::{Wall, WallRole},
     },
-    inspect::{
-        reveal::{self, Reveal},
-        selection::Selection,
-    },
+    inspect::reveal::{self, Reveal},
     installations::{
         clashes::{Run, System},
         drains::{Drain, DrainPart, DrainSize, Drains},
         equipment::{self, Equipment},
         heat_pump::{TANK_PIPE_BORE_METERS, TANK_PIPE_RADIUS_METERS},
+        overlays::Overlays,
         plumbing_model::{self as model, BAR_BORE_METERS, MAINS_RADIUS_METERS, Water, WaterEntry},
         ventilation::{Ventilation, roof_heights},
         water_grid::{PITCH_METERS, WaterGrid},
@@ -31,14 +29,9 @@ use crate::{
     ui::{details::Details, link::Link},
     view::camera::View,
 };
-use bevy::{
-    input::common_conditions::input_just_pressed, light::NotShadowCaster, mesh::MeshMergeError,
-    prelude::*,
-};
+use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::{f32::consts::PI, iter};
-
-const PLUMBING_KEY: KeyCode = KeyCode::KeyU;
 
 const WATER_FROM_BACK_METERS: f32 = 0.02;
 // why: behind the boards of an inner wall, which are about 0.02 m thick
@@ -823,24 +816,9 @@ fn windows_from(house: &House, height: f32) -> impl Iterator<Item = [Vec2; 2]> {
     })
 }
 
-pub(crate) fn is_in_house(house: Option<Res<House>>) -> bool {
-    house.is_some_and(|house| house.plumbing.is_some())
-}
-
 pub fn plugin(app: &mut App) {
     app.add_observer(spawn_plumbing)
-        .add_systems(
-            Update,
-            toggle_with_key
-                .run_if(input_just_pressed(PLUMBING_KEY))
-                .run_if(resource_equals(View::Orbit))
-                .run_if(is_in_house),
-        )
         .add_systems(PostUpdate, show_pipes.in_set(Reveal));
-}
-
-fn toggle_with_key(mut selection: ResMut<Selection>) {
-    selection.toggle(Installation::Plumbing);
 }
 
 fn spawn_plumbing(
@@ -866,14 +844,15 @@ fn spawn_plumbing(
 }
 
 fn show_pipes(
-    selection: Res<Selection>,
+    overlays: Res<Overlays>,
+    view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if !selection.is_of(Installation::Plumbing) {
+    if !overlays.draw(Installation::Plumbing, *view) {
         return Ok(());
     }
     let Some(plumbing) = &house.plumbing else {

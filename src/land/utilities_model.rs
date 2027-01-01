@@ -5,8 +5,11 @@ use crate::{
         polygon::pairs,
     },
     house::paintable::{Installation, Paintable, WithoutEdges},
-    inspect::selection::{Deselect, Selection},
-    installations::equipment::{self, Equipment, Finish},
+    inspect::selection::Deselect,
+    installations::{
+        equipment::{self, Equipment, Finish},
+        overlays::Overlays,
+    },
     land::{
         Ground, LandRoot, LandSystems,
         grading::ElevationGrid,
@@ -49,7 +52,7 @@ pub fn plugin(app: &mut App) {
             .in_set(LandSystems::Drape),
             show_pipes
                 .run_if(
-                    resource_changed::<Selection>.or_eager(any_match_filter::<Added<BuriedPipe>>),
+                    resource_changed::<Overlays>.or_eager(any_match_filter::<Added<BuriedPipe>>),
                 )
                 .after(Deselect)
                 .after(LandSystems::Drape)
@@ -58,8 +61,8 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn show_pipes(selection: Res<Selection>, mut pipes: Query<&mut Visibility, With<BuriedPipe>>) {
-    let shown = if selection.is_of(Installation::Plumbing) {
+fn show_pipes(overlays: Res<Overlays>, mut pipes: Query<&mut Visibility, With<BuriedPipe>>) {
+    let shown = if overlays.are_on(Installation::Plumbing) {
         Visibility::Inherited
     } else {
         Visibility::Hidden

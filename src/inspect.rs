@@ -3,6 +3,7 @@ mod costs;
 pub(crate) mod cutaway;
 mod dress;
 mod exposure;
+mod hover;
 mod measure;
 mod picker;
 pub(crate) mod reveal;
@@ -19,6 +20,7 @@ pub fn plugin(app: &mut App) {
         dress::plugin,
         wall_legend::plugin,
         selection::plugin,
+        hover::plugin,
         reveal::plugin,
         costs::plugin,
         picker::plugin,

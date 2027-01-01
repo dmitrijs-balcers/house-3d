@@ -131,17 +131,12 @@ impl PanelButton {
 #[derive(SystemParam)]
 pub(crate) struct PanelBody<'w, 's> {
     body: Single<'w, 's, Entity, With<Body>>,
-    panel: Single<'w, 's, &'static mut Node, With<Panel>>,
     commands: Commands<'w, 's>,
 }
 
 impl PanelBody<'_, '_> {
     pub(crate) fn fill(&mut self, fill: impl FnOnce(&mut ChildSpawnerCommands)) {
         self.commands.entity(*self.body).with_children(fill);
-    }
-
-    pub(crate) fn widen(&mut self, pixels: f32) {
-        self.panel.width = px(pixels);
     }
 }
 

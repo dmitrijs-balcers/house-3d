@@ -13,7 +13,7 @@ Repeat these steps until everything is clean.
 
 It takes about 100 seconds once built, and longer when it has to build first. Give the command a limit of 10 minutes, or run it in the background. While fixing one thing, name the checks: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Finish with a run of everything, because `click-every-control` runs only then.
 
-The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps by day, then turns everything off and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
+The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps by day, then turns everything off, undoes every edit of the land and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
 
     scripts/visual.sh check wander-askersund-11 wander-maja-80-12 wander-turaida-13 wander-baltezers-14
 
@@ -37,7 +37,7 @@ Open the pictures with the Read tool. Passing is not enough: the comparison cann
 | `no test clicks` | A control without a test. Add one to `src/visual_check/interactions.rs`. |
 | `never came to rest` | The app keeps drawing or loading. |
 | `pixels differ from the start after everything was turned off` | A walk left something behind that can be seen, such as a hidden part. `target/visual/diff` shows where. |
-| `are still ... after Escape` | A walk left entities of this type behind, though nothing is selected any more. |
+| `are still ... after Escape and without overlays` | A walk left entities of this type behind, though nothing is selected and no installation is on any more. |
 | `the camera is at` | A step gave the camera a place that is not a number. |
 | `the app panicked` | A step stopped the app. `target/visual/log.txt` has the reason. |
 

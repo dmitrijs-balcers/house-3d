@@ -34,9 +34,10 @@ fn fill_with_details(
 ) {
     installation_page::spawn_product_header(
         panel,
-        "Heat pump",
+        Installation::HeatPump,
         &heat_pump.name,
         heat_pump.link.as_ref(),
+        house,
     );
     details::spawn_groups(panel, &heat_pump.details);
     let floor = format!(

@@ -9,11 +9,13 @@ use crate::{
     },
     inspect::{
         build_up::LayerNumber,
+        reveal::Revealed,
         selection::{ClickMode, Selection},
         wall_role::WallTypes,
     },
     installations::{
-        circuit_hover::CircuitRow, plumbing_panel::PlumbingTab, ventilation_panel::VentilationTab,
+        circuit_hover::CircuitRow, overlays::Overlays, plumbing_panel::PlumbingTab,
+        ventilation_panel::VentilationTab,
     },
     land::{
         Land, LandFolder,
@@ -35,7 +37,7 @@ use crate::{
         stage::{Control, GRIPS, Grip, Opening, SIZE, Stage},
     },
 };
-use bevy::{input::ButtonState, picking::hover::HoverMap, prelude::*};
+use bevy::{input::ButtonState, picking::hover::HoverMap, prelude::*, window::SystemCursorIcon};
 use std::{any::type_name, collections::BTreeSet, env, fs, ops::Range, path::Path};
 
 // why: runs after all other checks, as it reads what they saw and clicked
@@ -46,6 +48,8 @@ const OPENED_PAGE_FILE: &str = "opened_page";
 const LEAST_HIGHLIGHTED_PIXELS: usize = 40;
 const LEAST_CHANGED_PIXELS: usize = 100;
 const MOST_PIXELS_APART: f32 = 0.5;
+// why: where two cables touch at a crossing, the one drawn later shows, and drawing them anew changes the order
+const MOST_TIED_PIXELS: usize = 10;
 const AWAY_FROM_CONTROLS: Vec2 = Vec2::new(640.0, 500.0);
 const VIEW: URect = URect {
     min: UVec2::new(0, 300),
@@ -77,6 +81,11 @@ const TESTS: &[Test] = &[
         name: "click-show-menu",
         opening: ASKERSUND,
         run: switches_of_the_show_menu,
+    },
+    Test {
+        name: "keep-overlays",
+        opening: ASKERSUND,
+        run: overlays_stay_on,
     },
     Test {
         name: "click-debug-info",
@@ -159,6 +168,11 @@ const TESTS: &[Test] = &[
         run: hovered_layer,
     },
     Test {
+        name: "hover-part",
+        opening: ASKERSUND,
+        run: hovered_part,
+    },
+    Test {
         name: "hover-circuit",
         opening: ASKERSUND,
         run: hovered_circuit,
@@ -182,6 +196,11 @@ const TESTS: &[Test] = &[
         name: "click-land-tools",
         opening: BALTEZERS,
         run: land_tools,
+    },
+    Test {
+        name: "undo",
+        opening: BALTEZERS,
+        run: edits_are_undone,
     },
 ];
 
@@ -291,15 +310,20 @@ fn toggle_twice<R: Resource + PartialEq>(
 }
 
 fn switches_of_the_show_menu(stage: &mut Stage) -> Result {
-    let electrics = Selection(Some(Paintable::Installation(Installation::Electrics)));
-    let plumbing = Selection(Some(Paintable::Installation(Installation::Plumbing)));
     stage.click("Show")?;
     toggle_twice(stage, "Roofs", &Roofs::Hidden, &Roofs::Shown)?;
     // why: with the roofs shown, no open door can be seen from outside
     stage.click("Roofs")?;
     toggle_twice(stage, "Open doors", &Doors::Open, &Doors::Closed)?;
-    toggle_twice(stage, "Electrics", &electrics, &Selection(None))?;
-    toggle_twice(stage, "Water and sewage", &plumbing, &Selection(None))?;
+    for (name, installation) in [
+        ("Electrics", Installation::Electrics),
+        ("Water and sewage", Installation::Plumbing),
+        ("Heating", Installation::HeatPump),
+        ("Ventilation", Installation::Ventilation),
+    ] {
+        toggle_twice(stage, name, &overlays(&[installation]), &overlays(&[]))?;
+        expect_state(stage, &Selection(None), name)?;
+    }
     toggle_twice(stage, "Wall types", &WallTypes::Shown, &WallTypes::Hidden)?;
     stage.click("Wall types")?;
     stage.click("Hide the wall types")?;
@@ -307,6 +331,77 @@ fn switches_of_the_show_menu(stage: &mut Stage) -> Result {
     stage.click("Plan")?;
     stage.click("Show")?;
     toggle_twice(stage, "Textures", &PlanStyle::Textured, &PlanStyle::Drawing)
+}
+
+fn overlays(installations: &[Installation]) -> Overlays {
+    Overlays(installations.iter().copied().collect())
+}
+
+fn overlays_stay_on(stage: &mut Stage) -> Result {
+    let both = overlays(&[Installation::Plumbing, Installation::Electrics]);
+    let electrics = Selection::of(Installation::Electrics);
+    stage.press_key(KeyCode::KeyU)?;
+    expect_state(stage, &Selection::of(Installation::Plumbing), "U")?;
+    let pipes = stage.count::<Revealed>();
+    expect(pipes > 0, "U draws no pipes")?;
+    stage.press_key(KeyCode::KeyE)?;
+    expect_state(stage, &electrics, "E")?;
+    expect_state(stage, &both, "E")?;
+    let drawn = stage.count::<Revealed>();
+    expect(drawn > pipes, "E draws no cables")?;
+
+    let wall = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
+    select(stage, wall)?;
+    expect_unchanged(stage, &both, "a click on a wall")?;
+    stage.press_key(KeyCode::KeyH)?;
+    stage.leave_window()?;
+    expect_state(stage, &Roofs::Hidden, "H")?;
+    expect_state(stage, &Selection(None), "H")?;
+    expect_unchanged(stage, &both, "H")?;
+    expect(
+        stage.count::<Revealed>() == drawn,
+        "the pipes and cables are not the same after a click on a wall and H",
+    )?;
+    let before = view_in(&stage.picture()?);
+
+    stage.click("Plan")?;
+    expect_unchanged(stage, &both, "Plan")?;
+    let with_cables = stage.picture()?;
+    stage.press_key(KeyCode::KeyE)?;
+    expect_state(stage, &overlays(&[Installation::Plumbing]), "E")?;
+    expect(
+        stage.count::<Revealed>() == 0,
+        "the plan draws water pipes, for which it has no drawing",
+    )?;
+    let cables = with_cables.difference(&stage.picture()?)?.changed_pixels;
+    expect(
+        cables >= LEAST_CHANGED_PIXELS,
+        "the plan does not show the electrics",
+    )?;
+    stage.press_key(KeyCode::KeyE)?;
+    expect_state(stage, &electrics, "E")?;
+    stage.click("3D")?;
+    expect_state(stage, &electrics, "3D")?;
+    expect_unchanged(stage, &both, "3D")?;
+    stage.press_key(KeyCode::Escape)?;
+    expect_state(stage, &Selection(None), "Escape")?;
+    expect_unchanged(stage, &both, "Escape")?;
+    let changed = view_in(&stage.picture()?)
+        .difference(&before)?
+        .changed_pixels;
+    expect(
+        changed <= MOST_TIED_PIXELS,
+        format!("{changed} pixels differ after the plan and back"),
+    )?;
+
+    stage.press_key(KeyCode::KeyU)?;
+    stage.press_key(KeyCode::KeyE)?;
+    stage.press_key(KeyCode::Escape)?;
+    expect_state(stage, &overlays(&[]), "U and E")?;
+    expect(
+        stage.count::<Revealed>() == 0,
+        "pipes or cables are left after both were turned off",
+    )
 }
 
 fn debug_info(stage: &mut Stage) -> Result {
@@ -662,6 +757,7 @@ fn parts_are_selected(stage: &mut Stage, roofs: Roofs) -> Result {
         let before = view_in(&stage.picture()?);
         select(stage, part)?;
         expect_state(stage, &Page::Part(part.0), "a click on a part")?;
+        stage.leave_window()?;
         let pixels = view_in(&stage.picture()?)
             .difference(&before)?
             .changed_pixels;
@@ -907,7 +1003,7 @@ fn hovered_layer(stage: &mut Stage) -> Result {
         matches!(part, Paintable::Finish(Finish::Roof))
     })?;
     select(stage, wall)?;
-    stage.move_to(AWAY_FROM_CONTROLS.with_y(740.0))?;
+    stage.leave_window()?;
     let blue_pixels =
         |stage: &mut Stage| Ok::<_, BevyError>(view_in(&stage.picture()?).count(is_highlight_blue));
     let idle = blue_pixels(stage)?;
@@ -924,15 +1020,73 @@ fn hovered_layer(stage: &mut Stage) -> Result {
     )
 }
 
+fn expect_name_beside_mouse(stage: &mut Stage, name: &str, step: &str) -> Result {
+    expect(
+        stage.is_shown(name) && stage.cursor_icon()? == SystemCursorIcon::Pointer,
+        format!("{step} shows neither {name:?} nor a hand"),
+    )
+}
+
+fn expect_no_name_beside_mouse(stage: &mut Stage, name: &str, step: &str) -> Result {
+    expect(
+        !stage.is_shown(name) && stage.cursor_icon()? == SystemCursorIcon::Default,
+        format!("{step} still shows {name:?} or a hand"),
+    )
+}
+
+fn hovered_part(stage: &mut Stage) -> Result {
+    let wall = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
+    let (part, place) = wall;
+    let name = part
+        .name(stage.get::<House>()?)
+        .ok_or("a wall has no name")?;
+    let name = &name.to_owned();
+    expect(!stage.is_shown(name), "a name shows without the mouse")?;
+    stage.move_to(place)?;
+    expect_name_beside_mouse(stage, name, "the mouse over a wall")?;
+
+    stage.drag_by(Vec2::new(-1.0, 1.0))?;
+    let at_once = stage.picture()?;
+    stage.settle()?;
+    let late = stage.picture()?.difference(&at_once)?.changed_pixels;
+    expect(
+        late == 0,
+        format!("{late} pixels of the name followed the mouse only in a later frame"),
+    )?;
+
+    for (step, out) in [
+        (
+            "the mouse over a card",
+            stage.control("Show")?.area.center(),
+        ),
+        ("the mouse over the lawn", Vec2::new(100.0, 600.0)),
+        ("the mouse outside the window", Vec2::new(-20.0, 400.0)),
+    ] {
+        stage.move_to(out)?;
+        expect_no_name_beside_mouse(stage, name, step)?;
+        stage.move_to(place)?;
+        expect_name_beside_mouse(stage, name, "the mouse back over the wall")?;
+    }
+
+    stage.press(MouseButton::Left, ButtonState::Pressed)?;
+    for pixels in [Vec2::X, Vec2::NEG_X] {
+        stage.drag_by(pixels * 30.0)?;
+        stage.settle()?;
+        expect_no_name_beside_mouse(stage, name, "a drag")?;
+    }
+    stage.press(MouseButton::Left, ButtonState::Released)?;
+    expect_name_beside_mouse(stage, name, "the end of a drag")?;
+
+    select(stage, wall)?;
+    deselect(stage)
+}
+
 fn hovered_circuit(stage: &mut Stage) -> Result {
     stage.click("Show")?;
     stage.click("Electrics")?;
-    expect(
-        stage.get::<Selection>()?.is_of(Installation::Electrics),
-        "the electrics are not shown",
-    )?;
+    expect_state(stage, &Selection::of(Installation::Electrics), "Electrics")?;
     stage.click("Circuits")?;
-    stage.move_to(AWAY_FROM_CONTROLS.with_y(740.0))?;
+    stage.leave_window()?;
     let all = view_in(&stage.picture()?);
     let rows = stage.places_of_rows::<CircuitRow>();
     let row = *rows.first().ok_or("no circuit has a row")?;
@@ -942,13 +1096,32 @@ fn hovered_circuit(stage: &mut Stage) -> Result {
         alone >= LEAST_CHANGED_PIXELS,
         format!("a hovered circuit changed only {alone} pixels"),
     )?;
+    for house in ["Maja 80", "Askersund"] {
+        stage.click("House and land")?;
+        stage.click(house)?;
+        // why: another house closes the page of the one before
+        stage
+            .app
+            .insert_resource(Selection::of(Installation::Electrics));
+        stage.settle()?;
+        expect(
+            stage.count::<CircuitRow>() > 20,
+            format!("the circuits of {house} are not listed"),
+        )?;
+        let cut = stage.texts_outside_their::<CircuitRow>();
+        expect(
+            cut.is_empty(),
+            format!("{cut:?} of {house} are wider than their rows"),
+        )?;
+    }
     stage.click("Summary")?;
     expect(stage.is_shown("Checks"), "the summary did not open")
 }
 
 fn installation_tabs(stage: &mut Stage) -> Result {
-    let ventilation = Paintable::Installation(Installation::Ventilation);
-    stage.app.insert_resource(Selection(Some(ventilation)));
+    stage
+        .app
+        .insert_resource(Selection::of(Installation::Ventilation));
     stage.settle()?;
     stage.click("Rooms")?;
     expect_state(stage, &VentilationTab::Rooms, "Rooms")?;
@@ -959,9 +1132,10 @@ fn installation_tabs(stage: &mut Stage) -> Result {
 fn plumbing_tabs(stage: &mut Stage) -> Result {
     stage.click("Show")?;
     stage.click("Water and sewage")?;
-    expect(
-        stage.get::<Selection>()?.is_of(Installation::Plumbing),
-        "the water and sewage pipes are not shown",
+    expect_state(
+        stage,
+        &Selection::of(Installation::Plumbing),
+        "Water and sewage",
     )?;
     for (name, tab, text) in [
         ("Fixtures", PlumbingTab::Fixtures, "Hot water"),
@@ -996,8 +1170,17 @@ fn land_tabs(stage: &mut Stage) -> Result {
 
 fn land_tools(stage: &mut Stage) -> Result {
     let middle = SIZE.as_vec2() / 2.0;
+    let (part, place) = find_part(stage, |_| true)?;
+    let name = part
+        .name(stage.get::<House>()?)
+        .ok_or("no name")?
+        .to_owned();
+    stage.move_to(place)?;
+    expect_name_beside_mouse(stage, &name, "the mouse over the house")?;
     stage.click("Move house")?;
     expect_state(stage, &ClickMode::MoveHouse, "Move house")?;
+    stage.move_to(place)?;
+    expect_no_name_beside_mouse(stage, &name, "the tool Move house")?;
     let start = stage.get::<Site>()?.clone();
     let before = view_in(&stage.picture()?);
     let way = Vec2::new(-60.0, 30.0);
@@ -1085,6 +1268,127 @@ fn land_tools(stage: &mut Stage) -> Result {
     expect_state(stage, &whole, "Undo")?;
     stage.click("Select")?;
     expect_state(stage, &ClickMode::Look, "Select")
+}
+
+fn undo_with_keys(stage: &mut Stage) -> Result {
+    stage.press_key_with(KeyCode::SuperLeft, KeyCode::KeyZ)
+}
+
+fn undo_with_button(stage: &mut Stage) -> Result {
+    stage.click("Undo")
+}
+
+fn expect_undo_offered(stage: &mut Stage, is_offered: bool, step: &str) -> Result {
+    expect(
+        stage.control("Undo").is_ok() == is_offered,
+        format!("the button Undo is wrongly shown or hidden after {step}"),
+    )
+}
+
+fn undo_moves(stage: &mut Stage) -> Result {
+    let start = stage.get::<Site>()?.clone();
+    for key in [KeyCode::KeyR, KeyCode::ArrowUp] {
+        stage.press_key(key)?;
+        expect_unchanged(stage, &start, &format!("{key:?} without a tool"))?;
+    }
+    expect_undo_offered(stage, false, "no edit")?;
+
+    stage.click("Move house")?;
+    let middle = SIZE.as_vec2() / 2.0;
+    for undo in [undo_with_keys, undo_with_button] {
+        stage.press_key(KeyCode::KeyR)?;
+        let turned = stage.get::<Site>()?.clone();
+        // why: the name of a button under the mouse would cover a part of the view
+        stage.move_to(middle)?;
+        let before = view_in(&stage.picture()?);
+        stage.drag(Grip::Left, middle, middle + Vec2::new(-60.0, 30.0))?;
+        expect(
+            stage.get::<Site>()?.position != turned.position,
+            "the drag did not move the house",
+        )?;
+        let moved = view_in(&stage.picture()?);
+        undo(stage)?;
+        expect_state(stage, &turned, "undoing a drag")?;
+        stage.move_to(middle)?;
+        let undone = view_in(&stage.picture()?);
+        let from_moved = undone.difference(&moved)?.changed_pixels;
+        let from_before = undone.difference(&before)?.changed_pixels;
+        expect(
+            from_moved >= LEAST_CHANGED_PIXELS && from_before < LEAST_CHANGED_PIXELS,
+            format!("{from_before} pixels differ from before the drag, {from_moved} from after"),
+        )?;
+        undo(stage)?;
+        expect_state(stage, &start, "undoing a turn")?;
+        expect_undo_offered(stage, false, "everything is undone")?;
+    }
+    Ok(())
+}
+
+fn undo_trees(stage: &mut Stage) -> Result {
+    let start = stage.get::<Site>()?.clone();
+    stage.click("Trees")?;
+    let trees = stage.places_of::<LandTree>()?;
+    let [(_, first), .., (_, last)] = trees.as_slice() else {
+        return Err("too few trees are in view".into());
+    };
+    let (first, last) = (*first, *last);
+    stage.click_at(first)?;
+    stage.settle()?;
+    let one_gone = stage.get::<Site>()?.clone();
+    stage.click_at(last)?;
+    stage.settle()?;
+    expect(
+        one_gone != start && *stage.get::<Site>()? != one_gone,
+        "the clicks did not change the trees",
+    )?;
+    undo_with_keys(stage)?;
+    expect_state(stage, &one_gone, "undoing one tree with the shortcut")?;
+    stage.press_key(KeyCode::KeyZ)?;
+    expect_state(stage, &start, "undoing one tree with Z")?;
+    stage.click("Select")
+}
+
+fn undo_finishes(stage: &mut Stage) -> Result {
+    let roof = Paintable::Finish(Finish::Roof);
+    let drawn = overlays(&[Installation::Plumbing, Installation::Electrics]);
+    stage.app.insert_resource(drawn.clone());
+    stage.app.insert_resource(Selection(Some(roof)));
+    stage.settle()?;
+    let surface = |stage: &Stage| Ok::<_, BevyError>(roof.surface(stage.get::<House>()?));
+    let before = surface(stage)?;
+    let other = roof
+        .choices(stage.get::<House>()?)
+        .into_iter()
+        .find(|&choice| Some(choice) != before)
+        .ok_or("the roof has no other finish")?;
+    for undo in [undo_with_keys, undo_with_button] {
+        stage.click(other.name())?;
+        expect(
+            surface(stage)? == Some(other),
+            format!("{other:?} was not chosen"),
+        )?;
+        undo(stage)?;
+        expect(
+            surface(stage)? == before,
+            format!("undoing {other:?} gave {:?}", surface(stage)?),
+        )?;
+        expect_undo_offered(stage, false, "the finish is undone")?;
+        expect_unchanged(stage, &drawn, "undoing a finish")?;
+        expect_unchanged(stage, &Selection(Some(roof)), "undoing a finish")?;
+    }
+    stage.click(other.name())?;
+    expect_undo_offered(stage, true, "a finish is chosen")?;
+    stage.click("House and land")?;
+    stage.click("Maja 80")?;
+    expect_state(stage, &Selection(None), "opening another house")?;
+    expect_unchanged(stage, &drawn, "opening another house")?;
+    expect_undo_offered(stage, false, "another house is opened")
+}
+
+fn edits_are_undone(stage: &mut Stage) -> Result {
+    undo_moves(stage)?;
+    undo_trees(stage)?;
+    undo_finishes(stage)
 }
 
 fn save_names(folder: &str, test: &str, names: &BTreeSet<String>) -> Result {

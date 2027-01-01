@@ -20,12 +20,46 @@ pub(crate) enum Paintable {
 #[derive(Component, Default)]
 pub(crate) struct WithoutEdges;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Installation {
+macro_rules! installations {
+    ($($installation:ident,)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub(crate) enum Installation {
+            $($installation,)+
+        }
+
+        impl Installation {
+            pub(crate) const ALL: [Self; [$(stringify!($installation)),+].len()] =
+                [$(Self::$installation,)+];
+        }
+    };
+}
+
+// why: one list for all, because one missing in ALL would lose its key and cables without an error
+installations! {
+    Electrics,
+    Plumbing,
     HeatPump,
     Ventilation,
-    Plumbing,
-    Electrics,
+}
+
+impl Installation {
+    pub(crate) fn is_in(self, house: &House) -> bool {
+        match self {
+            Self::HeatPump => house.heat_pump.is_some(),
+            Self::Ventilation => house.ventilation.is_some(),
+            Self::Plumbing => house.plumbing.is_some(),
+            Self::Electrics => house.electrics.is_some(),
+        }
+    }
+
+    pub(crate) fn name(self, house: &House) -> Option<&str> {
+        match self {
+            Self::HeatPump => house.heat_pump.as_ref().map(|_| "Heat pump"),
+            Self::Ventilation => house.ventilation.as_ref().map(|_| "Ventilation"),
+            Self::Plumbing => house.plumbing.as_ref().map(|_| "Water and sewage"),
+            Self::Electrics => (house.electrics.as_ref()).map(|electrics| electrics.name.as_str()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +105,16 @@ const INNER_DOORS: &[Surface] = &[Surface::Wood, Surface::Anthracite, Surface::W
 const NO_ALTERNATIVES: &[Surface] = &[];
 
 impl Paintable {
+    pub(crate) fn is_in(self, house: &House) -> bool {
+        match self {
+            Self::Installation(installation) => installation.is_in(house),
+            Self::Fixture(number) => house.fixtures.get(number).is_some(),
+            Self::Wall(_) | Self::Lining(_) | Self::Floor(_) | Self::Slab(_) | Self::Finish(_) => {
+                self.surface(house).is_some()
+            }
+        }
+    }
+
     pub(crate) fn surface(self, house: &House) -> Option<Surface> {
         let finishes = house.finishes;
         match self {
@@ -150,7 +194,8 @@ impl Paintable {
             Self::Finish(Finish::Frames) => "Window frames",
             Self::Finish(Finish::Entrance) => "Front door",
             Self::Finish(Finish::Doors) => "Doors",
-            Self::Installation(_) | Self::Fixture(_) => return None,
+            Self::Installation(installation) => installation.name(house)?,
+            Self::Fixture(number) => house.fixtures.get(number)?.appliance_name()?,
         })
     }
 }
@@ -159,6 +204,28 @@ impl Paintable {
 mod tests {
     use super::*;
     use crate::house;
+
+    #[test]
+    fn every_installation_and_appliance_of_a_house_has_a_name() {
+        for house in house::all() {
+            for installation in Installation::ALL {
+                let name = Paintable::Installation(installation).name(&house);
+                assert!(
+                    name.is_some_and(|name| !name.is_empty()),
+                    "{installation:?}"
+                );
+            }
+            for (number, fixture) in house.fixtures.iter().enumerate() {
+                let name = Paintable::Fixture(number).name(&house);
+                assert_eq!(name, fixture.appliance_name());
+            }
+            assert_eq!(Paintable::Fixture(house.fixtures.len()).name(&house), None);
+        }
+        let empty = house::parse(r#"House(name: "Test", walls: [])"#).unwrap();
+        for installation in Installation::ALL {
+            assert_eq!(installation.name(&empty), None, "{installation:?}");
+        }
+    }
 
     #[test]
     fn a_replaced_finish_can_be_chosen_again() {

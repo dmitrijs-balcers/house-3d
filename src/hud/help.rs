@@ -1,4 +1,5 @@
 use crate::{
+    history::SHORTCUT,
     ui::{
         popover::{Align, Anchor, Side, Trigger, popover},
         widget::{self, muted_text, strong_text},
@@ -50,6 +51,9 @@ fn inputs(view: View) -> &'static [(&'static str, &'static str)] {
             ("Look closer", "Double-click"),
             ("Whole house", "A"),
             ("3D or plan", "P"),
+            ("Move house: turn", "Q or R"),
+            ("Move house: lift", "↑ or ↓"),
+            ("Undo", SHORTCUT),
             ("Deselect, leave a tool", "Esc"),
         ],
         View::Plan => &[
@@ -58,6 +62,7 @@ fn inputs(view: View) -> &'static [(&'static str, &'static str)] {
             ("Look closer", "Double-click"),
             ("Whole house", "A"),
             ("3D or plan", "P"),
+            ("Undo", SHORTCUT),
             ("Deselect", "Esc"),
         ],
     }

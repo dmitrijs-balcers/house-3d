@@ -12,19 +12,18 @@ use crate::{
         roof::Roof,
         room::{CEILING_METERS, Room},
     },
-    inspect::{
-        reveal::{self, Reveal, Revealed},
-        selection::Selection,
-    },
+    inspect::reveal::{self, Reveal},
     installations::{
         clashes::{Run, System},
         equipment::{self, Equipment, Finish},
+        overlays::Overlays,
         ventilation_model::{
             self as model, BOX_HEIGHT_METERS, DUCT_RADIUS_METERS, DUCT_SPACING_METERS,
             MAIN_RADIUS_METERS, SILENCER_LENGTH_METERS, UNIT_METERS,
         },
     },
     ui::{details::Details, link::Link},
+    view::camera::View,
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
@@ -625,14 +624,15 @@ fn spawn_ventilation(
 }
 
 fn show_room_ducts(
-    selection: Res<Selection>,
+    overlays: Res<Overlays>,
+    view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if !selection.is_of(Installation::Ventilation) {
+    if !overlays.draw(Installation::Ventilation, *view) {
         return Ok(());
     }
     let Some(ventilation) = &house.ventilation else {
@@ -677,8 +677,7 @@ fn show_room_ducts(
         .collect::<Result<Vec<_>, MeshMergeError>>()?;
     for piece in equipment::pieces(valves, &mut meshes, &mut materials) {
         commands.spawn((
-            Revealed,
-            Paintable::Installation(Installation::Ventilation),
+            reveal::in_overlay(Paintable::Installation(Installation::Ventilation)),
             piece,
             ChildOf(*root),
         ));

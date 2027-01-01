@@ -1,6 +1,5 @@
 use crate::{
     house::{House, paintable::Paintable},
-    inspect::selection::Selection,
     installations::{
         circuit::Device,
         circuit_hover::CircuitRow,
@@ -33,23 +32,30 @@ fn is_appliance_shown(page: Res<Page>) -> bool {
     matches!(*page, Page::Part(Paintable::Fixture(_)))
 }
 
-fn show_page(selection: Res<Selection>, house: Res<House>, mut body: PanelBody) {
+fn show_page(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
+    let Page::Part(part) = *page else {
+        return;
+    };
+    let Some(name) = part.name(&house) else {
+        return;
+    };
+    let routes = electrics::routes_to(part, &house);
     body.fill(|panel| {
         panel::spawn_header(
             panel,
-            "Electricity",
-            "From the board to the appliance",
+            name,
+            "Electricity from the board",
             PanelButton::Deselect,
         );
-        for (route, fed) in fed_routes(&electrics::shown_routes(&selection, &house)) {
+        for (route, fed) in fed_routes(&routes) {
             panel.spawn(widget::separator());
             spawn_route(panel, route, fed);
         }
     });
 }
 
-fn show_section(selection: Res<Selection>, house: Res<House>, mut body: PanelBody) {
-    let routes = electrics::shown_routes(&selection, &house);
+fn show_section(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
+    let routes = routes_on(*page, &house);
     if routes.is_empty() {
         return;
     }
@@ -59,6 +65,13 @@ fn show_section(selection: Res<Selection>, house: Res<House>, mut body: PanelBod
             spawn_route(panel, route, fed);
         }
     });
+}
+
+fn routes_on(page: Page, house: &House) -> Vec<Route<'_>> {
+    match page {
+        Page::Part(part) => electrics::routes_to(part, house),
+        Page::Closed | Page::House(_) | Page::WallTypes => Vec::new(),
+    }
 }
 
 fn fed_routes<'a>(routes: &'a [Route<'a>]) -> impl Iterator<Item = (&'a Route<'a>, &'a Device)> {

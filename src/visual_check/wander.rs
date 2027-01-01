@@ -1,13 +1,21 @@
 use crate::{
     debug_info::DebugInfo,
     files,
-    house::{HouseFile, door::Doors, paintable::Paintable, roof::Roofs},
+    history::History,
+    house::{
+        HouseFile,
+        door::Doors,
+        paintable::{Installation, Paintable},
+        roof::Roofs,
+    },
     inspect::{
         reveal::{Replaced, Revealed},
         selection::Selection,
         wall_role::WallTypes,
     },
+    installations::overlays::{Overlays, SwitchOverlay},
     land::tree::ClearedPlants,
+    panel::HouseTab,
     view::{
         camera::{PlanStyle, View},
         orbit::Orbit,
@@ -31,8 +39,9 @@ const STEPS_ANYWHERE: usize = 100;
 // why: a house or land that loads again takes the traces of earlier steps away with it
 const STEPS_AT_HOME: usize = 50;
 const PROJECT_MENU: &str = "House and land";
+const NO_LAND: &str = "No land";
 const HOUSES: [&str; 2] = [ASKERSUND.house, MAJA_80.house];
-const CHOICES: [&str; 5] = ["Askersund", "Maja 80", "Turaida", "Baltezers", "No land"];
+const CHOICES: [&str; 5] = ["Askersund", "Maja 80", "Turaida", "Baltezers", NO_LAND];
 const KEYS: [KeyCode; 11] = [
     KeyCode::KeyA,
     KeyCode::KeyC,
@@ -46,6 +55,7 @@ const KEYS: [KeyCode; 11] = [
     KeyCode::KeyW,
     KeyCode::Escape,
 ];
+const MOVE_HOUSE_KEY: KeyCode = KeyCode::KeyG;
 const MOST_ZOOM_LINES: f32 = 10.0;
 // why: no card covers this part of the window, so a click here never presses a button
 const FREE_VIEW: Rect = Rect {
@@ -71,14 +81,14 @@ const WALKS: &[Walk] = &[
         name: "askersund",
         opening: ASKERSUND,
         house: "Askersund",
-        land: "No land",
+        land: NO_LAND,
         seeds: [1, 2],
     },
     Walk {
         name: "maja-80",
         opening: MAJA_80,
         house: "Maja 80",
-        land: "No land",
+        land: NO_LAND,
         seeds: [3, 4],
     },
     Walk {
@@ -93,7 +103,7 @@ const WALKS: &[Walk] = &[
         opening: BALTEZERS,
         house: "Askersund",
         land: "Baltezers",
-        seeds: [7, 8],
+        seeds: [8, 11],
     },
 ];
 
@@ -105,11 +115,23 @@ impl Walk {
             .strip_prefix('-')?;
         seed.parse().ok()
     }
+
+    fn stages(&self) -> [(Reach, usize); 2] {
+        let home = if self.land == NO_LAND {
+            Reach::House
+        } else {
+            Reach::HouseOnLand
+        };
+        [(Reach::Anywhere, STEPS_ANYWHERE), (home, STEPS_AT_HOME)]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Step {
     Press(KeyCode),
+    Switch(Installation),
+    TurnHouse,
+    Undo,
     Select(Paintable),
     Click(Vec2),
     DoubleClick(Vec2),
@@ -123,7 +145,8 @@ enum Step {
 #[derive(Clone, Copy, PartialEq)]
 enum Reach {
     Anywhere,
-    Home,
+    House,
+    HouseOnLand,
 }
 
 // why: the same seed must give the same walk on every machine
@@ -159,10 +182,18 @@ impl Random {
     fn step(&mut self, reach: Reach, parts: &[Paintable]) -> Option<Step> {
         let kinds = match reach {
             Reach::Anywhere => 16,
-            Reach::Home => 13,
+            Reach::House | Reach::HouseOnLand => 13,
         };
-        Some(match self.roll() % kinds {
-            0..=4 => Step::Press(self.pick(&KEYS)?),
+        let roll = self.roll();
+        Some(match roll % kinds {
+            // why: the unused part of the roll decides, so that every seed keeps its other steps
+            0..=4 => {
+                let key = self.pick(&KEYS)?;
+                let other = (roll / kinds)
+                    .is_multiple_of(2)
+                    .then(|| instead_of(key, reach));
+                other.flatten().unwrap_or(Step::Press(key))
+            }
             5 | 6 => Step::Select(self.pick(parts)?),
             7 => Step::Click(self.place_in(FREE_VIEW)),
             8 | 9 => Step::Drag(
@@ -179,6 +210,20 @@ impl Random {
     }
 }
 
+// why: a step of a newer feature takes half of the presses of a key, so that every seed keeps its other steps
+fn instead_of(key: KeyCode, reach: Reach) -> Option<Step> {
+    let steps = [
+        (KeyCode::KeyE, Step::Switch(Installation::HeatPump)),
+        (KeyCode::KeyU, Step::Switch(Installation::Ventilation)),
+        (KeyCode::KeyC, Step::TurnHouse),
+        (KeyCode::KeyM, Step::Undo),
+    ];
+    let (_, step) = steps.into_iter().find(|(replaced, _)| *replaced == key)?;
+    // why: without a land there is nothing to edit, and undo cannot reach the file of a land that is left
+    let is_edit = matches!(step, Step::TurnHouse | Step::Undo);
+    (reach == Reach::HouseOnLand || !is_edit).then_some(step)
+}
+
 type Camera = (Orbit, Transform, Projection);
 
 struct Home {
@@ -190,7 +235,7 @@ struct Home {
 impl Home {
     fn of(walk: &'static Walk, stage: &mut Stage) -> Result<Self> {
         // why: a lawn that comes back is drawn after the house, which decides between faces in the same place
-        for land in ["Turaida", "No land"] {
+        for land in ["Turaida", NO_LAND] {
             open(stage, land)?;
         }
         open_home(walk, stage)?;
@@ -276,6 +321,17 @@ fn parts(stage: &mut Stage) -> Vec<Paintable> {
 fn take(step: Step, stage: &mut Stage) -> Result {
     match step {
         Step::Press(key) => stage.press_key(key),
+        Step::Switch(installation) => {
+            stage.app.world_mut().trigger(SwitchOverlay(installation));
+            stage.settle()
+        }
+        Step::TurnHouse => {
+            for key in [MOVE_HOUSE_KEY, KeyCode::KeyR, MOVE_HOUSE_KEY] {
+                stage.press_key(key)?;
+            }
+            Ok(())
+        }
+        Step::Undo => undo(stage),
         Step::Select(part) => {
             stage.app.insert_resource(Selection(Some(part)));
             stage.settle()
@@ -303,6 +359,21 @@ fn take(step: Step, stage: &mut Stage) -> Result {
     }
 }
 
+fn undo(stage: &mut Stage) -> Result {
+    stage.press_key_with(KeyCode::SuperLeft, KeyCode::KeyZ)
+}
+
+fn undo_everything(stage: &mut Stage) -> Result {
+    // why: an edit that cannot be undone stays, and would be tried forever
+    for _ in 0..STEPS_AT_HOME {
+        if stage.get::<History>()?.is_empty() {
+            return Ok(());
+        }
+        undo(stage)?;
+    }
+    Err("an edit is still not undone".into())
+}
+
 fn fail_if_unhealthy(stage: &mut Stage) -> Result {
     fail_on_problems(stage)?;
     let world = stage.app.world_mut();
@@ -327,17 +398,17 @@ fn turn_off<R: Resource<Mutability = Mutable> + Default + PartialEq>(stage: &mut
 }
 
 fn fail_if_left<C: Component>(stage: &mut Stage) -> Result {
-    let world = stage.app.world_mut();
-    let count = world.query_filtered::<(), With<C>>().iter(world).count();
+    let count = stage.count::<C>();
     if count == 0 {
         return Ok(());
     }
     let name = type_name::<C>();
-    Err(format!("{count} entities are still {name} after Escape").into())
+    Err(format!("{count} entities are still {name} after Escape and without overlays").into())
 }
 
 fn turn_everything_off(stage: &mut Stage) -> Result {
     stage.press_key(KeyCode::Escape)?;
+    turn_off::<Overlays>(stage)?;
     fail_if_left::<Revealed>(stage)?;
     fail_if_left::<Replaced>(stage)?;
     turn_off::<View>(stage)?;
@@ -347,6 +418,9 @@ fn turn_everything_off(stage: &mut Stage) -> Result {
     turn_off::<Doors>(stage)?;
     turn_off::<ClearedPlants>(stage)?;
     turn_off::<DebugInfo>(stage)?;
+    // why: a tool of the land opens the page of the land
+    turn_off::<HouseTab>(stage)?;
+    undo_everything(stage)?;
     fail_if_unhealthy(stage)
 }
 
@@ -359,10 +433,7 @@ fn wander(
 ) -> Result {
     let mut random = Random(seed);
     let home = Home::of(walk, stage)?;
-    for (reach, count) in [
-        (Reach::Anywhere, STEPS_ANYWHERE),
-        (Reach::Home, STEPS_AT_HOME),
-    ] {
+    for (reach, count) in walk.stages() {
         for _ in 0..count {
             let parts = parts(stage);
             let step = random.step(reach, &parts).ok_or("the house has no parts")?;
@@ -435,10 +506,31 @@ mod tests {
     const PARTS: [Paintable; 2] = [Paintable::Wall(0), Paintable::Slab(1)];
 
     fn steps(seed: u64, reach: Reach) -> Vec<Step> {
-        let mut random = Random(seed);
-        (0..300)
+        take_steps(&mut Random(seed), reach, 300)
+    }
+
+    fn take_steps(random: &mut Random, reach: Reach, count: usize) -> Vec<Step> {
+        (0..count)
             .map(|_| random.step(reach, &PARTS).unwrap())
             .collect()
+    }
+
+    fn undoes_a_turn(walk: &Walk, seed: u64) -> bool {
+        let mut random = Random(seed);
+        let stages = walk.stages().into_iter();
+        let steps: Vec<_> = stages
+            .flat_map(|(reach, count)| take_steps(&mut random, reach, count))
+            .collect();
+        let mut after_turn = steps.iter().skip_while(|step| **step != Step::TurnHouse);
+        after_turn.any(|step| *step == Step::Undo)
+    }
+
+    #[test]
+    fn a_standard_walk_on_every_land_undoes_a_turn_of_the_house() {
+        for walk in WALKS.iter().filter(|walk| walk.land != NO_LAND) {
+            let found = walk.seeds.iter().any(|&seed| undoes_a_turn(walk, seed));
+            assert!(found, "{}", walk.name);
+        }
     }
 
     #[test]
@@ -453,10 +545,20 @@ mod tests {
             let steps = steps(1, reach);
             steps.iter().map(mem::discriminant).collect::<HashSet<_>>()
         };
-        assert_eq!(kinds(Reach::Anywhere).len(), 9);
-        assert_eq!(kinds(Reach::Home).len(), 7);
+        assert_eq!(kinds(Reach::Anywhere).len(), 10);
+        assert_eq!(kinds(Reach::House).len(), 8);
+        assert_eq!(kinds(Reach::HouseOnLand).len(), 10);
         let leaves = |step: &Step| matches!(step, Step::SaveAs(_) | Step::Open(_));
-        assert!(!steps(1, Reach::Home).iter().any(leaves));
+        let edits = |step: &Step| matches!(step, Step::TurnHouse | Step::Undo);
+        for (reach, can_leave, can_edit) in [
+            (Reach::Anywhere, true, false),
+            (Reach::House, false, false),
+            (Reach::HouseOnLand, false, true),
+        ] {
+            let steps = steps(1, reach);
+            assert_eq!(steps.iter().any(leaves), can_leave);
+            assert_eq!(steps.iter().any(edits), can_edit);
+        }
     }
 
     #[test]

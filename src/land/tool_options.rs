@@ -2,13 +2,9 @@ use crate::{
     inspect::selection::ClickMode,
     land::{
         LandSystems,
-        edit::TreeEdits,
         site::{FLOOR_STEP_METERS, HousePlace, Site, TOOLS, TURN_DEGREES},
     },
-    ui::{
-        tooltip,
-        widget::{self, shown_if},
-    },
+    ui::{tooltip, widget},
 };
 use bevy::{prelude::*, ui::UiSystems, ui_widgets::Activate, window::RequestRedraw};
 
@@ -28,7 +24,6 @@ enum Control {
     Turn(f32),
     RaiseFloor(f32),
     FollowGround,
-    Undo,
 }
 
 pub fn plugin(app: &mut App) {
@@ -48,8 +43,6 @@ pub fn plugin(app: &mut App) {
                 ),
             )
                 .run_if(resource_exists::<HousePlace>),
-            show_undo
-                .run_if(resource_changed::<TreeEdits>.or_eager(any_match_filter::<Added<Control>>)),
         )
             .chain()
             .after(LandSystems::Drape)
@@ -82,15 +75,8 @@ fn rebuild(
     widget::spawn_bar(&mut commands, marker, place, |strip| {
         strip.spawn((spaced(), children![widget::muted_text(hint)]));
         match *mode {
-            ClickMode::Look | ClickMode::ChooseEntry => {}
+            ClickMode::Look | ClickMode::ChooseEntry | ClickMode::EditTrees => {}
             ClickMode::MoveHouse => fill_with_place(strip),
-            ClickMode::EditTrees => {
-                strip.spawn((
-                    Control::Undo,
-                    widget::bar_button(),
-                    children![widget::label("Undo"), widget::key_cap("Z"),],
-                ));
-            }
         }
     });
 }
@@ -157,7 +143,6 @@ fn activate(
     controls: Query<&Control>,
     place: Option<Res<HousePlace>>,
     site: Option<ResMut<Site>>,
-    mut edits: ResMut<TreeEdits>,
 ) {
     let Ok(control) = controls.get(activated.entity) else {
         return;
@@ -169,7 +154,6 @@ fn activate(
         Control::Turn(degrees) => site.turn(degrees),
         Control::RaiseFloor(meters) => site.raise_floor(&place, meters),
         Control::FollowGround => site.floor = None,
-        Control::Undo => edits.undo_last(&mut site),
     }
 }
 
@@ -187,14 +171,6 @@ fn check_follow_ground(
     for (entity, control) in &controls {
         if *control == Control::FollowGround {
             widget::check(&mut commands, entity, site.floor.is_none());
-        }
-    }
-}
-
-fn show_undo(edits: Res<TreeEdits>, mut controls: Query<(&Control, &mut Node)>) {
-    for (control, mut node) in &mut controls {
-        if *control == Control::Undo {
-            node.display = shown_if(!edits.is_empty());
         }
     }
 }

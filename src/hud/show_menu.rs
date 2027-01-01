@@ -1,7 +1,8 @@
 use crate::{
     debug_info::DebugInfo,
     house::{House, door::Doors, paintable::Installation, roof::Roofs},
-    inspect::{selection::Selection, wall_role::WallTypes},
+    inspect::{selection::Deselect, wall_role::WallTypes},
+    installations::overlays::{self, Overlays, SwitchOverlay},
     land::{Land, LandFolder, tree::ClearedPlants},
     ui::{
         icon::Icon,
@@ -20,8 +21,7 @@ enum Setting {
     Roofs,
     Doors,
     WallTypes,
-    Electrics,
-    Plumbing,
+    Overlay(Installation),
     ClearedPlants,
     Textures,
     DebugInfo,
@@ -31,10 +31,7 @@ impl Setting {
     fn is_offered(self, view: View, has_land: bool, house: Option<&House>) -> bool {
         match self {
             Self::Roofs | Self::Doors | Self::WallTypes => view == View::Orbit,
-            Self::Plumbing => {
-                view == View::Orbit && house.is_some_and(|house| house.plumbing.is_some())
-            }
-            Self::Electrics => house.is_some_and(|house| house.electrics.is_some()),
+            Self::Overlay(installation) => overlays::is_offered(installation, view, house),
             Self::DebugInfo => true,
             Self::ClearedPlants => view == View::Orbit && has_land,
             Self::Textures => view == View::Plan,
@@ -43,24 +40,24 @@ impl Setting {
 }
 
 #[derive(SystemParam)]
-struct Settings<'w> {
+struct Settings<'w, 's> {
     roofs: ResMut<'w, Roofs>,
     doors: ResMut<'w, Doors>,
     wall_types: ResMut<'w, WallTypes>,
-    selection: ResMut<'w, Selection>,
+    overlays: Res<'w, Overlays>,
     cleared: ResMut<'w, ClearedPlants>,
     style: ResMut<'w, PlanStyle>,
     debug_info: ResMut<'w, DebugInfo>,
+    commands: Commands<'w, 's>,
 }
 
-impl Settings<'_> {
+impl Settings<'_, '_> {
     fn is_on(&self, setting: Setting) -> bool {
         match setting {
             Setting::Roofs => *self.roofs == Roofs::Shown,
             Setting::Doors => *self.doors == Doors::Open,
             Setting::WallTypes => *self.wall_types == WallTypes::Shown,
-            Setting::Electrics => self.selection.is_of(Installation::Electrics),
-            Setting::Plumbing => self.selection.is_of(Installation::Plumbing),
+            Setting::Overlay(installation) => self.overlays.are_on(installation),
             Setting::ClearedPlants => *self.cleared == ClearedPlants::Hidden,
             Setting::Textures => *self.style == PlanStyle::Textured,
             Setting::DebugInfo => *self.debug_info == DebugInfo::Shown,
@@ -72,8 +69,7 @@ impl Settings<'_> {
             Setting::Roofs => *self.roofs = self.roofs.toggled(),
             Setting::Doors => *self.doors = self.doors.toggled(),
             Setting::WallTypes => self.wall_types.toggle(&mut self.roofs),
-            Setting::Electrics => self.selection.toggle(Installation::Electrics),
-            Setting::Plumbing => self.selection.toggle(Installation::Plumbing),
+            Setting::Overlay(installation) => self.commands.trigger(SwitchOverlay(installation)),
             Setting::ClearedPlants => *self.cleared = self.cleared.toggled(),
             Setting::Textures => *self.style = self.style.toggled(),
             Setting::DebugInfo => *self.debug_info = self.debug_info.toggled(),
@@ -97,13 +93,15 @@ pub fn plugin(app: &mut App) {
                 resource_changed::<Roofs>
                     .or_eager(resource_changed::<Doors>)
                     .or_eager(resource_changed::<WallTypes>)
-                    .or_eager(resource_changed::<Selection>)
+                    .or_eager(resource_changed::<Overlays>)
                     .or_eager(resource_changed::<ClearedPlants>)
                     .or_eager(resource_changed::<PlanStyle>)
                     .or_eager(resource_changed::<DebugInfo>)
                     .or_eager(is_new),
             ),
         )
+            // why: a new house turns off what it does not have
+            .after(Deselect)
             .before(widget::Style)
             .before(UiSystems::Prepare),
     );
@@ -139,17 +137,37 @@ fn switches() -> impl Bundle {
             ..default()
         },
         children![
-            (Setting::Roofs, widget::switch("Roofs", "H")),
-            (Setting::Doors, widget::switch("Open doors", "O")),
-            (Setting::WallTypes, widget::switch("Wall types", "W")),
-            (Setting::Electrics, widget::switch("Electrics", "E")),
-            (Setting::Plumbing, widget::switch("Water and sewage", "U")),
+            (Setting::Roofs, widget::switch_with_key("Roofs", "H")),
+            (Setting::Doors, widget::switch_with_key("Open doors", "O")),
+            (
+                Setting::WallTypes,
+                widget::switch_with_key("Wall types", "W")
+            ),
+            (
+                Setting::Overlay(Installation::Electrics),
+                widget::switch_with_key("Electrics", "E"),
+            ),
+            (
+                Setting::Overlay(Installation::Plumbing),
+                widget::switch_with_key("Water and sewage", "U"),
+            ),
+            (
+                Setting::Overlay(Installation::HeatPump),
+                widget::switch("Heating"),
+            ),
+            (
+                Setting::Overlay(Installation::Ventilation),
+                widget::switch("Ventilation"),
+            ),
             (
                 Setting::ClearedPlants,
-                widget::switch("Hide cleared plants", "C"),
+                widget::switch_with_key("Hide cleared plants", "C"),
             ),
-            (Setting::Textures, widget::switch("Textures", "T")),
-            (Setting::DebugInfo, widget::switch("Debug info", "M")),
+            (Setting::Textures, widget::switch_with_key("Textures", "T")),
+            (
+                Setting::DebugInfo,
+                widget::switch_with_key("Debug info", "M")
+            ),
         ],
     )
 }

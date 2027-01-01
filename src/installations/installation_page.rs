@@ -14,11 +14,14 @@ use bevy::prelude::*;
 
 pub(crate) fn spawn_product_header(
     panel: &mut ChildSpawnerCommands,
-    kind: &str,
+    installation: Installation,
     product: &str,
     link: Option<&Link>,
+    house: &House,
 ) {
-    panel::spawn_header(panel, kind, product, PanelButton::Deselect);
+    if let Some(name) = installation.name(house) {
+        panel::spawn_header(panel, name, product, PanelButton::Deselect);
+    }
     if link.is_some() {
         panel.spawn(widget::spread_row()).with_children(|row| {
             row.spawn(widget::muted_text("Product page"));

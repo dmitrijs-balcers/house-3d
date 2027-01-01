@@ -1,6 +1,7 @@
 use crate::{
     house::{
         House,
+        door::Doors,
         paintable::{Installation, Paintable, WithoutEdges},
         roof::{self, Roofs},
     },
@@ -10,8 +11,9 @@ use crate::{
     },
 };
 use bevy::{
-    camera::visibility::VisibilitySystems, input::common_conditions::input_just_pressed,
-    picking::pointer::PointerId, platform::collections::HashMap, prelude::*,
+    camera::visibility::VisibilitySystems, ecs::system::SystemParam,
+    input::common_conditions::input_just_pressed, picking::pointer::PointerId,
+    platform::collections::HashMap, prelude::*,
 };
 use std::iter;
 
@@ -23,16 +25,21 @@ const TOWARDS_CAMERA: f32 = -0.0001;
 const EDGE_MATCHES_PER_METER: f32 = 1000.0;
 const SAME_DIRECTION_COSINE: f32 = 0.999;
 
-#[derive(Resource, Default, PartialEq)]
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct Selection(pub(crate) Option<Paintable>);
 
 impl Selection {
-    pub(crate) fn is_of(&self, installation: Installation) -> bool {
-        self.0 == Some(Paintable::Installation(installation))
+    pub(crate) fn of(installation: Installation) -> Self {
+        Self(Some(Paintable::Installation(installation)))
     }
 
-    pub(crate) fn toggle(&mut self, installation: Installation) {
-        self.0 = (!self.is_of(installation)).then_some(Paintable::Installation(installation));
+    // why: another view, style or roof may hide the selected part, but never the page of an installation
+    pub(crate) fn after_change_of_view(self) -> Self {
+        Self((self.0).filter(|part| matches!(part, Paintable::Installation(_))))
+    }
+
+    pub(crate) fn kept_by(self, house: &House) -> Self {
+        Self(self.0.filter(|part| part.is_in(house)))
     }
 }
 
@@ -49,6 +56,24 @@ pub(crate) enum ClickMode {
 impl ClickMode {
     pub(crate) fn toggle(&mut self, mode: Self) {
         *self = if *self == mode { Self::Look } else { mode };
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct Clickable<'w, 's> {
+    mode: Res<'w, ClickMode>,
+    parts: Query<'w, 's, &'static Paintable>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl Clickable<'_, '_> {
+    // why: nothing if a tool of the land takes the click, which is not the same as a click that deselects
+    pub(super) fn selection_by(&self, clicked: Entity) -> Option<Selection> {
+        // why: the meshes of a loaded model lie below the entity that is the part
+        let part = iter::once(clicked)
+            .chain(self.parents.iter_ancestors(clicked))
+            .find_map(|entity| self.parts.get(entity).ok());
+        (*self.mode == ClickMode::Look).then(|| Selection(part.copied()))
     }
 }
 
@@ -72,9 +97,13 @@ pub fn plugin(app: &mut App) {
                 deselect_hidden
                     .run_if(
                         resource_changed::<View>
-                            .or_else(resource_changed::<PlanStyle>)
-                            .or_else(resource_changed::<Roofs>),
+                            .or_eager(resource_changed::<PlanStyle>)
+                            .or_eager(resource_changed::<Roofs>)
+                            .or_eager(resource_changed::<Doors>),
                     )
+                    .in_set(Deselect),
+                deselect_missing
+                    .run_if(resource_exists_and_changed::<House>)
                     .in_set(Deselect),
                 draw_edges
                     .run_if(
@@ -105,36 +134,34 @@ pub(crate) fn clicked_in_view(
 
 fn select(
     click: On<PointerClick>,
-    parts: Query<&Paintable>,
-    parents: Query<&ChildOf>,
+    clickable: Clickable,
     interface: Query<(), With<Node>>,
     press: Res<Press>,
-    mode: Res<ClickMode>,
     mut selection: ResMut<Selection>,
 ) {
     // why: the first click has put the layers in place of the part, so the second would find nothing to select
-    if *mode != ClickMode::Look || press.double_clicked_at().is_some() {
+    if press.double_clicked_at().is_some() {
         return;
     }
-    let Some(clicked) = clicked_in_view(&click, &interface, &press) else {
-        return;
-    };
-    // why: the meshes of a loaded model lie below the entity that is the part
-    let part = iter::once(clicked)
-        .chain(parents.iter_ancestors(clicked))
-        .find_map(|entity| parts.get(entity).ok());
-    selection.set_if_neq(Selection(part.copied()));
+    let clicked = clicked_in_view(&click, &interface, &press);
+    if let Some(next) = clicked.and_then(|clicked| clickable.selection_by(clicked)) {
+        selection.set_if_neq(next);
+    }
 }
 
 fn deselect(mut selection: ResMut<Selection>) {
     selection.set_if_neq(Selection(None));
 }
 
-// why: another view or style may hide the selected part, but electrics are drawn anew in each
 fn deselect_hidden(mut selection: ResMut<Selection>) {
-    if !selection.is_of(Installation::Electrics) {
-        selection.set_if_neq(Selection(None));
-    }
+    let next = selection.after_change_of_view();
+    selection.set_if_neq(next);
+}
+
+// why: a saved house file may have fewer walls than before, or no heat pump any more
+pub(crate) fn deselect_missing(house: Res<House>, mut selection: ResMut<Selection>) {
+    let next = selection.kept_by(&house);
+    selection.set_if_neq(next);
 }
 
 fn draw_edges(

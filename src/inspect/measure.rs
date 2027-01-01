@@ -88,7 +88,8 @@ fn show_price(page: Res<Page>, house: Res<House>, mut body: PanelBody) {
     let Page::Part(part) = *page else {
         return;
     };
-    if part.name(&house).is_none() {
+    // why: an installation or appliance has its own page, which states its price itself
+    if extent(part, &house).is_none() {
         return;
     }
     let Some(estimate) = price::of_part(part, &house) else {

@@ -127,7 +127,7 @@ impl Press {
         self.prevents_click
     }
 
-    pub(super) fn is_dragging(&self) -> bool {
+    pub(crate) fn is_dragging(&self) -> bool {
         self.held.is_some_and(|held| held.is_drag && !held.is_over)
     }
 
@@ -364,7 +364,7 @@ impl Press {
         press
     }
 
-    pub(super) fn held_drag() -> Self {
+    pub(crate) fn held_drag() -> Self {
         let mut press = Self::default();
         press.move_to(Vec2::ZERO);
         press.start(MouseButton::Left);

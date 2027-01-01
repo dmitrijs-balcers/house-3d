@@ -10,10 +10,7 @@ use crate::{
         paintable::{Installation, Paintable},
         slab::Slab,
     },
-    inspect::{
-        reveal::{self, Reveal},
-        selection::Selection,
-    },
+    inspect::reveal::{self, Reveal},
     installations::{
         clashes::{Run, System},
         equipment::{Equipment, Finish},
@@ -21,7 +18,9 @@ use crate::{
         heating_layout::{
             self, HeatedRoom, Layout, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright,
         },
+        overlays::Overlays,
     },
+    view::camera::View,
 };
 use bevy::{mesh::MeshMergeError, prelude::*};
 use std::sync::{Mutex, PoisonError};
@@ -251,14 +250,15 @@ pub fn plugin(app: &mut App) {
 }
 
 fn show_circuits(
-    selection: Res<Selection>,
+    overlays: Res<Overlays>,
+    view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if !selection.is_of(Installation::HeatPump) {
+    if !overlays.draw(Installation::HeatPump, *view) {
         return Ok(());
     }
     let Some(heating) = &house.floor_heating else {

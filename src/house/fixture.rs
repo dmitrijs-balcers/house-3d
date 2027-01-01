@@ -253,15 +253,33 @@ impl Fixture {
 
     // why: a lamp above a table or a socket behind a bench does not feed them
     pub(crate) fn uses_electricity(&self) -> bool {
-        matches!(
-            self.kind,
-            FixtureKind::Counter
-                | FixtureKind::Fridge
-                | FixtureKind::Hob
-                | FixtureKind::LaundryTower
-                | FixtureKind::PendantLamp
-                | FixtureKind::Television
-        )
+        self.appliance_name().is_some()
+    }
+
+    pub(crate) fn appliance_name(&self) -> Option<&'static str> {
+        match self.kind {
+            FixtureKind::Counter => Some("Kitchen counter"),
+            FixtureKind::Fridge => Some("Fridge"),
+            FixtureKind::Hob => Some("Hob"),
+            FixtureKind::LaundryTower => Some("Washing machine and dryer"),
+            FixtureKind::PendantLamp => Some("Pendant lamp"),
+            FixtureKind::Television => Some("Television"),
+            FixtureKind::Armchair
+            | FixtureKind::Bathtub
+            | FixtureKind::Bed
+            | FixtureKind::Chair
+            | FixtureKind::CoffeeTable
+            | FixtureKind::Dresser
+            | FixtureKind::LoungeChair
+            | FixtureKind::MediaUnit
+            | FixtureKind::Plant
+            | FixtureKind::Shower
+            | FixtureKind::Sink
+            | FixtureKind::Sofa
+            | FixtureKind::Table
+            | FixtureKind::Toilet
+            | FixtureKind::Wardrobe => None,
+        }
     }
 
     pub(crate) fn outline(&self) -> Outline {

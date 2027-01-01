@@ -307,6 +307,10 @@ pub(crate) struct HouseRoot;
 pub(crate) struct HouseFile(pub(crate) PathBuf);
 
 impl HouseFile {
+    pub(crate) fn surface(&self, part: Paintable) -> io::Result<Option<Surface>> {
+        Ok(part.surface(&read(&self.0)?))
+    }
+
     pub(crate) fn repaint(&self, part: Paintable, surface: Surface) -> io::Result<()> {
         let repainted = repainted(part, &files::read(&self.0)?, surface)
             .ok_or_else(|| io::Error::other("the part was not found"))?;

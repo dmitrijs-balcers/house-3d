@@ -324,7 +324,7 @@ const SCENES: &[Scene] = &[
                 });
             let (_, place) = wall.ok_or("no wall is in view")?;
             stage.click_at(place)?;
-            stage.move_to(VIEW_CENTER)
+            stage.leave_window()
         },
     },
     Scene {
@@ -366,6 +366,27 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "askersund-water-and-electrics",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            for installation in [Installation::Plumbing, Installation::Electrics] {
+                select(stage, Paintable::Installation(installation))?;
+            }
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-water-in-foundation",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            select(stage, Paintable::Installation(Installation::Plumbing))?;
+            select(stage, Paintable::Slab(0))
+        },
+    },
+    Scene {
         name: "askersund-water-entry",
         subject: Subject::House,
         opening: ASKERSUND,
@@ -388,6 +409,28 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "widget-circuits-maja-80",
+        subject: Subject::Interface,
+        opening: MAJA_80,
+        prepare: |stage| {
+            stage.click("Show")?;
+            stage.click("Electrics")?;
+            stage.click("Circuits")
+        },
+    },
+    Scene {
+        name: "widget-hovered-part",
+        subject: Subject::Interface,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            let parts = stage.parts_in_view()?;
+            let roof =
+                (parts.into_iter()).find(|(part, _)| *part == Paintable::Finish(Finish::Roof));
+            let (_, place) = roof.ok_or("no roof is in view")?;
+            stage.move_to(place)
+        },
+    },
+    Scene {
         name: "widget-land-facts",
         subject: Subject::Interface,
         opening: TURAIDA,
@@ -401,6 +444,16 @@ const SCENES: &[Scene] = &[
         subject: Subject::Interface,
         opening: TURAIDA,
         prepare: |stage| stage.click("Listing"),
+    },
+    Scene {
+        name: "widget-undo",
+        subject: Subject::Interface,
+        opening: BALTEZERS,
+        prepare: |stage| {
+            stage.click("Move house")?;
+            stage.click("Turn right")?;
+            stage.move_to(VIEW_CENTER)
+        },
     },
 ];
 

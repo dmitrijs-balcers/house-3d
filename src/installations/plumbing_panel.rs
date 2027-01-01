@@ -49,9 +49,10 @@ fn show_page(
     body.fill(|panel| {
         installation_page::spawn_product_header(
             panel,
-            "Water and sewage",
+            Installation::Plumbing,
             &plumbing.name,
             plumbing.link.as_ref(),
+            &house,
         );
         let shown = [
             (PlumbingTab::Summary, "Summary"),
