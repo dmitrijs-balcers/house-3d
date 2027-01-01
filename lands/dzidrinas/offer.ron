@@ -1,0 +1,14 @@
+(
+    link: "https://www.ss.lv/msg/lv/real-estate/plots-and-lands/riga-region/stopinu-nov/dzidrinas/UnULHUphSFQ=.html",
+    price: 57000,
+    updated: "08.12.2026",
+    // why: these are the words of the seller, which nobody has checked
+    details: [
+        ("Purpose", "Private house"),
+        ("Address", "Upeņu iela 10"),
+        ("Village", "Jaunie Tālivaldi"),
+        ("Electricity", "Connected"),
+        ("Access road", "Asphalt, street lights"),
+        ("Shops and schools", "Nearby in Ulbroka"),
+    ],
+)

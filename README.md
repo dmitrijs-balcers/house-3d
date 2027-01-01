@@ -115,9 +115,13 @@ Find the 11-digit cadastral number of the land parcel, for example on [kadastrs.
 
 This works for plots in Latvia. It downloads the parcels and buildings of the municipality, the laser scan around the plot and the roads, and writes `lands/baltezers/survey.ron`. The downloads stay in `target/land-cache`. Delete that folder to get newer data.
 
+Streets that OpenStreetMap has only as planned or under construction are left out, and the import names them. If some of them exist in reality, add their names:
+
+    cargo run --release --bin import_land -- 80960041136 dzidrinas "Upeņu iela" "Vīnogu iela" "Brūkleņu iela"
+
 ### Limits
 
-- The ground and plants are as old as the scan, and the Land tab shows its year. For Baltezers it is 2015, so trees have grown, fallen or been felled since. If the plot lies on scans of several years, it is the oldest.
+- The ground and plants are as old as the scan, and the Land tab shows its year. For Baltezers and Dzidriņas it is 2015, so trees have grown, fallen or been felled since. In Dzidriņas the streets, the pond between them and the first new houses came later too, so only the streets are drawn. If the plot lies on scans of several years, it is the oldest.
 - The import reads one municipality. Near its border, houses and road parcels on the other side are missing, and the import says so.
 - Where no scan is published, as at the sea, the ground is a guess without plants, and the import says so.
 - Trees are estimated from the shape of their crowns. Crowns that touch can count as one tree, wide crowns as two, and small trees under tall ones are missed. Count the trees on site before planning to fell them.

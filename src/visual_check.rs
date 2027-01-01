@@ -34,6 +34,10 @@ const BALTEZERS: Opening = Opening {
     house: "houses/askersund.ron",
     land: Some("lands/baltezers"),
 };
+const DZIDRINAS: Opening = Opening {
+    house: "houses/askersund.ron",
+    land: Some("lands/dzidrinas"),
+};
 
 fn output_folder() -> PathBuf {
     Path::new(PROJECT_FOLDER).join("target/visual")

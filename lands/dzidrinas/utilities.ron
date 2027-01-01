@@ -1,0 +1,23 @@
+(
+    // why: the building rules of the detailed plan ask each plot for its own well and treatment plant until the village has shared pipes, https://www.vestnesis.lv/wwwraksti//2025/008/BILDES/P_ROPAZI_3758_TIAN.PDF
+    water: Well(
+        // why: point 5.3 allows at most 20 m, and the seller says that the house at Upeņu iela 12 has a well of 20 m
+        depth: 20,
+        // why: the range of Latvian drilling quotes in euros
+        price_per_meter: (25, 65),
+    ),
+    // why: point 5.4 asks for a certified biological plant whose clean water soaks into the ground
+    sewage: TreatmentPlant(
+        name: "For 4 to 6 people",
+        // why: August AT6 and AT8 and Traidenis NV-1, in euros without the work
+        price: (1720, 2275),
+        // why: an assumption, as makers offer several heights of the inlet
+        deepest_inlet: 1.2,
+        // why: an assumption for the length and width, as only a test of the soil gives the right area
+        field: (8, 3),
+    ),
+    notes: [
+        "The detailed plan asks for the plant in the front yard, which the app does not know. Once the village has shared pipes, the house must join them.",
+        "The plan also keeps houses 6 m from the street, 4 m from the neighbors and 25 m from the forest. The app does not check this.",
+    ],
+)
