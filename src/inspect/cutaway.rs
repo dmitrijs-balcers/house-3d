@@ -78,7 +78,7 @@ fn takes_place_of(selected: Paintable, part: Paintable) -> bool {
 
 #[derive(Component)]
 #[require(Revealed)]
-pub(crate) struct LayerBlock {
+struct LayerBlock {
     idle: Handle<StandardMaterial>,
 }
 
