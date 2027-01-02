@@ -6,7 +6,8 @@ use crate::{
     installations::{
         drains::DrainSize,
         installation_page,
-        plumbing::{LONGEST_WAIT_SECONDS, PipeKind, Plumbing, VENT_TO_INTAKE_METERS},
+        isolation::{RunId, RunRow},
+        plumbing::{FixturePipes, LONGEST_WAIT_SECONDS, PipeKind, Plumbing, VENT_TO_INTAKE_METERS},
     },
     land::utilities::{self, Connections},
     panel::{self, Page, PanelBody, PanelSystems},
@@ -137,6 +138,38 @@ fn fill_with_fixtures(panel: &mut ChildSpawnerCommands, plumbing: &Plumbing, hou
             Some(seconds) => format!("{:.0} m, {seconds:.0} s", fixture.pipe_meters),
             None => format!("{:.0} m", fixture.pipe_meters),
         };
-        panel.spawn(widget::value_row(&fixture.name, &wait));
+        panel.spawn((
+            RunRow(RunId::Fixture(fixture.number)),
+            widget::toggle_row(widget::spread_row()),
+            widget::name_and_value(&fixture.name, &wait),
+        ));
+    }
+}
+
+pub(crate) fn spawn_pipes(panel: &mut ChildSpawnerCommands, pipes: &FixturePipes) {
+    panel
+        .spawn((
+            RunRow(RunId::Fixture(pipes.number)),
+            widget::toggle_row(widget::inline_row()),
+        ))
+        .with_children(|row| {
+            for kind in &pipes.kinds {
+                row.spawn(widget::dot(kind.color()));
+            }
+            row.spawn(widget::label("Water and sewage pipes"));
+        });
+    let water = (
+        "Water pipes".to_owned(),
+        format!("{:.0} m", pipes.pipe_meters),
+    );
+    let wait = pipes
+        .hot_water_seconds
+        .map(|seconds| ("Wait for hot water".to_owned(), format!("{seconds:.0} s")));
+    let drain = pipes.drain.map(|(size, meters)| {
+        let name = format!("Sewage pipe, {} mm", size.millimeters());
+        (name, format!("{meters:.1} m"))
+    });
+    for (name, value) in [Some(water), wait, drain].into_iter().flatten() {
+        panel.spawn(widget::value_row(&name, &value));
     }
 }

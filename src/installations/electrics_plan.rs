@@ -1,30 +1,24 @@
 use crate::{
     geometry::placement::at_level,
     house::{House, HouseRoot},
-    inspect::{
-        reveal::{Reveal, Revealed},
-        selection::Selection,
-    },
+    inspect::{reveal::Reveal, selection::Selection},
     installations::{
         circuit::{Kind, Point, Shape, Stage},
-        circuit_hover,
         electrics::{self, Electrics, Route},
+        isolation::{RunId, Serves},
         overlays::Overlays,
+        plan_lines::{self, PlanText, on_plan},
     },
-    view::{
-        camera::View,
-        layers::{IN_FRONT_OF_EVERYTHING, NOTES_LAYER},
-    },
+    view::camera::View,
 };
 use bevy::prelude::*;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{PI, TAU};
 
 const LINE_WIDTH_PIXELS: f32 = 2.0;
 const NUMBER_HEIGHT_METERS: f32 = 0.13;
 const NUMBER_FROM_DEVICE_METERS: f32 = 0.24;
 // why: cables of different kinds run above each other, so a plan would show only one of them
 const KIND_SPACING_METERS: f32 = 0.04;
-const SHORTEST_LINE_METERS: f32 = 0.001;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(PostUpdate, show_circuits.in_set(Reveal));
@@ -44,25 +38,19 @@ fn show_circuits(
     }
     let is_drawn = |installation| overlays.draw(installation, *view);
     for (_, route) in electrics::drawn_routes(&selection, is_drawn, &house) {
-        let mut drawing = GizmoAsset::new();
-        draw_route(&mut drawing, &route);
-        commands.spawn((
-            Revealed,
-            circuit_hover::drawing_of(route.number, NOTES_LAYER),
-            Gizmo {
-                handle: gizmos.add(drawing),
-                line_config: GizmoLineConfig {
-                    width: LINE_WIDTH_PIXELS,
-                    ..default()
-                },
-                depth_bias: IN_FRONT_OF_EVERYTHING,
-            },
-            ChildOf(*root),
-        ));
+        plan_lines::spawn(
+            &mut commands,
+            &mut gizmos,
+            *root,
+            draw_route(&route),
+            LINE_WIDTH_PIXELS,
+            Serves::Runs(vec![RunId::Circuit(route.number)]),
+        );
     }
 }
 
-fn draw_route(drawing: &mut GizmoAsset, route: &Route) {
+fn draw_route(route: &Route) -> GizmoAsset {
+    let mut drawing = GizmoAsset::new();
     let kind = route.circuit.kind();
     let color = kind.color();
     let cables = route.cables().flat_map(|cable| cable_lines(cable, kind));
@@ -70,18 +58,21 @@ fn draw_route(drawing: &mut GizmoAsset, route: &Route) {
     for (from, to) in cables.chain(symbols) {
         drawing.line(at_level(from, 0.0), at_level(to, 0.0), color);
     }
-    for point in route.points {
-        drawing.text(
-            Isometry3d::new(
-                at_level(number_place(point), 0.0),
-                Quat::from_rotation_x(-FRAC_PI_2),
-            ),
-            &route.number.to_string(),
-            NUMBER_HEIGHT_METERS,
-            Vec2::ZERO,
-            color,
-        );
+    for number in route_numbers(route) {
+        number.draw(&mut drawing, color);
     }
+    drawing
+}
+
+pub(crate) fn numbers(house: &House) -> impl Iterator<Item = PlanText> {
+    let routes = house.electrics.iter().flat_map(Electrics::routes);
+    routes.flat_map(|route| route_numbers(&route).collect::<Vec<_>>())
+}
+
+fn route_numbers(route: &Route) -> impl Iterator<Item = PlanText> {
+    let number = route.number.to_string();
+    (route.points.iter())
+        .map(move |point| PlanText::level(&*number, NUMBER_HEIGHT_METERS, number_place(point)))
 }
 
 fn number_place(point: &Point) -> Vec2 {
@@ -95,10 +86,7 @@ fn number_place(point: &Point) -> Vec2 {
 
 fn cable_lines(run: &[Vec3], kind: Kind) -> impl Iterator<Item = (Vec2, Vec2)> {
     let shift = Vec2::splat(kind.lane() * KIND_SPACING_METERS);
-    let lines = run.iter().zip(run.iter().skip(1));
-    lines
-        .map(move |(from, to)| (from.xz() + shift, to.xz() + shift))
-        .filter(|(from, to)| from.distance(*to) > SHORTEST_LINE_METERS)
+    on_plan(run).map(move |(from, to)| (from + shift, to + shift))
 }
 
 pub(crate) fn symbols(electrics: &Electrics) -> impl Iterator<Item = (Vec2, Vec2)> {

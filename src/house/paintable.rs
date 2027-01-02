@@ -1,8 +1,10 @@
 use crate::{
     house::{House, layer::MaterialLayer},
+    installations::fixture_runs,
     surfaces::surface::Surface,
 };
 use bevy::prelude::*;
+use std::iter;
 
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Paintable {
@@ -14,6 +16,18 @@ pub(crate) enum Paintable {
     // why: these two can be selected, but have no surface to choose and no layers
     Installation(Installation),
     Fixture(usize),
+}
+
+// why: the meshes of a loaded model lie below the entity that is the part
+pub(crate) fn part_at(
+    entity: Entity,
+    parts: &Query<&Paintable>,
+    parents: &Query<&ChildOf>,
+) -> Option<Paintable> {
+    iter::once(entity)
+        .chain(parents.iter_ancestors(entity))
+        .find_map(|entity| parts.get(entity).ok())
+        .copied()
 }
 
 // why: outlining every seam would cover the texture being chosen
@@ -108,7 +122,8 @@ impl Paintable {
     pub(crate) fn is_in(self, house: &House) -> bool {
         match self {
             Self::Installation(installation) => installation.is_in(house),
-            Self::Fixture(number) => house.fixtures.get(number).is_some(),
+            // why: after a reload the number may belong to a sofa, which has no page
+            Self::Fixture(number) => !fixture_runs::of_fixture(number, house).is_empty(),
             Self::Wall(_) | Self::Lining(_) | Self::Floor(_) | Self::Slab(_) | Self::Finish(_) => {
                 self.surface(house).is_some()
             }
@@ -195,7 +210,7 @@ impl Paintable {
             Self::Finish(Finish::Entrance) => "Front door",
             Self::Finish(Finish::Doors) => "Doors",
             Self::Installation(installation) => installation.name(house)?,
-            Self::Fixture(number) => house.fixtures.get(number)?.appliance_name()?,
+            Self::Fixture(number) => house.fixtures.get(number)?.name()?,
         })
     }
 }
@@ -206,7 +221,7 @@ mod tests {
     use crate::house;
 
     #[test]
-    fn every_installation_and_appliance_of_a_house_has_a_name() {
+    fn every_installation_appliance_and_fixture_with_water_has_a_name() {
         for house in house::all() {
             for installation in Installation::ALL {
                 let name = Paintable::Installation(installation).name(&house);
@@ -217,7 +232,9 @@ mod tests {
             }
             for (number, fixture) in house.fixtures.iter().enumerate() {
                 let name = Paintable::Fixture(number).name(&house);
-                assert_eq!(name, fixture.appliance_name());
+                assert_eq!(name, fixture.name());
+                let is_named = fixture.uses_electricity() || fixture.water_use().is_some();
+                assert_eq!(name.is_some(), is_named, "{fixture:?}");
             }
             assert_eq!(Paintable::Fixture(house.fixtures.len()).name(&house), None);
         }
@@ -225,6 +242,22 @@ mod tests {
         for installation in Installation::ALL {
             assert_eq!(installation.name(&empty), None, "{installation:?}");
         }
+    }
+
+    #[test]
+    fn a_fixture_stays_selectable_only_while_it_has_pipes_or_cables() {
+        let mut house = house::askersund();
+        let sink = (house.fixtures.iter())
+            .position(|fixture| fixture.water_use().is_some() && !fixture.uses_electricity())
+            .unwrap();
+        let without_runs = (0..house.fixtures.len())
+            .find(|number| fixture_runs::of_fixture(*number, &house).is_empty())
+            .unwrap();
+        assert!(Paintable::Fixture(sink).is_in(&house));
+        assert!(!Paintable::Fixture(without_runs).is_in(&house));
+        assert!(!Paintable::Fixture(house.fixtures.len()).is_in(&house));
+        house.plumbing = None;
+        assert!(!Paintable::Fixture(sink).is_in(&house));
     }
 
     #[test]

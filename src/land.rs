@@ -236,7 +236,10 @@ mod tests {
         },
         sky,
         surfaces::surface::Surfaces,
-        view::{camera::View, flight, gesture, layers::LAWN_LAYER, orbit::Orbit, press},
+        view::{
+            camera::View, emphasis::Emphasis, flight, gesture, layers::LAWN_LAYER, orbit::Orbit,
+            press,
+        },
     };
     use bevy::{
         camera::{RenderTargetInfo, visibility::RenderLayers},
@@ -301,6 +304,7 @@ mod tests {
         .add_message::<PointerHits>()
         .init_resource::<Selection>()
         .init_resource::<Roofs>()
+        .init_resource::<Emphasis>()
         .init_resource::<ClickMode>()
         .init_resource::<Surfaces>()
         .add_message::<RequestRedraw>()

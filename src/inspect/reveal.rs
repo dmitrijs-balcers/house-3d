@@ -39,40 +39,9 @@ pub(crate) fn replaced() -> impl Bundle {
     (Replaced, RenderLayers::none())
 }
 
-pub(crate) fn in_color(
-    part: Paintable,
-    color: Color,
-    mesh: Mesh,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) -> impl Bundle + use<> {
-    seen_through_house(part, color, 0.0, mesh, meshes, materials)
-}
-
 // why: the layers of a selected slab hide the house, but not the installations that are on
-pub(crate) fn in_overlay(part: Paintable) -> impl Bundle {
-    (Revealed, part, Visibility::Visible)
-}
-
-// why: a larger bias draws the mesh as if it were nearer, through what covers it
-pub(crate) fn seen_through_house(
-    part: Paintable,
-    color: Color,
-    depth_bias: f32,
-    mesh: Mesh,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) -> impl Bundle + use<> {
-    (
-        in_overlay(part),
-        Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: color,
-            perceptual_roughness: 0.6,
-            depth_bias,
-            ..default()
-        })),
-    )
+pub(crate) fn in_overlay() -> impl Bundle {
+    (Revealed, Visibility::Visible)
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]

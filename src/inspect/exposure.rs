@@ -6,7 +6,7 @@ use crate::{
         slab::Slab,
     },
     inspect::selection::Selection,
-    installations::electrics,
+    installations::{electrics, fixture_runs},
     view::camera::View,
 };
 use std::collections::HashMap;
@@ -27,10 +27,14 @@ impl Exposure {
         house: &House,
         view: View,
     ) -> Self {
+        // why: a plan shows no roofs, and draws the lines of the installations over everything else
+        if view == View::Plan {
+            return Self::default();
+        }
         let shows_heating = house.floor_heating.is_some() && is_drawn(Installation::HeatPump);
         let plumbing = (house.plumbing.as_ref()).filter(|_| is_drawn(Installation::Plumbing));
         let shows_ducts = house.ventilation.is_some() && is_drawn(Installation::Ventilation);
-        let layered_slab = selected_slab_with_layers(selection, house, view);
+        let layered_slab = selected_slab_with_layers(selection, house);
         let clear_depth = |slab: &Slab| {
             let for_heating = slab.heating_pipe_depth().filter(|_| shows_heating);
             let for_plumbing = plumbing.and_then(|plumbing| plumbing.clear_depth(slab));
@@ -43,11 +47,10 @@ impl Exposure {
                 .filter_map(|(number, slab)| Some((number, clear_depth(slab)?)))
                 .collect(),
             are_floors_hidden: shows_heating || plumbing.is_some(),
-            // why: a plan shows no roofs, so nothing covers the rooms there
-            are_rooms_uncovered: view == View::Orbit
-                && (plumbing.is_some()
-                    || shows_ducts
-                    || !electrics::drawn_routes(selection, is_drawn, house).is_empty()),
+            are_rooms_uncovered: plumbing.is_some()
+                || shows_ducts
+                || !electrics::drawn_routes(selection, is_drawn, house).is_empty()
+                || !fixture_runs::of_selected(*selection, house).is_empty(),
             // why: the house stands on its slabs and the lawn covers them
             is_scenery_hidden: layered_slab.is_some(),
         }
@@ -75,10 +78,7 @@ impl Exposure {
     }
 }
 
-fn selected_slab_with_layers(selection: &Selection, house: &House, view: View) -> Option<usize> {
-    if view == View::Plan {
-        return None;
-    }
+fn selected_slab_with_layers(selection: &Selection, house: &House) -> Option<usize> {
     let mut slabs = house.slabs.iter().enumerate();
     slabs.find_map(|(number, slab)| {
         let is_selected = selection.0 == Some(Paintable::Slab(number));
@@ -160,38 +160,33 @@ mod tests {
         let drawn = [Installation::Plumbing];
         let foundation = Some(Paintable::Slab(0));
         let mut house = house::askersund();
-        let in_plan = exposure(foundation, &drawn, &house, View::Plan);
         house.slabs[0].layers.clear();
         let without_layers = exposure(foundation, &drawn, &house, View::Orbit);
-        for exposure in [in_plan, without_layers] {
-            assert_eq!(exposure.opened_slabs, [(0, PLUMBING_DEPTH_METERS)].into());
-            assert!(!exposure.is_scenery_hidden);
-        }
+        assert_eq!(
+            without_layers.opened_slabs,
+            [(0, PLUMBING_DEPTH_METERS)].into()
+        );
+        assert!(!without_layers.is_scenery_hidden);
     }
 
     #[test]
-    fn plan_opens_slabs_but_has_no_roofs_to_hide() {
+    fn plan_keeps_the_house_whole_whatever_is_drawn_or_selected() {
         for house in house::all() {
-            for drawn in Installation::ALL {
-                let depth = expected_depth(drawn);
-                let expected = Exposure {
-                    opened_slabs: depth.map(|depth| (0, depth)).into_iter().collect(),
-                    are_floors_hidden: depth.is_some(),
-                    are_rooms_uncovered: false,
-                    is_scenery_hidden: false,
-                };
-                assert_eq!(exposure(None, &[drawn], &house, View::Plan), expected);
+            for selected in [None, Some(Paintable::Slab(0)), Some(Paintable::Fixture(0))] {
+                let in_plan = exposure(selected, &Installation::ALL, &house, View::Plan);
+                assert_eq!(in_plan, Exposure::default(), "{selected:?}");
             }
         }
     }
 
     #[test]
-    fn a_selected_fixture_uncovers_rooms_only_for_its_cables() {
+    fn a_selected_fixture_uncovers_rooms_only_for_its_cables_and_pipes() {
         let house = house::askersund();
-        for (number, _) in house.fixtures.iter().enumerate() {
+        for (number, fixture) in house.fixtures.iter().enumerate() {
             let part = Paintable::Fixture(number);
             let expected = Exposure {
-                are_rooms_uncovered: !electrics::routes_to(part, &house).is_empty(),
+                are_rooms_uncovered: fixture.water_use().is_some()
+                    || !electrics::routes_to(part, &house).is_empty(),
                 ..Exposure::default()
             };
             assert_eq!(exposure(Some(part), &[], &house, View::Orbit), expected);

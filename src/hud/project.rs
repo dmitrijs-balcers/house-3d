@@ -2,6 +2,7 @@ use crate::{
     house::{House, HouseFile},
     hud::choice::{self, Choice},
     inspect::selection::Selection,
+    installations::isolation::PinnedRun,
     land::{Land, LandFolder},
     ui::{
         icon::Icon,
@@ -215,6 +216,7 @@ fn choose(
     mut file: ResMut<HouseFile>,
     mut folder: ResMut<LandFolder>,
     mut selection: ResMut<Selection>,
+    mut pinned: ResMut<PinnedRun>,
     mut view: ResMut<View>,
     mut commands: Commands,
 ) {
@@ -223,6 +225,7 @@ fn choose(
     };
     commands.trigger(ClosePopovers);
     selection.set_if_neq(Selection(None));
+    pinned.set_if_neq(PinnedRun::default());
     match choice {
         Choice::House(path) => {
             file.set_if_neq(HouseFile(path.clone()));

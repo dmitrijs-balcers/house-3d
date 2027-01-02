@@ -2,7 +2,7 @@ use crate::{
     house::{
         House,
         door::Doors,
-        paintable::{Installation, Paintable, WithoutEdges},
+        paintable::{self, Installation, Paintable, WithoutEdges},
         roof::{self, Roofs},
     },
     view::{
@@ -15,9 +15,8 @@ use bevy::{
     input::common_conditions::input_just_pressed, picking::pointer::PointerId,
     platform::collections::HashMap, prelude::*,
 };
-use std::iter;
 
-const DESELECT_KEY: KeyCode = KeyCode::Escape;
+pub(crate) const DESELECT_KEY: KeyCode = KeyCode::Escape;
 const EDGE_COLOR: Color = Color::srgb(0.15, 0.45, 1.0);
 const EDGE_WIDTH_PIXELS: f32 = 3.0;
 // why: edges lie exactly on the faces, which would hide parts of them
@@ -69,11 +68,8 @@ pub(super) struct Clickable<'w, 's> {
 impl Clickable<'_, '_> {
     // why: nothing if a tool of the land takes the click, which is not the same as a click that deselects
     pub(super) fn selection_by(&self, clicked: Entity) -> Option<Selection> {
-        // why: the meshes of a loaded model lie below the entity that is the part
-        let part = iter::once(clicked)
-            .chain(self.parents.iter_ancestors(clicked))
-            .find_map(|entity| self.parts.get(entity).ok());
-        (*self.mode == ClickMode::Look).then(|| Selection(part.copied()))
+        let part = paintable::part_at(clicked, &self.parts, &self.parents);
+        (*self.mode == ClickMode::Look).then_some(Selection(part))
     }
 }
 
@@ -149,7 +145,7 @@ fn select(
     }
 }
 
-fn deselect(mut selection: ResMut<Selection>) {
+pub(crate) fn deselect(mut selection: ResMut<Selection>) {
     selection.set_if_neq(Selection(None));
 }
 

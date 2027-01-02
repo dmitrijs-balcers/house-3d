@@ -1,6 +1,7 @@
 use crate::{
     add_features,
     house::{HouseFile, paintable::Paintable},
+    installations::isolation::RunRow,
     land::LandFolder,
     renderer,
     sky::{clock::Clock, playback::Playback},
@@ -57,6 +58,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+// why: a house has dozens of circuits, and all their rows work alike
+const RUN_ROW: &str = "Circuit or pipes";
 pub(super) const SIZE: UVec2 = UVec2::new(1280, 800);
 const FRAME: Duration = Duration::from_micros(16_667);
 // why: a card gets its size one frame after its text and its scroll bar one later, so the third has nothing new
@@ -669,6 +672,9 @@ impl Stage {
         if world.get::<Link>(control).is_some() {
             return "Link".into();
         }
+        if world.get::<RunRow>(control).is_some() {
+            return RUN_ROW.into();
+        }
         let texts = self.texts_in(control);
         let first = texts.first().map(String::as_str).unwrap_or_default();
         // why: these two buttons show what is open now, so their text is no lasting name
@@ -719,6 +725,14 @@ impl Stage {
                 is_reachable,
             })
             .collect()
+    }
+
+    // why: a checked row is stored in another place, and would otherwise change its number
+    pub(super) fn run_rows(&mut self) -> Vec<Control> {
+        let mut rows = self.controls();
+        rows.retain(|control| control.name == RUN_ROW);
+        rows.sort_by(|a, b| a.area.min.y.total_cmp(&b.area.min.y));
+        rows
     }
 
     pub(super) fn control(&mut self, name: &str) -> Result<Control> {

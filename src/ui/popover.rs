@@ -113,7 +113,11 @@ fn close_all(
     redraw.write(RequestRedraw);
 }
 
-fn close_on_outside_click(
+pub(crate) fn is_any_open(popovers: Query<&Node, With<Popover>>) -> bool {
+    popovers.iter().any(|node| node.display != Display::None)
+}
+
+pub(crate) fn close_on_outside_click(
     anchors: Query<&Hovered, With<Anchor>>,
     mut popovers: Query<(&ChildOf, &mut Node), With<Popover>>,
     keys: Res<ButtonInput<KeyCode>>,

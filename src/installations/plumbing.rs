@@ -1,6 +1,6 @@
 use crate::{
     geometry::{
-        outline::{Outline, merged},
+        outline::Outline,
         placement::{Placement, Spot, at_level, check_place},
         polygon::nearest_on_side,
         tube::{self, Tube},
@@ -15,21 +15,23 @@ use crate::{
         slab::Slab,
         wall::{Wall, WallRole},
     },
-    inspect::reveal::{self, Reveal},
+    inspect::{reveal::Reveal, selection::Selection},
     installations::{
         clashes::{Run, System},
         drains::{Drain, DrainPart, DrainSize, Drains},
         equipment::{self, Equipment},
         heat_pump::{TANK_PIPE_BORE_METERS, TANK_PIPE_RADIUS_METERS},
+        isolation::{RunId, Serves},
         overlays::Overlays,
         plumbing_model::{self as model, BAR_BORE_METERS, MAINS_RADIUS_METERS, Water, WaterEntry},
+        run_look::{RunKind, RunLooks},
         ventilation::{Ventilation, roof_heights},
         water_grid::{PITCH_METERS, WaterGrid},
     },
     ui::{details::Details, link::Link},
     view::camera::View,
 };
-use bevy::{light::NotShadowCaster, mesh::MeshMergeError, prelude::*};
+use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::{f32::consts::PI, iter};
 
@@ -55,8 +57,6 @@ const VENT_TO_WINDOW_METERS: f32 = 4.0;
 // why: real water pipes are too thin to see from outside the house
 const SHOWN_RADIUS_METERS: f32 = 0.022;
 const CLEAR_TOP_METERS: f32 = 0.19;
-// why: lawn, walls and furniture cover the pipes, so they are drawn as if about half as far away
-const SEEN_THROUGH_HOUSE_BIAS: f32 = 5_000_000.0;
 
 #[derive(Deserialize)]
 #[serde(rename = "Plumbing", deny_unknown_fields)]
@@ -187,6 +187,13 @@ pub(crate) enum PipeKind {
 impl PipeKind {
     pub(crate) const ALL: [Self; 4] = [Self::ColdWater, Self::HotWater, Self::Sewage, Self::Vent];
 
+    fn of_water(water: Water) -> Self {
+        match water {
+            Water::Cold => Self::ColdWater,
+            Water::Hot => Self::HotWater,
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::ColdWater => "Cold water",
@@ -236,9 +243,44 @@ impl Problem {
 }
 
 pub(crate) struct FixturePipes {
+    pub(crate) number: usize,
     pub(crate) name: String,
     pub(crate) pipe_meters: f32,
     pub(crate) hot_water_seconds: Option<f32>,
+    pub(crate) kinds: Vec<PipeKind>,
+    pub(crate) drain: Option<(DrainSize, f32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ShownSize {
+    Water,
+    Mains,
+    Drain(DrainSize),
+}
+
+pub(crate) struct ShownPipe {
+    pub(crate) kind: PipeKind,
+    pub(crate) size: ShownSize,
+    pub(crate) serves: Serves,
+    pub(crate) path: Vec<Vec3>,
+}
+
+impl ShownPipe {
+    fn mesh(&self) -> Mesh {
+        // why: the colored pipe covers the real one, which has the same path
+        const COVER_METERS: f32 = 0.004;
+        let (radius, sides) = match self.size {
+            ShownSize::Water => (SHOWN_RADIUS_METERS, 8),
+            ShownSize::Mains => (SHOWN_RADIUS_METERS * 1.3, 12),
+            ShownSize::Drain(size) => (size.radius() + COVER_METERS, 16),
+        };
+        let tube = Tube {
+            radius,
+            bend: radius * 2.5,
+            sides,
+        };
+        tube.mesh(&self.path)
+    }
 }
 
 impl PlumbingEntry {
@@ -324,10 +366,12 @@ impl PlumbingEntry {
         }
         // why: toilets first, as a small pipe may join a large one but not the other way
         for size in [DrainSize::Mm110, DrainSize::Mm50] {
-            for (fixture, water) in water_users(fixtures).filter(|(_, water)| water.drain == size) {
+            for (number, fixture, water) in
+                water_users(fixtures).filter(|(.., water)| water.drain == size)
+            {
                 let at = fixture.place_behind(0.0, DRAIN_FROM_BACK_METERS);
                 drains
-                    .lay(DrainPart::Fixture, size, &[at], in_floor(at))
+                    .lay(DrainPart::Fixture(number), size, &[at], in_floor(at))
                     .map_err(|error| {
                         format!("the {} at {at} {error}", water.name.to_lowercase())
                     })?;
@@ -357,10 +401,11 @@ fn fixture_name(house: &House, number: usize) -> String {
     )
 }
 
-fn water_users(fixtures: &[Fixture]) -> impl Iterator<Item = (&Fixture, WaterUse)> {
+fn water_users(fixtures: &[Fixture]) -> impl Iterator<Item = (usize, &Fixture, WaterUse)> {
     fixtures
         .iter()
-        .filter_map(|fixture| Some((fixture, fixture.water_use()?)))
+        .enumerate()
+        .filter_map(|(number, fixture)| Some((number, fixture, fixture.water_use()?)))
 }
 
 // why: pipes in an outer wall would freeze and pierce its membrane, so they stay in front of it
@@ -543,7 +588,7 @@ impl Plumbing {
             system: System::Drain,
             name: match drain.part {
                 DrainPart::Collector => "a collector of the sewage".into(),
-                DrainPart::Fixture => "the drain of a fixture".into(),
+                DrainPart::Fixture(_) => "the drain of a fixture".into(),
                 DrainPart::Vent => "the vent of the sewage".into(),
             },
             radius: drain.size.radius(),
@@ -613,18 +658,62 @@ impl Plumbing {
     }
 
     pub(crate) fn fixtures(&self, house: &House) -> Vec<FixturePipes> {
-        let fixtures = house.fixtures.iter().enumerate();
-        fixtures
-            .filter_map(|(number, fixture)| {
-                let water_use = fixture.water_use()?;
-                let pipes = self.pipes_to(PipeEnd::Fixture(number));
-                Some(FixturePipes {
-                    name: fixture_name(house, number),
-                    pipe_meters: pipes.map(|pipe| tube::length(&pipe.path)).sum(),
-                    hot_water_seconds: self.hot_water_seconds(number, water_use.taps),
-                })
-            })
+        (0..house.fixtures.len())
+            .filter_map(|number| self.fixture_pipes(number, house))
             .collect()
+    }
+
+    pub(crate) fn supplies(&self, number: usize) -> bool {
+        self.pipes_to(PipeEnd::Fixture(number)).next().is_some()
+    }
+
+    pub(crate) fn fixture_pipes(&self, number: usize, house: &House) -> Option<FixturePipes> {
+        let water_use = house.fixtures.get(number)?.water_use()?;
+        let pipes: Vec<_> = self.pipes_to(PipeEnd::Fixture(number)).collect();
+        let drain = (self.drains.iter()).find(|drain| drain.part == DrainPart::Fixture(number));
+        let water_kinds = pipes.iter().map(|pipe| PipeKind::of_water(pipe.water));
+        Some(FixturePipes {
+            number,
+            name: fixture_name(house, number),
+            pipe_meters: pipes.iter().map(|pipe| tube::length(&pipe.path)).sum(),
+            hot_water_seconds: self.hot_water_seconds(number, water_use.taps),
+            kinds: water_kinds.chain(drain.map(|_| PipeKind::Sewage)).collect(),
+            drain: drain.map(|drain| (drain.size, tube::length(&drain.path))),
+        })
+    }
+
+    // why: the pipes to and from the tank are a part of the way of hot water to each of these
+    fn hot_water_users(&self) -> Serves {
+        let users = self.water.iter().filter_map(|pipe| match pipe.end {
+            PipeEnd::Fixture(number) => {
+                (pipe.water == Water::Hot).then_some(RunId::Fixture(number))
+            }
+            PipeEnd::HotWaterTank => None,
+        });
+        Serves::Runs(users.collect())
+    }
+
+    fn way_to_exit<'a>(&'a self, drain: &'a Drain) -> impl Iterator<Item = &'a Drain> {
+        iter::successors(Some(drain), |drain| self.drains.get(drain.joins?))
+    }
+
+    // why: the sewage of one fixture may flow through the pipe of another
+    fn users_of(&self, drain: &Drain) -> Serves {
+        match drain.part {
+            DrainPart::Collector => Serves::Every,
+            DrainPart::Vent => Serves::UNLISTED,
+            DrainPart::Fixture(own) => {
+                let users = self.drains.iter().filter_map(|from| {
+                    let DrainPart::Fixture(number) = from.part else {
+                        return None;
+                    };
+                    let mut way = self.way_to_exit(from);
+                    way.any(|passed| passed.part == DrainPart::Fixture(own))
+                        .then_some(RunId::Fixture(number))
+                });
+                Serves::Runs(users.collect())
+            }
+        }
     }
 
     pub(crate) fn vent_to_intake(&self, ventilation: Option<&Ventilation>) -> Option<f32> {
@@ -728,7 +817,7 @@ impl Plumbing {
                     let (_, above) = split_at_floor(drain);
                     models.push((model::vent(&above, drain.size.radius())?, in_place()));
                 }
-                DrainPart::Fixture => {}
+                DrainPart::Fixture(_) => {}
             }
         }
         let on_wall = |pipe: &&WaterPipe| pipe.size == WaterPipeSize::Copper18;
@@ -738,41 +827,36 @@ impl Plumbing {
         Ok(models)
     }
 
-    fn shown_pipes(&self, kind: PipeKind) -> Vec<Mesh> {
-        // why: the colored pipe covers the real one, which has the same path
-        const COVER_METERS: f32 = 0.004;
-        let tube = |path: &[Vec3], radius: f32, sides: u16| {
-            let bend = radius * 2.5;
-            Tube {
-                radius,
-                bend,
-                sides,
-            }
-            .mesh(path)
+    pub(crate) fn shown_pipes(&self) -> Vec<ShownPipe> {
+        let hot_water_users = self.hot_water_users();
+        let water = self.all_water_pipes().map(|pipe| ShownPipe {
+            kind: PipeKind::of_water(pipe.water),
+            size: ShownSize::Water,
+            serves: match pipe.end {
+                PipeEnd::Fixture(number) => Serves::Runs(vec![RunId::Fixture(number)]),
+                PipeEnd::HotWaterTank => hot_water_users.clone(),
+            },
+            path: pipe.path.clone(),
+        });
+        let mains = ShownPipe {
+            kind: PipeKind::ColdWater,
+            size: ShownSize::Mains,
+            serves: Serves::Every,
+            path: self.mains.clone(),
         };
-        let of_water = |water: Water| {
-            let pipes = self
-                .all_water_pipes()
-                .filter(move |pipe| pipe.water == water);
-            pipes.map(|pipe| tube(&pipe.path, SHOWN_RADIUS_METERS, 8))
-        };
-        let drain = |path: &[Vec3], size: DrainSize| tube(path, size.radius() + COVER_METERS, 16);
-        match kind {
-            PipeKind::ColdWater => of_water(Water::Cold)
-                .chain([tube(&self.mains, SHOWN_RADIUS_METERS * 1.3, 12)])
-                .collect(),
-            PipeKind::HotWater => of_water(Water::Hot).collect(),
-            PipeKind::Sewage => self
-                .drains
-                .iter()
-                .map(|of| drain(&split_at_floor(of).0, of.size))
-                .collect(),
-            PipeKind::Vent => self
-                .vent()
-                .map(|vent| drain(&split_at_floor(vent).1, vent.size))
-                .into_iter()
-                .collect(),
-        }
+        let sewage = self.drains.iter().map(|of| ShownPipe {
+            kind: PipeKind::Sewage,
+            size: ShownSize::Drain(of.size),
+            serves: self.users_of(of),
+            path: split_at_floor(of).0,
+        });
+        let vent = self.vent().map(|vent| ShownPipe {
+            kind: PipeKind::Vent,
+            size: ShownSize::Drain(vent.size),
+            serves: self.users_of(vent),
+            path: split_at_floor(vent).1,
+        });
+        water.chain([mains]).chain(sewage).chain(vent).collect()
     }
 }
 
@@ -843,34 +927,55 @@ fn spawn_plumbing(
     Ok(())
 }
 
+// why: a selected fixture shows its own pipes with the shared ones, which together are the way of its water
+pub(crate) fn drawn_pipes(
+    selection: Selection,
+    is_drawn: bool,
+    plumbing: &Plumbing,
+) -> Option<(Paintable, Vec<ShownPipe>)> {
+    let mut pipes = plumbing.shown_pipes();
+    if is_drawn {
+        return Some((Paintable::Installation(Installation::Plumbing), pipes));
+    }
+    let Some(part @ Paintable::Fixture(number)) = selection.0 else {
+        return None;
+    };
+    if !plumbing.supplies(number) {
+        return None;
+    }
+    pipes.retain(|pipe| pipe.serves.includes(RunId::Fixture(number)));
+    Some((part, pipes))
+}
+
 fn show_pipes(
+    selection: Res<Selection>,
     overlays: Res<Overlays>,
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
+    looks: Res<RunLooks>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
-    if !overlays.draw(Installation::Plumbing, *view) {
+    if *view == View::Plan {
         return Ok(());
     }
     let Some(plumbing) = &house.plumbing else {
         return Ok(());
     };
-    for kind in PipeKind::ALL {
-        if let Some(mesh) = merged(plumbing.shown_pipes(kind).into_iter())? {
-            let pipes = reveal::seen_through_house(
-                Paintable::Installation(Installation::Plumbing),
-                kind.color(),
-                SEEN_THROUGH_HOUSE_BIAS,
-                mesh,
-                &mut meshes,
-                &mut materials,
-            );
-            // why: shadows would move with the pipes, which are drawn nearer than they are
-            commands.spawn((pipes, NotShadowCaster, ChildOf(*root)));
-        }
+    let is_drawn = overlays.draw(Installation::Plumbing, *view);
+    let Some((part, pipes)) = drawn_pipes(*selection, is_drawn, plumbing) else {
+        return Ok(());
+    };
+    for pipe in pipes {
+        looks.spawn(
+            &mut commands,
+            *root,
+            part,
+            RunKind::Pipe(pipe.kind),
+            meshes.add(pipe.mesh()),
+            pipe.serves,
+        )?;
     }
     Ok(())
 }
@@ -903,11 +1008,79 @@ mod tests {
             let drains = plumbing.drains.iter();
             assert_eq!(
                 drains
-                    .filter(|drain| drain.part == DrainPart::Fixture)
+                    .filter(|drain| matches!(drain.part, DrainPart::Fixture(_)))
                     .count(),
                 water_users(&house.fixtures).count()
             );
             assert_eq!(plumbing.pipes_to(PipeEnd::HotWaterTank).count(), 2);
+        }
+    }
+
+    #[test]
+    fn a_drain_serves_every_fixture_whose_sewage_passes_it() {
+        for house in house::all() {
+            let plumbing = plumbing(&house);
+            let mut shared = 0;
+            for drain in &plumbing.drains {
+                let way: Vec<&Drain> = plumbing.way_to_exit(drain).collect();
+                for step in way.windows(2) {
+                    let points = sampled(&step[1].path).into_iter();
+                    let gap = points.map(|point| point.distance(step[0].path[0]));
+                    assert!(gap.fold(f32::MAX, f32::min) < 0.06, "{step:?}");
+                }
+                let last = way.last().unwrap();
+                assert_eq!(last.part, DrainPart::Collector, "{drain:?}");
+                let DrainPart::Fixture(number) = drain.part else {
+                    let is_shared = plumbing.users_of(drain) == Serves::Every;
+                    assert_eq!(is_shared, drain.part == DrainPart::Collector);
+                    continue;
+                };
+                for passed in way {
+                    let users = plumbing.users_of(passed);
+                    assert!(users.includes(RunId::Fixture(number)), "{passed:?}");
+                }
+                shared += usize::from(plumbing.users_of(drain) != only(number));
+            }
+            assert!(
+                shared > 0,
+                "{}: no pipe takes the sewage of two",
+                house.name
+            );
+        }
+    }
+
+    fn only(number: usize) -> Serves {
+        Serves::Runs(vec![RunId::Fixture(number)])
+    }
+
+    #[test]
+    fn a_selected_fixture_draws_its_own_and_the_shared_pipes_until_all_are_on() {
+        for house in house::all() {
+            let plumbing = plumbing(&house);
+            let drawn = |part, is_on| drawn_pipes(Selection(part), is_on, plumbing);
+            let all = plumbing.shown_pipes().len();
+            for (number, fixture) in house.fixtures.iter().enumerate() {
+                let part = Paintable::Fixture(number);
+                let (owner, pipes) = drawn(Some(part), true).unwrap();
+                assert_eq!(owner, Paintable::Installation(Installation::Plumbing));
+                assert_eq!(pipes.len(), all);
+                let Some((owner, pipes)) = drawn(Some(part), false) else {
+                    assert!(fixture.water_use().is_none(), "{fixture:?}");
+                    continue;
+                };
+                assert_eq!(owner, part);
+                let own = pipes.iter().filter(|pipe| pipe.serves != Serves::Every);
+                let kinds: Vec<_> = own.map(|pipe| pipe.kind).collect();
+                for kind in plumbing.fixture_pipes(number, &house).unwrap().kinds {
+                    assert!(kinds.contains(&kind), "{fixture:?} has no {kind:?}");
+                }
+                assert!(pipes.len() > kinds.len() && pipes.len() < all);
+                let has_hot_taps = fixture.water_use().unwrap().taps != Taps::Cold;
+                assert_eq!(kinds.contains(&PipeKind::HotWater), has_hot_taps);
+                assert!(!kinds.contains(&PipeKind::Vent));
+            }
+            assert!(drawn(None, false).is_none());
+            assert!(drawn(Some(Paintable::Wall(0)), false).is_none());
         }
     }
 

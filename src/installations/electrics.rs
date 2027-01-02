@@ -19,16 +19,17 @@ use crate::{
         circuit::{
             self, Circuit, CircuitEntry, Device, LeakProtection, Phase, Point, Shape, Stage,
         },
-        circuit_hover,
         clashes::{Run, System},
         electrics_model as model,
         equipment::{self, Equipment},
         heat_pump::HeatPump,
+        isolation::{RunId, Serves},
         overlays::Overlays,
+        run_look::{RunKind, RunLooks},
     },
     view::camera::View,
 };
-use bevy::{camera::visibility::RenderLayers, mesh::MeshMergeError, prelude::*};
+use bevy::{mesh::MeshMergeError, prelude::*};
 use serde::Deserialize;
 use std::{cmp::Reverse, collections::HashMap};
 
@@ -347,10 +348,6 @@ impl Electrics {
         Ok(glands)
     }
 
-    pub(crate) fn feeds(&self, fixture: &Fixture) -> bool {
-        fixture.uses_electricity() && self.routes_into(&[fixture.outline()]).next().is_some()
-    }
-
     pub(crate) fn routes(&self) -> impl Iterator<Item = Route<'_>> {
         (1..).zip(&self.circuits).map(|(number, circuit)| Route {
             number,
@@ -462,6 +459,7 @@ pub(crate) fn routes_to(part: Paintable, house: &House) -> Vec<Route<'_>> {
             .map(|ventilation| ventilation.footprint().1)
             .collect(),
         Paintable::Fixture(number) => (house.fixtures.get(number).into_iter())
+            .filter(|fixture| fixture.uses_electricity())
             .map(Fixture::outline)
             .collect(),
         Paintable::Installation(Installation::Plumbing)
@@ -525,6 +523,7 @@ fn show_cables(
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
+    looks: Res<RunLooks>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -541,13 +540,14 @@ fn show_cables(
     let is_drawn = |installation| overlays.draw(installation, *view);
     for (part, route) in drawn_routes(&selection, is_drawn, &house) {
         if let Some(mesh) = merged(route.cables().map(|cable| CABLE.mesh(cable)))? {
-            let color = route.circuit.kind().color();
-            let cables = reveal::in_color(part, color, mesh, &mut meshes, &mut materials);
-            commands.spawn((
-                circuit_hover::drawing_of(route.number, RenderLayers::default()),
-                cables,
-                ChildOf(*root),
-            ));
+            looks.spawn(
+                &mut commands,
+                *root,
+                part,
+                RunKind::Cable(route.circuit.kind()),
+                meshes.add(mesh),
+                Serves::Runs(vec![RunId::Circuit(route.number)]),
+            )?;
         }
     }
     let Some(electrics) = house
@@ -560,7 +560,8 @@ fn show_cables(
     let later = electrics.device_models(Stage::Later)?;
     for piece in equipment::pieces(later, &mut meshes, &mut materials) {
         commands.spawn((
-            reveal::in_overlay(Paintable::Installation(Installation::Electrics)),
+            reveal::in_overlay(),
+            Paintable::Installation(Installation::Electrics),
             piece,
             ChildOf(*root),
         ));
@@ -719,9 +720,9 @@ mod tests {
     #[test]
     fn each_cable_is_drawn_once_and_belongs_to_the_electrics_while_they_are_on() {
         for house in house::all() {
-            let fed_fixture = (house.fixtures.iter())
-                .position(|fixture| house.electrics.as_ref().unwrap().feeds(fixture))
-                .map(Paintable::Fixture);
+            let fed_fixture = (0..house.fixtures.len())
+                .map(Paintable::Fixture)
+                .find(|part| !routes_to(*part, &house).is_empty());
             let fixture = Selection(fed_fixture);
             let every = drawn_routes(&fixture, |_| true, &house);
             assert_eq!(
@@ -747,9 +748,9 @@ mod tests {
                 let routes = routes_to(part, &house);
                 routes.iter().map(|r| r.circuit.name.as_str()).collect()
             };
-            let mut appliances: Vec<Vec<&str>> = (house.fixtures.iter().enumerate())
-                .filter(|(_, fixture)| house.electrics.as_ref().unwrap().feeds(fixture))
-                .map(|(number, _)| names(Paintable::Fixture(number)))
+            let mut appliances: Vec<Vec<&str>> = (0..house.fixtures.len())
+                .map(|number| names(Paintable::Fixture(number)))
+                .filter(|names| !names.is_empty())
                 .collect();
             appliances.sort();
             assert_eq!(

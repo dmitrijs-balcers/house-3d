@@ -4,7 +4,7 @@ use crate::{
         House, HouseRoot, fixture::Fixture, opening::Opening, roof::Roof, room::Room, slab::Slab,
         wall::Wall,
     },
-    installations::{electrics_plan, heat_pump::HeatPump},
+    installations::{electrics_plan, heat_pump::HeatPump, plan_lines::PlanText},
     surfaces::surface::Surface,
     view::{
         camera::{PlanStyle, View},
@@ -134,15 +134,8 @@ impl Drawing {
         self.fill(shade, level, area)
     }
 
-    fn text(&mut self, pen: Pen, height: f32, middle: Vec2, yaw: f32, text: &str) {
-        let lying_flat = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-FRAC_PI_2);
-        self.lines.entry(pen).or_default().text(
-            Isometry3d::new(at_level(middle, 0.0), lying_flat),
-            text,
-            height,
-            Vec2::ZERO,
-            pen.color(),
-        );
+    fn text(&mut self, pen: Pen, text: &PlanText) {
+        text.draw(self.lines.entry(pen).or_default(), pen.color());
     }
 
     fn house(house: &House) -> Result<Self, MeshMergeError> {
@@ -152,9 +145,8 @@ impl Drawing {
         }
         for room in &house.rooms {
             drawing.fill(Shade::Floor, FLOOR_LEVEL_METERS, &room.outline)?;
-            drawing.label(room);
-            for dimension in Dimension::of_room(&room.outline) {
-                drawing.dimension(&dimension);
+            for line in label(room) {
+                drawing.text(Pen::Label, &line);
             }
         }
         for fixture in &house.fixtures {
@@ -195,15 +187,8 @@ impl Drawing {
                 drawing.line(Pen::Edge, WALL_LEVEL_METERS, b, d);
             }
         }
-        if let Some(walls) = house.bounds() {
-            let outer_corner = house
-                .slabs
-                .iter()
-                .flat_map(|slab| slab.outline.points())
-                .fold(walls.min, |corner, &point| corner.min(point));
-            for dimension in Dimension::of_house(walls, outer_corner) {
-                drawing.dimension(&dimension);
-            }
+        for dimension in Dimension::all(house) {
+            drawing.dimension(&dimension);
         }
         Ok(drawing)
     }
@@ -291,47 +276,61 @@ impl Drawing {
         }
     }
 
-    fn label(&mut self, room: &Room) {
-        let Some(middle) = room.outline.label_point() else {
-            return;
-        };
-        let names = name_lines(&room.name.to_uppercase());
-        let area = format!("{:.1} m2", room.outline.area());
-        let mut line = middle - Vec2::Y * LABEL_LINE_METERS / 2.0;
-        for name in names.iter().rev() {
-            self.text(Pen::Label, NAME_HEIGHT_METERS, line, 0.0, name);
-            line.y -= LABEL_LINE_METERS;
-        }
-        let below = middle + Vec2::Y * LABEL_LINE_METERS / 2.0;
-        self.text(Pen::Label, AREA_HEIGHT_METERS, below, 0.0, &area);
-    }
-
     fn dimension(&mut self, dimension: &Dimension) {
         let Dimension { from, to, reading } = *dimension;
         let along = (to - from).normalize_or_zero();
-        let (text_side, yaw) = match reading {
-            Reading::Across => (Vec2::NEG_Y, 0.0),
-            Reading::Upwards => (Vec2::NEG_X, FRAC_PI_2),
-        };
+        let text_side = reading.text_side();
         self.line(Pen::Dimension, 0.0, from, to);
         let tick = (along + text_side).normalize_or_zero() * HALF_TICK_METERS;
         for end in [from, to] {
             self.line(Pen::Dimension, 0.0, end - tick, end + tick);
         }
-        self.text(
-            Pen::Dimension,
-            DIMENSION_HEIGHT_METERS,
-            from.midpoint(to) + text_side * DIMENSION_TEXT_OFFSET_METERS,
-            yaw,
-            &millimeters(from.distance(to)),
-        );
+        self.text(Pen::Dimension, &dimension.text());
     }
+}
+
+pub(crate) fn texts(house: &House) -> impl Iterator<Item = PlanText> {
+    let names = house.rooms.iter().flat_map(label);
+    names.chain(Dimension::all(house).map(|dimension| dimension.text()))
+}
+
+fn label(room: &Room) -> Vec<PlanText> {
+    let Some(middle) = room.outline.label_point() else {
+        return Vec::new();
+    };
+    let names = name_lines(&room.name.to_uppercase());
+    let area = format!("{:.1} m2", room.outline.area());
+    let below = middle + Vec2::Y * LABEL_LINE_METERS / 2.0;
+    let mut line = middle - Vec2::Y * LABEL_LINE_METERS / 2.0;
+    let mut texts = Vec::new();
+    for name in names.into_iter().rev() {
+        texts.push(PlanText::level(name, NAME_HEIGHT_METERS, line));
+        line.y -= LABEL_LINE_METERS;
+    }
+    texts.push(PlanText::level(area, AREA_HEIGHT_METERS, below));
+    texts
 }
 
 #[derive(Clone, Copy)]
 enum Reading {
     Across,
     Upwards,
+}
+
+impl Reading {
+    fn text_side(self) -> Vec2 {
+        match self {
+            Self::Across => Vec2::NEG_Y,
+            Self::Upwards => Vec2::NEG_X,
+        }
+    }
+
+    fn yaw(self) -> f32 {
+        match self {
+            Self::Across => 0.0,
+            Self::Upwards => FRAC_PI_2,
+        }
+    }
 }
 
 struct Dimension {
@@ -341,6 +340,26 @@ struct Dimension {
 }
 
 impl Dimension {
+    fn all(house: &House) -> impl Iterator<Item = Self> {
+        let of_rooms = (house.rooms.iter()).flat_map(|room| Self::of_room(&room.outline));
+        let of_house = house.bounds().map(|walls| {
+            let corners = (house.slabs.iter()).flat_map(|slab| slab.outline.points());
+            let outer_corner = corners.fold(walls.min, |corner, &point| corner.min(point));
+            Self::of_house(walls, outer_corner)
+        });
+        of_rooms.chain(of_house.into_iter().flatten())
+    }
+
+    fn text(&self) -> PlanText {
+        let Self { from, to, reading } = *self;
+        PlanText {
+            text: millimeters(from.distance(to)),
+            middle: from.midpoint(to) + reading.text_side() * DIMENSION_TEXT_OFFSET_METERS,
+            height_meters: DIMENSION_HEIGHT_METERS,
+            yaw: reading.yaw(),
+        }
+    }
+
     fn of_house(walls: Rect, outer_corner: Vec2) -> [Self; 2] {
         let line = outer_corner - DIMENSION_OFFSET_METERS;
         [

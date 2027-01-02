@@ -1,8 +1,8 @@
 use crate::{
     installations::{
         circuit::{Circuit, Kind},
-        circuit_hover::CircuitRow,
         electrics::{Electrics, Route},
+        isolation::{RunId, RunRow},
     },
     ui::widget,
 };
@@ -62,8 +62,8 @@ fn circuit_row(route: &Route) -> impl Bundle + use<> {
     let circuit = route.circuit;
     let name = format!("{}  {}", route.number, circuit.name);
     (
-        CircuitRow(route.number),
-        widget::hover_row(Node {
+        RunRow(RunId::Circuit(route.number)),
+        widget::toggle_row(Node {
             align_items: AlignItems::Center,
             column_gap: px(widget::GAP_PIXELS),
             ..default()

@@ -5,7 +5,7 @@ use crate::{
         rounded::rounded_block,
     },
     house::{House, HouseRoot, paintable::Paintable},
-    installations::drains::DrainSize,
+    installations::{drains::DrainSize, fixture_runs},
     surfaces::surface::{Surface, Surfaces},
 };
 use bevy::{
@@ -256,7 +256,7 @@ impl Fixture {
         self.appliance_name().is_some()
     }
 
-    pub(crate) fn appliance_name(&self) -> Option<&'static str> {
+    fn appliance_name(&self) -> Option<&'static str> {
         match self.kind {
             FixtureKind::Counter => Some("Kitchen counter"),
             FixtureKind::Fridge => Some("Fridge"),
@@ -280,6 +280,11 @@ impl Fixture {
             | FixtureKind::Toilet
             | FixtureKind::Wardrobe => None,
         }
+    }
+
+    pub(crate) fn name(&self) -> Option<&'static str> {
+        let water_user = || self.water_use().map(|water| water.name);
+        self.appliance_name().or_else(water_user)
     }
 
     pub(crate) fn outline(&self) -> Outline {
@@ -975,8 +980,8 @@ fn spawn_fixtures(
     let mut shared_meshes = HashMap::<MeshKey, Handle<Mesh>>::new();
     let mut paints = HashMap::new();
     for (number, fixture) in house.fixtures.iter().enumerate() {
-        let is_powered = (house.electrics.iter()).any(|electrics| electrics.feeds(fixture));
-        let appliance = is_powered.then_some(Paintable::Fixture(number));
+        let has_runs = !fixture_runs::of_fixture(number, &house).is_empty();
+        let clickable = has_runs.then_some(Paintable::Fixture(number));
         let parts = match fixture.shape() {
             Shape::Parts(parts) => parts,
             Shape::Model(model) => {
@@ -991,8 +996,8 @@ fn spawn_fixtures(
                     fixture.transform() * model.transform(),
                     ChildOf(root.entity),
                 ));
-                if let Some(appliance) = appliance {
-                    furniture.insert(appliance);
+                if let Some(part) = clickable {
+                    furniture.insert(part);
                 }
                 model.cord.into_iter().collect()
             }
@@ -1021,8 +1026,8 @@ fn spawn_fixtures(
                 fixture.transform() * part.transform(),
                 ChildOf(root.entity),
             ));
-            if let Some(appliance) = appliance {
-                piece.insert(appliance);
+            if let Some(part) = clickable {
+                piece.insert(part);
             }
         }
     }

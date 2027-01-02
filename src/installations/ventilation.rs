@@ -16,7 +16,9 @@ use crate::{
     installations::{
         clashes::{Run, System},
         equipment::{self, Equipment, Finish},
+        isolation::Serves,
         overlays::Overlays,
+        run_look::{RunKind, RunLooks},
         ventilation_model::{
             self as model, BOX_HEIGHT_METERS, DUCT_RADIUS_METERS, DUCT_SPACING_METERS,
             MAIN_RADIUS_METERS, SILENCER_LENGTH_METERS, UNIT_METERS,
@@ -628,6 +630,7 @@ fn show_room_ducts(
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
+    looks: Res<RunLooks>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -656,14 +659,14 @@ fn show_room_ducts(
             .flat_map(|room_air| ventilation.room_ducts(room_air))
             .map(|(_, path)| branch.mesh(&path));
         if let Some(mesh) = merged(iter::once(main_mesh).chain(room_meshes))? {
-            let ducts = reveal::in_color(
+            looks.spawn(
+                &mut commands,
+                *root,
                 Paintable::Installation(Installation::Ventilation),
-                air.color(),
-                mesh,
-                &mut meshes,
-                &mut materials,
-            );
-            commands.spawn((ducts, ChildOf(*root)));
+                RunKind::Duct(air),
+                meshes.add(mesh),
+                Serves::UNLISTED,
+            )?;
         }
     }
     let valves = ventilation
@@ -677,7 +680,8 @@ fn show_room_ducts(
         .collect::<Result<Vec<_>, MeshMergeError>>()?;
     for piece in equipment::pieces(valves, &mut meshes, &mut materials) {
         commands.spawn((
-            reveal::in_overlay(Paintable::Installation(Installation::Ventilation)),
+            reveal::in_overlay(),
+            Paintable::Installation(Installation::Ventilation),
             piece,
             ChildOf(*root),
         ));

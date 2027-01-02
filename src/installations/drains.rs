@@ -11,6 +11,13 @@ pub(crate) enum DrainSize {
 }
 
 impl DrainSize {
+    pub(crate) fn millimeters(self) -> u16 {
+        match self {
+            Self::Mm50 => 50,
+            Self::Mm110 => 110,
+        }
+    }
+
     pub(crate) fn radius(self) -> f32 {
         match self {
             Self::Mm50 => 0.025,
@@ -31,7 +38,7 @@ impl DrainSize {
 pub(crate) enum DrainPart {
     // why: ends with a cleaning access in the floor
     Collector,
-    Fixture,
+    Fixture(usize),
     Vent,
 }
 
@@ -41,6 +48,8 @@ pub(crate) struct Drain {
     pub(crate) size: DrainSize,
     // why: from the lower end up, against the flow
     pub(crate) path: Vec<Vec3>,
+    // why: the place in the list of the pipe that it flows into, which is always an earlier one
+    pub(crate) joins: Option<usize>,
 }
 
 pub(crate) struct Drains {
@@ -52,6 +61,7 @@ pub(crate) struct Drains {
 struct Joint {
     at: Vec3,
     pipe_direction: Vec3,
+    drain: Option<usize>,
 }
 
 impl Drains {
@@ -68,15 +78,17 @@ impl Drains {
         let steps = self
             .laid
             .iter()
-            .filter(|drain| size == DrainSize::Mm50 || drain.size == size)
-            .flat_map(|drain| pairs(&drain.path))
-            .filter(|(from, to)| from.xz().distance(to.xz()) > 1e-3);
-        let joints = steps.map(|(from, to)| {
+            .enumerate()
+            .filter(|(_, drain)| size == DrainSize::Mm50 || drain.size == size)
+            .flat_map(|(number, drain)| pairs(&drain.path).map(move |step| (number, step)))
+            .filter(|(_, (from, to))| from.xz().distance(to.xz()) > 1e-3);
+        let joints = steps.map(|(number, (from, to))| {
             let nearest = nearest_on_side(from.xz(), to.xz(), point);
             let share = nearest.distance(from.xz()) / to.xz().distance(from.xz());
             Joint {
                 at: from.lerp(to, share),
                 pipe_direction: to - from,
+                drain: Some(number),
             }
         });
         let way = |joint: &Joint| (joint.at.xz() - point).abs().element_sum();
@@ -85,6 +97,7 @@ impl Drains {
             .unwrap_or(Joint {
                 at: self.exit,
                 pipe_direction: Vec3::ZERO,
+                drain: None,
             })
     }
 
@@ -125,7 +138,12 @@ impl Drains {
             ));
         }
         path.extend(above);
-        self.laid.push(Drain { part, size, path });
+        self.laid.push(Drain {
+            part,
+            size,
+            path,
+            joins: joint.drain,
+        });
         Ok(())
     }
 }

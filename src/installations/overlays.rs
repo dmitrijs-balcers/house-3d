@@ -20,8 +20,8 @@ impl Installation {
 
     fn can_be_drawn_in(self, view: View) -> bool {
         match self {
-            Self::Electrics => true,
-            Self::HeatPump | Self::Ventilation | Self::Plumbing => view == View::Orbit,
+            Self::Electrics | Self::Plumbing => true,
+            Self::HeatPump | Self::Ventilation => view == View::Orbit,
         }
     }
 }
@@ -35,6 +35,10 @@ pub(crate) struct SwitchOverlay(pub(crate) Installation);
 impl Overlays {
     pub(crate) fn are_on(&self, installation: Installation) -> bool {
         self.0.contains(&installation)
+    }
+
+    pub(crate) fn is_any_on(&self) -> bool {
+        !self.0.is_empty()
     }
 
     // why: an installation without a drawing for the plan stays on there, and shows again in 3D
@@ -277,14 +281,14 @@ mod tests {
     }
 
     #[test]
-    fn only_electrics_are_drawn_in_the_plan_but_all_stay_on() {
+    fn only_electrics_and_water_are_drawn_in_the_plan_but_all_stay_on() {
         let all = on(&Installation::ALL);
         for installation in Installation::ALL {
             assert!(all.are_on(installation));
             assert!(all.draw(installation, View::Orbit));
             assert_eq!(
                 all.draw(installation, View::Plan),
-                installation == Electrics
+                [Electrics, Plumbing].contains(&installation)
             );
             assert!(!Overlays::default().draw(installation, View::Orbit));
         }
@@ -325,10 +329,11 @@ mod tests {
             (
                 KeyCode::KeyU,
                 |world| world.insert_resource(View::Plan),
-                &[Electrics],
-                page(Electrics),
+                &[Electrics, Plumbing],
+                page(Plumbing),
             ),
-            (KeyCode::KeyE, |_| {}, &[], None),
+            (KeyCode::KeyE, |_| {}, &[Plumbing], page(Plumbing)),
+            (KeyCode::KeyU, |_| {}, &[], None),
             (
                 KeyCode::KeyU,
                 |world| world.insert_resource(View::Orbit),

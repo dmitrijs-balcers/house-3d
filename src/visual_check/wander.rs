@@ -13,7 +13,11 @@ use crate::{
         selection::Selection,
         wall_role::WallTypes,
     },
-    installations::overlays::{Overlays, SwitchOverlay},
+    installations::{
+        isolation::{Isolation, PinnedRun},
+        overlays::{Overlays, SwitchOverlay},
+        plumbing_panel::PlumbingTab,
+    },
     land::tree::ClearedPlants,
     panel::HouseTab,
     view::{
@@ -167,6 +171,7 @@ enum Step {
     Switch(Installation),
     TurnHouse,
     Undo,
+    ClickRun(usize),
     Select(Paintable),
     Click(Vec2),
     DoubleClick(Vec2),
@@ -226,7 +231,7 @@ impl Random {
                 let key = self.pick(&KEYS)?;
                 let other = (roll / kinds)
                     .is_multiple_of(2)
-                    .then(|| instead_of(key, reach));
+                    .then(|| instead_of(key, reach, roll / kinds / 2));
                 other.flatten().unwrap_or(Step::Press(key))
             }
             5 | 6 => Step::Select(self.pick(parts)?),
@@ -246,12 +251,15 @@ impl Random {
 }
 
 // why: a step of a newer feature takes half of the presses of a key, so that every seed keeps its other steps
-fn instead_of(key: KeyCode, reach: Reach) -> Option<Step> {
+fn instead_of(key: KeyCode, reach: Reach, rest: u64) -> Option<Step> {
+    const MOST_ROWS: u64 = 60;
+    let row = usize::try_from(rest % MOST_ROWS).ok()?;
     let steps = [
         (KeyCode::KeyE, Step::Switch(Installation::HeatPump)),
         (KeyCode::KeyU, Step::Switch(Installation::Ventilation)),
         (KeyCode::KeyC, Step::TurnHouse),
         (KeyCode::KeyM, Step::Undo),
+        (KeyCode::KeyT, Step::ClickRun(row)),
     ];
     let (_, step) = steps.into_iter().find(|(replaced, _)| *replaced == key)?;
     // why: without a land there is nothing to edit, and undo cannot reach the file of a land that is left
@@ -367,6 +375,7 @@ fn take(step: Step, stage: &mut Stage) -> Result {
             Ok(())
         }
         Step::Undo => undo(stage),
+        Step::ClickRun(number) => click_run(stage, number),
         Step::Select(part) => {
             stage.app.insert_resource(Selection(Some(part)));
             stage.settle()
@@ -392,6 +401,23 @@ fn take(step: Step, stage: &mut Stage) -> Result {
         }
         Step::Open(choice) => open(stage, choice),
     }
+}
+
+// why: every other time the pinned row if there is one, as a random row would hardly ever release it
+fn click_run(stage: &mut Stage, number: usize) -> Result {
+    if stage.run_rows().is_empty() {
+        stage.app.insert_resource(PlumbingTab::Fixtures);
+        stage
+            .app
+            .insert_resource(Selection::of(Installation::Plumbing));
+        stage.settle()?;
+    }
+    let rows = stage.run_rows();
+    let pinned = rows.iter().find(|row| row.is_checked);
+    let any = (number.checked_rem(rows.len())).and_then(|number| rows.get(number));
+    let row = pinned.filter(|_| number.is_multiple_of(2)).or(any);
+    stage.click_control(row.ok_or("no run has a row")?)?;
+    stage.settle()
 }
 
 fn undo(stage: &mut Stage) -> Result {
@@ -441,11 +467,20 @@ fn fail_if_left<C: Component>(stage: &mut Stage) -> Result {
     Err(format!("{count} entities are still {name} after Escape and without overlays").into())
 }
 
+fn fail_if_isolated(stage: &Stage) -> Result {
+    let (isolation, pinned) = (stage.get::<Isolation>()?, stage.get::<PinnedRun>()?);
+    if *isolation == Isolation::default() && *pinned == PinnedRun::default() {
+        return Ok(());
+    }
+    Err(format!("{isolation:?} and {pinned:?} are left without overlays").into())
+}
+
 fn turn_everything_off(stage: &mut Stage) -> Result {
     stage.press_key(KeyCode::Escape)?;
     turn_off::<Overlays>(stage)?;
     fail_if_left::<Revealed>(stage)?;
     fail_if_left::<Replaced>(stage)?;
+    fail_if_isolated(stage)?;
     turn_off::<View>(stage)?;
     turn_off::<PlanStyle>(stage)?;
     turn_off::<WallTypes>(stage)?;
@@ -554,12 +589,16 @@ mod tests {
             .collect()
     }
 
-    fn undoes_a_turn(walk: &Walk, seed: u64) -> bool {
+    fn steps_of(walk: &Walk, seed: u64) -> Vec<Step> {
         let mut random = Random(seed);
         let stages = walk.stages().into_iter();
-        let steps: Vec<_> = stages
+        stages
             .flat_map(|(reach, count)| take_steps(&mut random, reach, count))
-            .collect();
+            .collect()
+    }
+
+    fn undoes_a_turn(walk: &Walk, seed: u64) -> bool {
+        let steps = steps_of(walk, seed);
         let mut after_turn = steps.iter().skip_while(|step| **step != Step::TurnHouse);
         after_turn.any(|step| *step == Step::Undo)
     }
@@ -570,6 +609,28 @@ mod tests {
             let found = walk.seeds.iter().any(|&seed| undoes_a_turn(walk, seed));
             assert!(found, "{}", walk.name);
         }
+    }
+
+    #[test]
+    fn standard_walks_pin_runs_and_click_again_to_release_them() {
+        let clicks = |(walk, seed): (&Walk, u64)| -> Vec<usize> {
+            let steps = steps_of(walk, seed).into_iter();
+            let rows = steps.filter_map(|step| {
+                if let Step::ClickRun(row) = step {
+                    Some(row)
+                } else {
+                    None
+                }
+            });
+            rows.collect()
+        };
+        let walks = WALKS
+            .iter()
+            .flat_map(|walk| walk.seeds.iter().map(move |&seed| (walk, seed)));
+        let clicks: Vec<_> = walks.map(clicks).collect();
+        assert!(clicks.iter().filter(|rows| !rows.is_empty()).count() > 3);
+        let releases = |rows: &&Vec<usize>| rows.iter().skip(1).any(|row| row.is_multiple_of(2));
+        assert!(clicks.iter().any(|rows| releases(&rows)));
     }
 
     #[test]
@@ -584,9 +645,9 @@ mod tests {
             let steps = steps(1, reach);
             steps.iter().map(mem::discriminant).collect::<HashSet<_>>()
         };
-        assert_eq!(kinds(Reach::Anywhere).len(), 10);
-        assert_eq!(kinds(Reach::House).len(), 8);
-        assert_eq!(kinds(Reach::HouseOnLand).len(), 10);
+        assert_eq!(kinds(Reach::Anywhere).len(), 11);
+        assert_eq!(kinds(Reach::House).len(), 9);
+        assert_eq!(kinds(Reach::HouseOnLand).len(), 11);
         let leaves = |step: &Step| matches!(step, Step::SaveAs(_) | Step::Open(_));
         let edits = |step: &Step| matches!(step, Step::TurnHouse | Step::Undo);
         for (reach, can_leave, can_edit) in [

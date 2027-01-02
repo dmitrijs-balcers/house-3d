@@ -47,8 +47,12 @@ impl Sky {
         }
     }
 
+    pub(crate) fn sun_height_degrees(&self) -> f32 {
+        height_degrees(self.sun)
+    }
+
     fn is_dark(&self) -> bool {
-        height_degrees(self.sun) < SUN_GONE_DEGREES
+        self.sun_height_degrees() < SUN_GONE_DEGREES
     }
 
     fn lit_part_of_moon(&self) -> f32 {
@@ -75,7 +79,7 @@ fn clockwise_radians(from: Vec3, to: Vec3) -> f32 {
 struct SkySystems;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-struct Turn;
+pub(crate) struct Turn;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Clock::start())

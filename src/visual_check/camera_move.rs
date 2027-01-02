@@ -1,6 +1,7 @@
 use crate::{
     house::{paintable::Installation, roof::Roofs},
     inspect::selection::Selection,
+    installations::overlays::Overlays,
     land::tree::ClearedPlants,
     sky::{clock::Clock, playback::Playback},
     view::camera::View,
@@ -16,6 +17,8 @@ const DRAG_PIXELS_PER_FRAME: f32 = 1.0;
 const CLEARLY_A_DRAG_PIXELS: f32 = 10.0;
 // why: a lamp close to the camera would jump past its own thin rim in one frame, which looks like a flash
 const CLOSE_UP_DRAG_PIXELS_PER_FRAME: f32 = 0.15;
+// why: a cable close to the camera is thinner than two pixels, and a faster one would jump past its own width
+const CLOSE_CABLE_DRAG_PIXELS_PER_FRAME: f32 = 0.08;
 // why: trees in front of the house move several times as far as the cursor, and their thin leaves would seem to flash
 const FOREGROUND_DRAG_PIXELS_PER_FRAME: f32 = 0.25;
 // why: here the corners of the rooms are shaded
@@ -139,6 +142,33 @@ const MOVES: &[Move] = &[
                 .app
                 .insert_resource(Selection::of(Installation::Plumbing));
             Ok(())
+        },
+    },
+    Move {
+        name: "camera-move-installations",
+        opening: ASKERSUND,
+        motion: Motion::Turn {
+            pixels: DRAG_PIXELS_PER_FRAME,
+        },
+        prepare: |stage| {
+            stage
+                .app
+                .insert_resource(Overlays(Installation::ALL.into()));
+            Ok(())
+        },
+    },
+    Move {
+        name: "camera-move-close-installations",
+        opening: ASKERSUND,
+        motion: Motion::Turn {
+            pixels: CLOSE_CABLE_DRAG_PIXELS_PER_FRAME,
+        },
+        prepare: |stage| {
+            stage
+                .app
+                .insert_resource(Overlays(Installation::ALL.into()));
+            stage.app.insert_resource(Roofs::Hidden);
+            approach(stage, CLOSE_UP_METERS)
         },
     },
     Move {

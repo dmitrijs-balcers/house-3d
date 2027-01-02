@@ -14,7 +14,10 @@ use crate::{
         wall_role::WallTypes,
     },
     installations::{
-        circuit_hover::CircuitRow, overlays::Overlays, plumbing_panel::PlumbingTab,
+        fixture_runs,
+        isolation::{Isolation, PinnedRun, RunRow},
+        overlays::Overlays,
+        plumbing_panel::PlumbingTab,
         ventilation_panel::VentilationTab,
     },
     land::{
@@ -33,7 +36,7 @@ use crate::{
     visual_check::{
         ASKERSUND, BALTEZERS, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems, output_folder,
         picture::Picture,
-        picture_path,
+        picture_path, scenes,
         stage::{Control, GRIPS, Grip, Opening, SIZE, Stage},
     },
 };
@@ -176,6 +179,21 @@ const TESTS: &[Test] = &[
         name: "hover-circuit",
         opening: ASKERSUND,
         run: hovered_circuit,
+    },
+    Test {
+        name: "pin-circuit",
+        opening: ASKERSUND,
+        run: pinned_circuit,
+    },
+    Test {
+        name: "pin-pipes",
+        opening: ASKERSUND,
+        run: pinned_pipes,
+    },
+    Test {
+        name: "select-fixture",
+        opening: ASKERSUND,
+        run: fixtures_with_water,
     },
     Test {
         name: "click-installation-tabs",
@@ -330,6 +348,8 @@ fn switches_of_the_show_menu(stage: &mut Stage) -> Result {
     expect_state(stage, &WallTypes::Hidden, "Hide the wall types")?;
     stage.click("Plan")?;
     stage.click("Show")?;
+    let plumbing = overlays(&[Installation::Plumbing]);
+    toggle_twice(stage, "Water and sewage", &plumbing, &overlays(&[]))?;
     toggle_twice(stage, "Textures", &PlanStyle::Textured, &PlanStyle::Drawing)
 }
 
@@ -369,15 +389,20 @@ fn overlays_stay_on(stage: &mut Stage) -> Result {
     let with_cables = stage.picture()?;
     stage.press_key(KeyCode::KeyE)?;
     expect_state(stage, &overlays(&[Installation::Plumbing]), "E")?;
-    expect(
-        stage.count::<Revealed>() == 0,
-        "the plan draws water pipes, for which it has no drawing",
-    )?;
+    let pipes = stage.count::<Revealed>();
+    expect(pipes > 0, "the plan draws no water pipes")?;
     let cables = with_cables.difference(&stage.picture()?)?.changed_pixels;
     expect(
         cables >= LEAST_CHANGED_PIXELS,
         "the plan does not show the electrics",
     )?;
+    let with_pipes = view_in(&stage.picture()?);
+    stage.press_key(KeyCode::KeyU)?;
+    expect_state(stage, &overlays(&[]), "U in the plan")?;
+    expect(stage.count::<Revealed>() == 0, "U leaves pipes in the plan")?;
+    expect_other_view(stage, &with_pipes, "U in the plan")?;
+    stage.press_key(KeyCode::KeyU)?;
+    expect_same_view(stage, &with_pipes, "U twice in the plan")?;
     stage.press_key(KeyCode::KeyE)?;
     expect_state(stage, &electrics, "E")?;
     stage.click("3D")?;
@@ -1088,7 +1113,7 @@ fn hovered_circuit(stage: &mut Stage) -> Result {
     stage.click("Circuits")?;
     stage.leave_window()?;
     let all = view_in(&stage.picture()?);
-    let rows = stage.places_of_rows::<CircuitRow>();
+    let rows = stage.places_of_rows::<RunRow>();
     let row = *rows.first().ok_or("no circuit has a row")?;
     stage.move_to(row)?;
     let alone = view_in(&stage.picture()?).difference(&all)?.changed_pixels;
@@ -1105,10 +1130,10 @@ fn hovered_circuit(stage: &mut Stage) -> Result {
             .insert_resource(Selection::of(Installation::Electrics));
         stage.settle()?;
         expect(
-            stage.count::<CircuitRow>() > 20,
+            stage.count::<RunRow>() > 20,
             format!("the circuits of {house} are not listed"),
         )?;
-        let cut = stage.texts_outside_their::<CircuitRow>();
+        let cut = stage.texts_outside_their::<RunRow>();
         expect(
             cut.is_empty(),
             format!("{cut:?} of {house} are wider than their rows"),
@@ -1116,6 +1141,244 @@ fn hovered_circuit(stage: &mut Stage) -> Result {
     }
     stage.click("Summary")?;
     expect(stage.is_shown("Checks"), "the summary did not open")
+}
+
+fn click_run(stage: &mut Stage, number: usize) -> Result {
+    let rows = stage.run_rows();
+    let row = rows.get(number).ok_or("a run has no row")?;
+    stage.click_control(row)?;
+    stage.leave_window()
+}
+
+fn pinned_rows(stage: &mut Stage) -> usize {
+    let rows = stage.run_rows();
+    rows.iter().filter(|row| row.is_checked).count()
+}
+
+fn expect_pinned(stage: &mut Stage, is_expected: bool, step: &str) -> Result {
+    let is_pinned = *stage.get::<PinnedRun>()? != PinnedRun::default();
+    let is_isolated = *stage.get::<Isolation>()? != Isolation::default();
+    expect(
+        is_pinned == is_expected && is_isolated == is_expected,
+        format!("{step}: pinned is {is_pinned} and isolated {is_isolated}"),
+    )
+}
+
+fn changed_pixels(stage: &mut Stage, before: &Picture) -> Result<usize> {
+    Ok(view_in(&stage.picture()?)
+        .difference(before)?
+        .changed_pixels)
+}
+
+fn expect_same_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
+    let pixels = changed_pixels(stage, before)?;
+    expect(
+        pixels <= MOST_TIED_PIXELS,
+        format!("{step} left {pixels} pixels different"),
+    )
+}
+
+fn expect_other_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
+    let pixels = changed_pixels(stage, before)?;
+    expect(
+        pixels >= LEAST_CHANGED_PIXELS,
+        format!("{step} changed only {pixels} pixels"),
+    )
+}
+
+fn set_selection(stage: &mut Stage, selection: Selection) -> Result {
+    stage.app.insert_resource(selection);
+    stage.settle()
+}
+
+fn pinned_circuit(stage: &mut Stage) -> Result {
+    stage.click("Show")?;
+    stage.click("Electrics")?;
+    stage.click("Circuits")?;
+    stage.leave_window()?;
+    // why: a clear wall shows the outline of the selected board, which goes away with the page
+    set_selection(stage, Selection(None))?;
+    let all_without_page = view_in(&stage.picture()?);
+    set_selection(stage, Selection::of(Installation::Electrics))?;
+    let all = view_in(&stage.picture()?);
+    click_run(stage, 0)?;
+    expect_pinned(stage, true, "a click on a circuit")?;
+    expect(pinned_rows(stage) == 1, "the pinned row is not marked")?;
+    expect_other_view(stage, &all, "a pinned circuit")?;
+    let first = view_in(&stage.picture()?);
+
+    let rows = stage.run_rows();
+    let other = rows.get(1).ok_or("only one circuit has a row")?;
+    stage.point_at(other)?;
+    expect_other_view(stage, &first, "a hovered circuit beside a pinned one")?;
+    stage.leave_window()?;
+    expect_same_view(stage, &first, "leaving another circuit")?;
+
+    stage.click("Plan")?;
+    expect_pinned(stage, true, "Plan")?;
+    let in_plan = view_in(&stage.picture()?);
+    click_run(stage, 0)?;
+    expect_pinned(stage, false, "a second click on a circuit")?;
+    expect_other_view(stage, &in_plan, "releasing a circuit in the plan")?;
+    click_run(stage, 0)?;
+    stage.click("3D")?;
+    stage.leave_window()?;
+    expect_same_view(stage, &first, "the plan and back")?;
+
+    stage.press_key(KeyCode::Escape)?;
+    expect_state(stage, &Selection(None), "Escape")?;
+    expect_pinned(stage, true, "one Escape")?;
+    stage.press_key(KeyCode::Escape)?;
+    expect_pinned(stage, false, "a second Escape")?;
+    expect_same_view(stage, &all_without_page, "a second Escape")?;
+
+    for (step, key) in [
+        ("turning electrics off", KeyCode::KeyE),
+        ("water", KeyCode::KeyU),
+    ] {
+        stage
+            .app
+            .insert_resource(Selection::of(Installation::Electrics));
+        stage.settle()?;
+        click_run(stage, 0)?;
+        expect_pinned(stage, true, step)?;
+        stage.press_key(key)?;
+        expect_pinned(stage, false, step)?;
+    }
+    for choice in ["Maja 80", "Turaida"] {
+        stage
+            .app
+            .insert_resource(Selection::of(Installation::Electrics));
+        stage.settle()?;
+        click_run(stage, 0)?;
+        expect_pinned(stage, true, choice)?;
+        stage.click("House and land")?;
+        stage.click(choice)?;
+        expect_pinned(stage, false, choice)?;
+    }
+    Ok(())
+}
+
+fn pinned_pipes(stage: &mut Stage) -> Result {
+    stage.click("Show")?;
+    stage.click("Water and sewage")?;
+    stage.click("Fixtures")?;
+    stage.leave_window()?;
+    let all = view_in(&stage.picture()?);
+    let rows = stage.run_rows().len();
+    expect(rows > 5, format!("only {rows} fixtures have a row"))?;
+    click_run(stage, 0)?;
+    expect_pinned(stage, true, "a click on a fixture")?;
+    expect_other_view(stage, &all, "pinned pipes")?;
+    click_run(stage, 0)?;
+    expect_pinned(stage, false, "a second click on a fixture")?;
+    expect_same_view(stage, &all, "released pipes")?;
+
+    click_run(stage, 0)?;
+    let pinned = view_in(&stage.picture()?);
+    stage.click("Plan")?;
+    stage.leave_window()?;
+    expect_pinned(stage, true, "Plan")?;
+    let in_plan = view_in(&stage.picture()?);
+    stage.click("3D")?;
+    stage.leave_window()?;
+    expect_pinned(stage, true, "the plan and back")?;
+    expect_same_view(stage, &pinned, "the plan and back")?;
+    stage.click("Plan")?;
+    click_run(stage, 0)?;
+    expect_pinned(stage, false, "a second click on a fixture in the plan")?;
+    expect_other_view(stage, &in_plan, "released pipes in the plan")
+}
+
+fn has_water(house: &House, number: usize) -> bool {
+    let fixture = house.fixtures.get(number);
+    fixture.is_some_and(|fixture| fixture.water_use().is_some())
+}
+
+fn pin_each_run_of(stage: &mut Stage, fixture: usize) -> Result {
+    let runs = fixture_runs::of_fixture(fixture, stage.get::<House>()?);
+    let rows = stage.run_rows();
+    let listed: Vec<_> = (rows.iter())
+        .filter_map(|row| stage.app.world().get::<RunRow>(row.entity))
+        .map(|row| row.0)
+        .collect();
+    expect(
+        listed == runs,
+        format!("the page lists {listed:?} for a fixture with {runs:?}"),
+    )?;
+    let all = view_in(&stage.picture()?);
+    for number in 0..runs.len() {
+        click_run(stage, number)?;
+        expect_pinned(stage, true, "a click on a run of a fixture")?;
+        expect(pinned_rows(stage) == 1, "the pinned row is not marked")?;
+        if runs.len() > 1 {
+            expect_other_view(stage, &all, "one run of a fixture with several")?;
+        }
+        click_run(stage, number)?;
+        let is_released = *stage.get::<PinnedRun>()? == PinnedRun::default();
+        expect(is_released, "a second click on a run keeps it pinned")?;
+        expect_same_view(stage, &all, "a released run of a fixture")?;
+    }
+    Ok(())
+}
+
+fn fixtures_with_water(stage: &mut Stage) -> Result {
+    stage.app.insert_resource(Roofs::Hidden);
+    stage.settle()?;
+    // why: from the side the walls hide everything in the bathrooms
+    scenes::look(stage, Vec3::new(4.0, 12.0, -2.0), Vec3::new(4.0, 0.0, -3.0))?;
+    stage.settle()?;
+    let house = stage.get::<House>()?;
+    let wet: Vec<_> = (0..house.fixtures.len())
+        .filter(|number| has_water(house, *number))
+        .map(Paintable::Fixture)
+        .collect();
+    let (part, place) = find_part(stage, |part| wet.contains(&part))?;
+    let name = part.name(stage.get::<House>()?).ok_or("no name")?;
+    let name = name.to_owned();
+    stage.move_to(place)?;
+    expect_name_beside_mouse(stage, &name, "the mouse over a fixture with water")?;
+    stage.leave_window()?;
+    let before = view_in(&stage.picture()?);
+    select(stage, (part, place))?;
+    stage.leave_window()?;
+    expect_state(stage, &Page::Part(part), "a click on a fixture")?;
+    expect(
+        stage.is_shown("Water and sewage pipes"),
+        "the page of a fixture does not list its pipes",
+    )?;
+    expect_other_view(stage, &before, "the pipes of a fixture")?;
+    expect(
+        *stage.get::<Isolation>()? != Isolation::default(),
+        "a selected fixture does not isolate its pipes",
+    )?;
+    expect(stage.count::<Revealed>() > 0, "no pipes are drawn")?;
+    if let Paintable::Fixture(number) = part {
+        pin_each_run_of(stage, number)?;
+    }
+    deselect(stage)?;
+    stage.leave_window()?;
+    expect(stage.count::<Revealed>() == 0, "the pipes stay")?;
+    expect_pinned(stage, false, "Deselect")?;
+    expect_same_view(stage, &before, "Deselect")?;
+    fixture_with_water_and_circuits(stage)
+}
+
+fn fixture_with_water_and_circuits(stage: &mut Stage) -> Result {
+    let house = stage.get::<House>()?;
+    let (number, fixture) = (house.fixtures.iter().enumerate())
+        .find(|(number, _)| {
+            has_water(house, *number) && fixture_runs::of_fixture(*number, house).len() > 1
+        })
+        .ok_or("no fixture has both water and a circuit")?;
+    let place = fixture.place_behind(0.0, 0.0) - house.center();
+    let at = Vec3::new(place.x, 0.0, place.y);
+    scenes::look(stage, at + Vec3::new(0.0, 12.0, 1.0), at)?;
+    stage
+        .app
+        .insert_resource(Selection(Some(Paintable::Fixture(number))));
+    stage.settle()?;
+    pin_each_run_of(stage, number)
 }
 
 fn installation_tabs(stage: &mut Stage) -> Result {

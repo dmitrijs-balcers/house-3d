@@ -5,7 +5,9 @@ use crate::{
         roof::Roofs,
     },
     inspect::selection::Selection,
-    installations::{plumbing_panel::PlumbingTab, ventilation_panel::VentilationTab},
+    installations::{
+        overlays::Overlays, plumbing_panel::PlumbingTab, ventilation_panel::VentilationTab,
+    },
     land::tree::ClearedPlants,
     sky::clock::Clock,
     view::camera::{PlanStyle, View},
@@ -22,6 +24,9 @@ use std::path::Path;
 
 const MOST_CHANGED_PIXELS: usize = 60;
 const VIEW_CENTER: Vec2 = Vec2::new(640.0, 400.0);
+// why: their numbers in houses/askersund.ron
+const LIVING_ROOM: usize = 11;
+const WASHING_MACHINE: usize = 32;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Subject {
@@ -46,7 +51,7 @@ fn set_time(stage: &mut Stage, day: u16, hour: f32) {
     clock.minute = hour * 60.0;
 }
 
-fn look(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
+pub(super) fn look(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
     let world = stage.app.world_mut();
     let mut cameras = world.query_filtered::<&mut Transform, With<Camera3d>>();
     *cameras.single_mut(world)? = Transform::from_translation(from).looking_at(at, Vec3::Y);
@@ -75,6 +80,18 @@ fn select(stage: &mut Stage, part: Paintable) -> Result {
     } else {
         Err(format!("{part:?} did not stay selected").into())
     }
+}
+
+fn pin_run(stage: &mut Stage, number: usize) -> Result {
+    let rows = stage.run_rows();
+    stage.click_control(rows.get(number).ok_or("no run has a row")?)?;
+    stage.leave_window()
+}
+
+fn show_in_plan(stage: &mut Stage, installations: &[Installation]) -> Result {
+    set(stage, View::Plan);
+    set(stage, Overlays(installations.iter().copied().collect()));
+    stage.settle()
 }
 
 fn show_connections(stage: &mut Stage, from: Vec3, at: Vec3) -> Result {
@@ -126,6 +143,29 @@ const SCENES: &[Scene] = &[
             set(stage, View::Plan);
             set(stage, PlanStyle::Textured);
             Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-plan-water",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_in_plan(stage, &[Installation::Plumbing]),
+    },
+    Scene {
+        name: "askersund-plan-water-and-electrics",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_in_plan(stage, &[Installation::Plumbing, Installation::Electrics]),
+    },
+    Scene {
+        name: "askersund-plan-water-close",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            show_in_plan(stage, &[Installation::Plumbing])?;
+            stage.move_to(Vec2::new(780.0, 300.0))?;
+            stage.zoom_in(20.0)?;
+            stage.leave_window()
         },
     },
     Scene {
@@ -205,6 +245,12 @@ const SCENES: &[Scene] = &[
             set(stage, View::Plan);
             Ok(())
         },
+    },
+    Scene {
+        name: "maja-80-plan-water",
+        subject: Subject::House,
+        opening: MAJA_80,
+        prepare: |stage| show_in_plan(stage, &[Installation::Plumbing]),
     },
     Scene {
         name: "turaida-trees-day",
@@ -378,6 +424,62 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        name: "askersund-all-installations",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Overlays(Installation::ALL.into()));
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-all-installations-night",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            night(stage);
+            set(stage, Overlays(Installation::ALL.into()));
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-installations-inside",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Overlays(Installation::ALL.into()));
+            look(stage, Vec3::new(3.5, 1.6, 4.5), Vec3::new(-2.0, 0.8, 0.0))
+        },
+    },
+    Scene {
+        name: "maja-80-all-installations",
+        subject: Subject::House,
+        opening: MAJA_80,
+        prepare: |stage| {
+            set(stage, Overlays(Installation::ALL.into()));
+            Ok(())
+        },
+    },
+    Scene {
+        name: "askersund-electrics-night",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            night(stage);
+            select(stage, Paintable::Installation(Installation::Electrics))
+        },
+    },
+    Scene {
+        name: "askersund-electrics-and-selected-floor",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            select(stage, Paintable::Installation(Installation::Electrics))?;
+            select(stage, Paintable::Floor(LIVING_ROOM))?;
+            look_into_living_room(stage)
+        },
+    },
+    Scene {
         name: "askersund-water-in-foundation",
         subject: Subject::House,
         opening: ASKERSUND,
@@ -416,6 +518,37 @@ const SCENES: &[Scene] = &[
             stage.click("Show")?;
             stage.click("Electrics")?;
             stage.click("Circuits")
+        },
+    },
+    Scene {
+        name: "widget-pinned-circuit",
+        subject: Subject::Interface,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            stage.click("Show")?;
+            stage.click("Electrics")?;
+            stage.click("Circuits")?;
+            pin_run(stage, 2)
+        },
+    },
+    Scene {
+        name: "askersund-pinned-pipes",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Overlays(Installation::ALL.into()));
+            set(stage, PlumbingTab::Fixtures);
+            select(stage, Paintable::Installation(Installation::Plumbing))?;
+            pin_run(stage, 0)
+        },
+    },
+    Scene {
+        name: "widget-fixture-with-circuits-and-pipes",
+        subject: Subject::Interface,
+        opening: ASKERSUND,
+        prepare: |stage| {
+            set(stage, Roofs::Hidden);
+            select(stage, Paintable::Fixture(WASHING_MACHINE))
         },
     },
     Scene {

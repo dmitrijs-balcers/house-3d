@@ -1,4 +1,5 @@
 pub(crate) mod camera;
+pub(crate) mod emphasis;
 pub(crate) mod flight;
 pub(crate) mod gesture;
 pub(crate) mod layers;
@@ -14,6 +15,7 @@ pub fn plugin(app: &mut App) {
         gesture::plugin,
         camera::plugin,
         flight::plugin,
+        emphasis::plugin,
         shading::plugin,
     ));
 }

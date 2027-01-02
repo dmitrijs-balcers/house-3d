@@ -581,6 +581,17 @@ pub(crate) fn inline_row() -> Node {
 }
 
 pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
+    (
+        // why: in a full panel a row of two lines would shrink to one and cover the next
+        Node {
+            flex_shrink: 0.0,
+            ..spread_row()
+        },
+        name_and_value(name, value),
+    )
+}
+
+pub(crate) fn name_and_value(name: &str, value: &str) -> impl Bundle {
     let name_column = Node {
         min_width: px(0),
         ..default()
@@ -592,23 +603,16 @@ pub(crate) fn value_row(name: &str, value: &str) -> impl Bundle {
         justify_content: JustifyContent::End,
         ..default()
     };
-    (
-        // why: in a full panel a row of two lines would shrink to one and cover the next
-        Node {
-            flex_shrink: 0.0,
-            ..spread_row()
-        },
-        children![
-            (
-                name_column,
-                children![wrapping_text(name, FontSize::Text, MUTED_FOREGROUND)],
-            ),
-            (
-                value_column,
-                children![wrapping_text(value, FontSize::Text, FOREGROUND)],
-            ),
-        ],
-    )
+    children![
+        (
+            name_column,
+            children![wrapping_text(name, FontSize::Text, MUTED_FOREGROUND)],
+        ),
+        (
+            value_column,
+            children![wrapping_text(value, FontSize::Text, FOREGROUND)],
+        ),
+    ]
 }
 
 pub(crate) fn strong_row(name: &str, value: &str) -> impl Bundle {
@@ -654,13 +658,9 @@ pub(crate) fn bleeding(row: Node) -> Node {
     }
 }
 
-pub(crate) fn hover_row(row: Node) -> impl Bundle {
-    (
-        Variant::Ghost,
-        Hovered::default(),
-        bleeding(row),
-        BackgroundColor(Color::NONE),
-    )
+// why: stays dark while it is checked, like a button of a tool
+pub(crate) fn toggle_row(row: Node) -> impl Bundle {
+    (Checkable, control(Variant::Ghost, bleeding(row)))
 }
 
 fn control(variant: Variant, node: Node) -> impl Bundle {

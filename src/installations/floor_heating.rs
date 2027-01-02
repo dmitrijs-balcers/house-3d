@@ -10,7 +10,7 @@ use crate::{
         paintable::{Installation, Paintable},
         slab::Slab,
     },
-    inspect::reveal::{self, Reveal},
+    inspect::reveal::Reveal,
     installations::{
         clashes::{Run, System},
         equipment::{Equipment, Finish},
@@ -18,7 +18,9 @@ use crate::{
         heating_layout::{
             self, HeatedRoom, Layout, PIPE_RADIUS_METERS, ROW_SPACING_METERS, Site, Upright,
         },
+        isolation::Serves,
         overlays::Overlays,
+        run_look::{RunKind, RunLooks},
     },
     view::camera::View,
 };
@@ -40,13 +42,28 @@ const RETURN_BAR: Bar = Bar {
 const BAR_END_METERS: f32 = 0.02;
 const BAR_RADIUS_METERS: f32 = 0.017;
 
-const SUPPLY_COLOR: Color = Color::srgb(0.9, 0.2, 0.12);
-const RETURN_COLOR: Color = Color::srgb(0.12, 0.4, 0.9);
 // why: real pipes are too thin to see from outside the house
 const SHOWN_RADIUS_METERS: f32 = 0.013;
 
 // why: enough to go back and forth between the houses, while a file edited by hand may give any number
 const REMEMBERED_LAYOUTS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Flow {
+    Supply,
+    Return,
+}
+
+impl Flow {
+    pub(crate) const ALL: [Self; 2] = [Self::Supply, Self::Return];
+
+    pub(crate) fn color(self) -> Color {
+        match self {
+            Self::Supply => Color::srgb(0.9, 0.2, 0.12),
+            Self::Return => Color::srgb(0.12, 0.4, 0.9),
+        }
+    }
+}
 
 struct Bar {
     height: f32,
@@ -254,9 +271,9 @@ fn show_circuits(
     view: Res<View>,
     house: Res<House>,
     root: Single<Entity, With<HouseRoot>>,
+    looks: Res<RunLooks>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
 ) -> Result {
     if !overlays.draw(Installation::HeatPump, *view) {
         return Ok(());
@@ -273,20 +290,21 @@ fn show_circuits(
     let circuits: Vec<[Vec<Vec3>; 2]> = circuits.collect();
     let supplies = circuits.iter().map(|[supply, _]| supply);
     let returns = circuits.iter().map(|[_, back]| back);
-    let mut show = |mesh: Option<Mesh>, color: Color| {
+    for (flow, mesh) in [
+        (Flow::Supply, merged(supplies.map(|path| pipe.mesh(path)))?),
+        (Flow::Return, merged(returns.map(|path| pipe.mesh(path)))?),
+    ] {
         if let Some(mesh) = mesh {
-            let pipes = reveal::in_color(
+            looks.spawn(
+                &mut commands,
+                *root,
                 Paintable::Installation(Installation::HeatPump),
-                color,
-                mesh,
-                &mut meshes,
-                &mut materials,
-            );
-            commands.spawn((pipes, ChildOf(*root)));
+                RunKind::Heating(flow),
+                meshes.add(mesh),
+                Serves::UNLISTED,
+            )?;
         }
-    };
-    show(merged(supplies.map(|path| pipe.mesh(path)))?, SUPPLY_COLOR);
-    show(merged(returns.map(|path| pipe.mesh(path)))?, RETURN_COLOR);
+    }
     Ok(())
 }
 #[cfg(test)]
