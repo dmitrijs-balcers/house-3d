@@ -23,7 +23,7 @@ use crate::{
     visual_check::{
         ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems,
         picture::Picture,
-        picture_path,
+        picture_path, scenes,
         stage::{GRIPS, Grip, Opening, Stage},
     },
 };
@@ -68,12 +68,19 @@ const DRAG_ENDS: Rect = Rect {
     max: Vec2::new(1480.0, 1000.0),
 };
 
+#[derive(Clone, Copy, PartialEq)]
+enum Light {
+    Day,
+    Night,
+}
+
 struct Walk {
     name: &'static str,
     opening: Opening,
     house: &'static str,
     land: &'static str,
-    seeds: [u64; 2],
+    light: Light,
+    seeds: &'static [u64],
 }
 
 const WALKS: &[Walk] = &[
@@ -82,28 +89,56 @@ const WALKS: &[Walk] = &[
         opening: ASKERSUND,
         house: "Askersund",
         land: NO_LAND,
-        seeds: [1, 2],
+        light: Light::Day,
+        seeds: &[1, 2],
     },
     Walk {
         name: "maja-80",
         opening: MAJA_80,
         house: "Maja 80",
         land: NO_LAND,
-        seeds: [3, 4],
+        light: Light::Day,
+        seeds: &[3, 4],
     },
     Walk {
         name: "turaida",
         opening: TURAIDA,
         house: "Askersund",
         land: "Turaida",
-        seeds: [5, 6],
+        light: Light::Day,
+        seeds: &[5, 6],
     },
     Walk {
         name: "baltezers",
         opening: BALTEZERS,
         house: "Askersund",
         land: "Baltezers",
-        seeds: [8, 11],
+        light: Light::Day,
+        seeds: &[8, 11],
+    },
+    Walk {
+        name: "askersund-night",
+        opening: ASKERSUND,
+        house: "Askersund",
+        land: NO_LAND,
+        light: Light::Night,
+        seeds: &[2],
+    },
+    Walk {
+        name: "maja-80-night",
+        opening: MAJA_80,
+        house: "Maja 80",
+        land: NO_LAND,
+        light: Light::Night,
+        seeds: &[3],
+    },
+    Walk {
+        name: "turaida-night",
+        opening: TURAIDA,
+        house: "Askersund",
+        land: "Turaida",
+        light: Light::Night,
+        seeds: &[5],
     },
 ];
 
@@ -460,6 +495,10 @@ fn check_walk(walk: &'static Walk, check: &str, seed: u64) -> Result {
     let mut steps = Vec::new();
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut stage = Stage::open(walk.opening)?;
+        if walk.light == Light::Night {
+            scenes::night(&mut stage);
+            stage.settle()?;
+        }
         let result = wander(walk, check, seed, &mut stage, &mut steps);
         if result.is_err() {
             stage.picture()?.save(&picture_path("failed", check))?;

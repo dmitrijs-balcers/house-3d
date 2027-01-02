@@ -17,7 +17,6 @@ use bevy::{
         mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings},
     },
     prelude::*,
-    render::view::NoIndirectDrawing,
 };
 use std::mem;
 
@@ -136,8 +135,6 @@ fn spawn(mut commands: Commands) {
         // why: keeps colors true, while Bevy's default needs an extra lookup texture
         Tonemapping::KhronosPbrNeutral,
         Orbit::START,
-        // why: without it the walk wander-turaida-6, which is by day, ends with stray triangles in Bevy 0.20.1
-        NoIndirectDrawing,
     ));
 }
 

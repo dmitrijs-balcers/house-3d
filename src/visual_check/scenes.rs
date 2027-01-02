@@ -61,7 +61,7 @@ fn low_sun(stage: &mut Stage) {
     set_time(stage, 171, 21.0);
 }
 
-fn night(stage: &mut Stage) {
+pub(super) fn night(stage: &mut Stage) {
     set_time(stage, 356, 22.0);
 }
 

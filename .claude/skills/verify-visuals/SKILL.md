@@ -13,9 +13,9 @@ Repeat these steps until everything is clean.
 
 While working, name only the checks that your change can affect: `scripts/visual.sh check widget-help click-help`. `scripts/visual.sh list` shows all names. Run everything, without names, once at the end before the commit, because `click-every-control` runs only then. Repeat the full run only if you changed something after it.
 
-A full run takes about 100 seconds once built, and longer when it has to build first or wait. Give the command a limit of 10 minutes, or run it in the background. The script lets one run draw at a time on this Mac, so do not wrap it in a lock of your own. Its second to last line says how long it built, waited and drew.
+A full run takes about 140 seconds once built, and longer when it has to build first or wait. Give the command a limit of 10 minutes, or run it in the background. The script lets one run draw at a time on this Mac, so do not wrap it in a lock of your own. Its second to last line says how long it built, waited and drew.
 
-The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps by day, then turns everything off, undoes every edit of the land and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
+The checks called `wander-PLACE-SEED` walk through the app: each takes 150 random steps, by day or, as `wander-PLACE-night-SEED`, with the lamps on, then turns everything off, undoes every edit of the land and expects the picture from the start. The same seed always takes the same steps. Any other seed works too, without a change to the code:
 
     scripts/visual.sh check wander-askersund-11 wander-maja-80-12 wander-turaida-13 wander-baltezers-14
 
@@ -46,6 +46,8 @@ Open the pictures with the Read tool. Passing is not enough: the comparison cann
 When a walk fails, its message ends with the seed and the steps so far, and `target/visual/failed/NAME.png` shows the app at that moment. Run the same name again to repeat it. The last steps are not always the cause, because a fault may show only at the end.
 
 `target/visual/log.txt` has the output of the app.
+
+After a run, list `/Library/Logs/DiagnosticReports/gpuEvent-*`. A new file means that the GPU locked up: stop drawing and tell the user, because more runs can crash the Mac.
 
 ## 3. Fix
 

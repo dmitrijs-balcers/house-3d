@@ -2,6 +2,7 @@ use crate::{
     add_features,
     house::{HouseFile, paintable::Paintable},
     land::LandFolder,
+    renderer,
     sky::{clock::Clock, playback::Playback},
     ui::{link::Link, popover::Trigger},
     visual_check::{PROJECT_FOLDER, log, output_folder, picture::Picture},
@@ -195,7 +196,7 @@ fn new_app(opening: Opening) -> Result<App> {
             })
             .set(RenderPlugin {
                 synchronous_pipeline_compilation: true,
-                ..default()
+                ..renderer::plugin()
             })
             .disable::<LogPlugin>()
             // why: without an event loop there is no window, so the check runs on a locked screen too

@@ -11,6 +11,7 @@ mod installations;
 mod land;
 mod panel;
 mod plan;
+mod renderer;
 mod sky;
 mod surfaces;
 mod ui;
@@ -44,6 +45,7 @@ fn main() -> AppExit {
                 }),
                 ..default()
             })
+            .set(renderer::plugin())
             .set(AssetPlugin {
                 // why: there are no meta files, and a web server would be asked for each of them
                 meta_check: AssetMetaCheck::Never,
