@@ -2,6 +2,8 @@ use crate::{
     geometry::{
         outline::{Outline, merged, strip_corners},
         placement::on_plan,
+        polygon::pairs,
+        tube,
     },
     house::{
         House, HouseRoot,
@@ -20,6 +22,7 @@ use bevy::{
 };
 use serde::Deserialize;
 use std::{
+    cmp::Ordering,
     collections::HashMap,
     f32::consts::{FRAC_PI_2, PI},
     iter,
@@ -177,6 +180,24 @@ pub(crate) enum Misfit {
     OverlapsAnother,
 }
 
+// why: as a viewer in front of one side sees a place, from the left end of the wall, the floor and the face
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Seen {
+    pub(crate) from_left: f32,
+    pub(crate) height: f32,
+    pub(crate) in_front: f32,
+}
+
+impl Seen {
+    pub(crate) fn lerp(self, other: Self, share: f32) -> Self {
+        Self {
+            from_left: self.from_left.lerp(other.from_left, share),
+            height: self.height.lerp(other.height, share),
+            in_front: self.in_front.lerp(other.in_front, share),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct CheckedOpenings {
     pub(crate) fitting: Vec<Opening>,
@@ -271,6 +292,88 @@ impl Wall {
         let openings = self.check_openings(roofs).fitting;
         let SolidOutlines { parts, gables } = self.solid_outlines(&openings, roofs);
         parts.iter().chain(&gables).map(Outline::area).sum()
+    }
+
+    pub(crate) fn meters_from_left(&self, side: Side, along: f32) -> f32 {
+        match side {
+            Side::Left => self.length() - along,
+            Side::Right => along,
+        }
+    }
+
+    fn seen(&self, side: Side, on_wall: Vec3) -> Seen {
+        Seen {
+            from_left: self.meters_from_left(side, on_wall.x),
+            height: on_wall.y,
+            in_front: on_wall.z * side.sign() - self.thickness / 2.0,
+        }
+    }
+
+    pub(crate) fn seen_from(&self, side: Side, place: Vec3) -> Seen {
+        self.seen(side, self.face_point(place))
+    }
+
+    // why: only the part of a line in the wall, or up to this far in front of the side
+    pub(crate) fn part_seen_from(
+        &self,
+        side: Side,
+        line: [Vec3; 2],
+        top: f32,
+        farthest_in_front: f32,
+    ) -> Option<[Seen; 2]> {
+        let half = self.thickness / 2.0;
+        let [behind, in_front] = [-half, half + farthest_in_front].map(|z| z * side.sign());
+        let low = Vec3::new(0.0, 0.0, behind.min(in_front));
+        let high = Vec3::new(self.length(), top, behind.max(in_front));
+        let part = tube::inside(line.map(|end| self.face_point(end)), low, high)?;
+        Some(part.map(|end| self.seen(side, end)))
+    }
+
+    pub(crate) fn outwards(&self, side: Side) -> Vec3 {
+        self.transform().local_z() * side.sign()
+    }
+
+    pub(crate) fn surface_on(&self, side: Side) -> Surface {
+        if self.lining == Some(side) {
+            self.lining_surface
+        } else {
+            self.surface
+        }
+    }
+
+    // why: along the wall from its start and up from the floor
+    pub(crate) fn outline_with_gables(&self, roofs: &[Roof]) -> Outline {
+        let Rect { min, max } = self.face();
+        let gables: Vec<Outline> = self.gables(roofs).collect();
+        let ends = gables.iter().flat_map(Outline::points).map(|point| point.x);
+        // why: two roofs may cover the same part of a wall, and between these places one gable is the highest
+        let mut borders: Vec<f32> = ends
+            .chain(crossings(&gables))
+            .filter(|x| (min.x..=max.x).contains(x))
+            .chain([min.x, max.x])
+            .collect();
+        borders.sort_by(f32::total_cmp);
+        let tops = pairs(&borders)
+            .filter(|(from, to)| to - from > FIT_TOLERANCE_METERS)
+            .flat_map(|(from, to)| {
+                let middle_top = |gable: &&Outline| gable.top_at(from.midpoint(to));
+                let highest = gables
+                    .iter()
+                    .filter(|gable| middle_top(gable).is_some())
+                    .max_by(|a, b| {
+                        let tops = middle_top(a).zip(middle_top(b));
+                        tops.map_or(Ordering::Equal, |(a, b)| a.total_cmp(&b))
+                    });
+                let top_at = |x| highest.and_then(|gable| gable.top_at(x)).unwrap_or(max.y);
+                [from, to].map(|x| Vec2::new(x, top_at(x)))
+            });
+        let mut points: Vec<Vec2> = [min, min.with_y(max.y)]
+            .into_iter()
+            .chain(tops)
+            .chain([max, max.with_y(min.y)])
+            .collect();
+        points.dedup_by(|a, b| a.distance(*b) < FIT_TOLERANCE_METERS);
+        Outline::new(points)
     }
 
     pub(crate) fn outer_side(&self) -> Side {
@@ -412,6 +515,25 @@ fn fits_under_gable(hole: Hole, face: Rect, gables: &[Outline]) -> bool {
             .all(|(x, top)| gable.top_at(x).is_some_and(|roof| top < roof))
     };
     fits_inside(below, face) && gables.iter().any(covers)
+}
+
+fn crossings(gables: &[Outline]) -> Vec<f32> {
+    let slopes: Vec<(Vec2, f32)> = gables
+        .iter()
+        .flat_map(Outline::sides)
+        .map(|(from, to)| (from, (to.y - from.y) / (to.x - from.x)))
+        .filter(|(_, rise)| rise.is_finite())
+        .collect();
+    let crossing = |&(a, a_rise): &(Vec2, f32), &(b, b_rise): &(Vec2, f32)| {
+        (b.y - a.y + a_rise * a.x - b_rise * b.x) / (a_rise - b_rise)
+    };
+    (slopes.iter().enumerate())
+        .flat_map(|(number, slope)| {
+            let others = slopes.iter().skip(number + 1);
+            others.map(move |other| crossing(slope, other))
+        })
+        .filter(|x| x.is_finite())
+        .collect()
 }
 
 fn sorted_holes(openings: &[Opening]) -> Vec<Hole> {
@@ -796,6 +918,91 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn places_lie_where_a_camera_in_front_of_the_wall_sees_them() {
+        for direction in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::new(-3.0, 1.0)] {
+            let wall = wall(Vec2::new(1.0, 2.0), Vec2::new(1.0, 2.0) + 5.0 * direction);
+            let middle = wall.length() / 2.0;
+            for side in [Side::Left, Side::Right] {
+                let camera_at = Vec3::new(middle, 1.0, 4.0 * side.sign());
+                let camera = Transform::from_translation(wall.transform() * camera_at)
+                    .looking_at(wall.transform() * camera_at.with_z(0.0), Vec3::Y);
+                let to_camera = camera.to_matrix().inverse();
+                for (along, height, aside) in [
+                    (0.0, 0.0, 0.0),
+                    (0.7, 1.05, 0.1),
+                    (middle, 2.7, -0.3),
+                    (wall.length(), 0.3, 0.05),
+                ] {
+                    let place = wall.transform() * Vec3::new(along, height, aside);
+                    let in_picture = to_camera.transform_point3(place);
+                    let seen = wall.seen_from(side, place);
+                    let face_from_camera = 4.0 - wall.thickness / 2.0;
+                    let found = Vec3::new(
+                        seen.from_left - middle,
+                        seen.height - 1.0,
+                        seen.in_front - face_from_camera,
+                    );
+                    assert!(
+                        found.abs_diff_eq(in_picture, TOLERANCE_METERS),
+                        "{side:?} {place}: {found} is not {in_picture}"
+                    );
+                }
+                let outwards = to_camera.transform_vector3(wall.outwards(side));
+                assert!(outwards.abs_diff_eq(Vec3::Z, TOLERANCE_METERS));
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_in_the_wall_is_seen_from_both_sides_and_one_beside_it_from_its_own() {
+        let wall = wall(Vec2::ZERO, Vec2::new(4.0, 0.0));
+        let run = |z: f32| [Vec3::new(1.0, -0.5, z), Vec3::new(1.0, 9.0, z)];
+        for (z, left, right) in [
+            (0.0, true, true),
+            (0.2, false, true),
+            (-0.2, true, false),
+            (0.3, false, false),
+        ] {
+            for (side, is_seen) in [(Side::Left, left), (Side::Right, right)] {
+                let part = wall.part_seen_from(side, run(z), 2.7, 0.15);
+                assert_eq!(part.is_some(), is_seen, "{side:?} {z}");
+                if let Some([from, to]) = part {
+                    assert!(from.height.abs() < TOLERANCE_METERS);
+                    assert!((to.height - 2.7).abs() < TOLERANCE_METERS);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_outline_of_every_wall_is_one_shape_with_its_gables() {
+        let mut has_shared_part = false;
+        for house in crate::house::all() {
+            for (number, wall) in house.walls.iter().enumerate() {
+                let outline = wall.outline_with_gables(&house.roofs);
+                let gables: Vec<_> = wall.gables(&house.roofs).collect();
+                has_shared_part |= gables.len() > 1;
+                for step in 1..50_u8 {
+                    let x = wall.length() * f32::from(step) / 50.3;
+                    let tops = gables.iter().filter_map(|gable| gable.top_at(x));
+                    let expected = tops.fold(wall.height, f32::max);
+                    let top = outline.top_at(x).unwrap();
+                    assert!(
+                        (top - expected).abs() < 0.005,
+                        "wall {number}: {top} {expected}"
+                    );
+                }
+                let points = outline.points().to_vec();
+                assert!(
+                    Outline::try_from(points).is_ok(),
+                    "wall {number}: {outline:?}"
+                );
+            }
+        }
+        assert!(has_shared_part);
     }
 
     #[test]

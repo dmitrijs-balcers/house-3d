@@ -1,4 +1,5 @@
 use crate::{
+    drawing::{Lettering, Sheet},
     geometry::placement::at_level,
     house::{House, HouseRoot},
     inspect::{reveal::Reveal, selection::Selection},
@@ -7,14 +8,14 @@ use crate::{
         electrics::{self, Electrics, Route},
         isolation::{RunId, Serves},
         overlays::Overlays,
-        plan_lines::{self, PlanText, on_plan},
+        plan_lines::{self, on_plan},
     },
     view::camera::View,
 };
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
-const LINE_WIDTH_PIXELS: f32 = 2.0;
+pub(crate) const LINE_WIDTH_PIXELS: f32 = 2.0;
 const NUMBER_HEIGHT_METERS: f32 = 0.13;
 const NUMBER_FROM_DEVICE_METERS: f32 = 0.24;
 // why: cables of different kinds run above each other, so a plan would show only one of them
@@ -42,6 +43,7 @@ fn show_circuits(
             &mut commands,
             &mut gizmos,
             *root,
+            Sheet::Plan,
             draw_route(&route),
             LINE_WIDTH_PIXELS,
             Serves::Runs(vec![RunId::Circuit(route.number)]),
@@ -64,15 +66,15 @@ fn draw_route(route: &Route) -> GizmoAsset {
     drawing
 }
 
-pub(crate) fn numbers(house: &House) -> impl Iterator<Item = PlanText> {
+pub(crate) fn numbers(house: &House) -> impl Iterator<Item = Lettering> {
     let routes = house.electrics.iter().flat_map(Electrics::routes);
     routes.flat_map(|route| route_numbers(&route).collect::<Vec<_>>())
 }
 
-fn route_numbers(route: &Route) -> impl Iterator<Item = PlanText> {
+fn route_numbers(route: &Route) -> impl Iterator<Item = Lettering> {
     let number = route.number.to_string();
     (route.points.iter())
-        .map(move |point| PlanText::level(&*number, NUMBER_HEIGHT_METERS, number_place(point)))
+        .map(move |point| Lettering::level(&*number, NUMBER_HEIGHT_METERS, number_place(point)))
 }
 
 fn number_place(point: &Point) -> Vec2 {
@@ -90,22 +92,23 @@ fn cable_lines(run: &[Vec3], kind: Kind) -> impl Iterator<Item = (Vec2, Vec2)> {
 }
 
 pub(crate) fn symbols(electrics: &Electrics) -> impl Iterator<Item = (Vec2, Vec2)> {
-    let circuits = electrics.circuits_in(Stage::Now);
-    circuits
-        .flat_map(|circuit| &circuit.points)
-        .flat_map(symbol)
+    electrics.points_in(Stage::Now).flat_map(symbol)
 }
 
 fn symbol(point: &Point) -> Vec<(Vec2, Vec2)> {
-    const RADIUS_METERS: f32 = 0.09;
-    const SIDES: u8 = 12;
     let ahead = if point.is_on_ceiling() {
         Vec2::Y
     } else {
         point.facing.xz()
     };
+    symbol_at(point, point.place.xz(), ahead)
+}
+
+pub(crate) fn symbol_at(point: &Point, place: Vec2, ahead: Vec2) -> Vec<(Vec2, Vec2)> {
+    const SIDES: u8 = 12;
+    const SYMBOL_RADIUS_METERS: f32 = 0.09;
     let on_plan =
-        |x: f32, away: f32| point.place.xz() + (ahead * away - ahead.perp() * x) * RADIUS_METERS;
+        |x: f32, away: f32| place + (ahead * away - ahead.perp() * x) * SYMBOL_RADIUS_METERS;
     let circle = |turn: f32| {
         let corner = move |side: u8| {
             let (sin, cos) = (turn * f32::from(side) / f32::from(SIDES)).sin_cos();

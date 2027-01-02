@@ -102,7 +102,11 @@ fn nearest_of_steps((from, to): (Vec3, Vec3), (start, end): (Vec3, Vec3)) -> Nea
         )
 }
 
-pub(crate) fn first_inside([from, to]: [Vec3; 2], low: Vec3, high: Vec3) -> Option<Vec3> {
+pub(crate) fn first_inside(line: [Vec3; 2], low: Vec3, high: Vec3) -> Option<Vec3> {
+    inside(line, low, high).map(|[enters, _]| enters)
+}
+
+pub(crate) fn inside([from, to]: [Vec3; 2], low: Vec3, high: Vec3) -> Option<[Vec3; 2]> {
     let along = to - from;
     let (mut enters, mut leaves) = (0.0_f32, 1.0_f32);
     for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
@@ -118,7 +122,7 @@ pub(crate) fn first_inside([from, to]: [Vec3; 2], low: Vec3, high: Vec3) -> Opti
             leaves = leaves.min(one.max(two));
         }
     }
-    (enters < leaves).then(|| from + along * enters)
+    (enters < leaves).then(|| [enters, leaves].map(|share| from + along * share))
 }
 
 #[cfg(test)]
@@ -180,6 +184,37 @@ mod tests {
             inside(middle + Vec3::Y * 2.0, middle + Vec3::new(9.0, 2.0, 0.0)),
             None
         );
+    }
+
+    #[test]
+    fn a_line_keeps_only_its_part_in_the_box() {
+        let at = |x: f32, y: f32| Vec3::new(x, y, 0.5);
+        for (line, expected) in [
+            (
+                [at(0.2, 0.3), at(0.8, 0.9)],
+                Some([at(0.2, 0.3), at(0.8, 0.9)]),
+            ),
+            (
+                [at(0.5, -1.0), at(0.5, 2.0)],
+                Some([at(0.5, 0.0), at(0.5, 1.0)]),
+            ),
+            (
+                [at(3.0, 0.5), at(0.5, 0.5)],
+                Some([at(1.0, 0.5), at(0.5, 0.5)]),
+            ),
+            ([at(2.0, 0.0), at(2.0, 1.0)], None),
+            ([at(1.2, 0.0), at(3.0, 0.9)], None),
+        ] {
+            let found = inside(line, Vec3::ZERO, Vec3::ONE);
+            let is_same = match (found, expected) {
+                (Some(found), Some(expected)) => {
+                    (found.into_iter().zip(expected)).all(|(a, b)| a.distance(b) < 1e-5)
+                }
+                (None, None) => true,
+                (Some(_), None) | (None, Some(_)) => false,
+            };
+            assert!(is_same, "{line:?}: {found:?}");
+        }
     }
 
     #[test]

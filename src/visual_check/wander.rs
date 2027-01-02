@@ -3,7 +3,7 @@ use crate::{
     files,
     history::History,
     house::{
-        HouseFile,
+        House, HouseFile,
         door::Doors,
         paintable::{Installation, Paintable},
         roof::Roofs,
@@ -172,6 +172,7 @@ enum Step {
     TurnHouse,
     Undo,
     ClickRun(usize),
+    FrontView(usize),
     Select(Paintable),
     Click(Vec2),
     DoubleClick(Vec2),
@@ -253,13 +254,15 @@ impl Random {
 // why: a step of a newer feature takes half of the presses of a key, so that every seed keeps its other steps
 fn instead_of(key: KeyCode, reach: Reach, rest: u64) -> Option<Step> {
     const MOST_ROWS: u64 = 60;
-    let row = usize::try_from(rest % MOST_ROWS).ok()?;
+    // why: a walk takes the remainder, as houses differ in their numbers of rows and walls
+    let number = usize::try_from(rest % MOST_ROWS).ok()?;
     let steps = [
         (KeyCode::KeyE, Step::Switch(Installation::HeatPump)),
         (KeyCode::KeyU, Step::Switch(Installation::Ventilation)),
         (KeyCode::KeyC, Step::TurnHouse),
         (KeyCode::KeyM, Step::Undo),
-        (KeyCode::KeyT, Step::ClickRun(row)),
+        (KeyCode::KeyT, Step::ClickRun(number)),
+        (KeyCode::KeyW, Step::FrontView(number)),
     ];
     let (_, step) = steps.into_iter().find(|(replaced, _)| *replaced == key)?;
     // why: without a land there is nothing to edit, and undo cannot reach the file of a land that is left
@@ -277,10 +280,6 @@ struct Home {
 
 impl Home {
     fn of(walk: &'static Walk, stage: &mut Stage) -> Result<Self> {
-        // why: a lawn that comes back is drawn after the house, which decides between faces in the same place
-        for land in ["Turaida", NO_LAND] {
-            open(stage, land)?;
-        }
         open_home(walk, stage)?;
         stage.move_to(FREE_VIEW.center())?;
         let picture = stage.picture()?;
@@ -322,14 +321,14 @@ impl Home {
     }
 }
 
-fn save_as(house: &str, path: &Path) -> Result {
+pub(super) fn save_as(house: &str, path: &Path) -> Result {
     let text = files::read(&Path::new(PROJECT_FOLDER).join(house))?;
     files::replace_file(path, &text)?;
     Ok(())
 }
 
 // why: without a window nothing watches the file, and this makes the app read it again in the same way
-fn reload_house(stage: &mut Stage) -> Result {
+pub(super) fn reload_house(stage: &mut Stage) -> Result {
     stage
         .app
         .world_mut()
@@ -376,6 +375,7 @@ fn take(step: Step, stage: &mut Stage) -> Result {
         }
         Step::Undo => undo(stage),
         Step::ClickRun(number) => click_run(stage, number),
+        Step::FrontView(number) => show_front_view(stage, number),
         Step::Select(part) => {
             stage.app.insert_resource(Selection(Some(part)));
             stage.settle()
@@ -418,6 +418,16 @@ fn click_run(stage: &mut Stage, number: usize) -> Result {
     let row = pinned.filter(|_| number.is_multiple_of(2)).or(any);
     stage.click_control(row.ok_or("no run has a row")?)?;
     stage.settle()
+}
+
+fn show_front_view(stage: &mut Stage, number: usize) -> Result {
+    let walls = stage.get::<House>()?.walls.len();
+    let wall = number.checked_rem(walls).ok_or("the house has no walls")?;
+    stage
+        .app
+        .insert_resource(Selection(Some(Paintable::Wall(wall))));
+    stage.settle()?;
+    stage.click("Front view")
 }
 
 fn undo(stage: &mut Stage) -> Result {
@@ -475,8 +485,20 @@ fn fail_if_isolated(stage: &Stage) -> Result {
     Err(format!("{isolation:?} and {pinned:?} are left without overlays").into())
 }
 
+// why: in the view of a wall the first presses close an open page and release a pinned run
+fn leave_with_escape(stage: &mut Stage) -> Result {
+    const MOST_PRESSES: usize = 3;
+    for _ in 0..MOST_PRESSES {
+        stage.press_key(KeyCode::Escape)?;
+        if !matches!(stage.get::<View>()?, View::Wall { .. }) {
+            return Ok(());
+        }
+    }
+    Err("Escape does not lead out of the view of a wall".into())
+}
+
 fn turn_everything_off(stage: &mut Stage) -> Result {
-    stage.press_key(KeyCode::Escape)?;
+    leave_with_escape(stage)?;
     turn_off::<Overlays>(stage)?;
     fail_if_left::<Revealed>(stage)?;
     fail_if_left::<Replaced>(stage)?;
@@ -645,9 +667,9 @@ mod tests {
             let steps = steps(1, reach);
             steps.iter().map(mem::discriminant).collect::<HashSet<_>>()
         };
-        assert_eq!(kinds(Reach::Anywhere).len(), 11);
-        assert_eq!(kinds(Reach::House).len(), 9);
-        assert_eq!(kinds(Reach::HouseOnLand).len(), 11);
+        assert_eq!(kinds(Reach::Anywhere).len(), 12);
+        assert_eq!(kinds(Reach::House).len(), 10);
+        assert_eq!(kinds(Reach::HouseOnLand).len(), 12);
         let leaves = |step: &Step| matches!(step, Step::SaveAs(_) | Step::Open(_));
         let edits = |step: &Step| matches!(step, Step::TurnHouse | Step::Undo);
         for (reach, can_leave, can_edit) in [

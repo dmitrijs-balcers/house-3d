@@ -49,7 +49,7 @@ fn reach(view: View, camera: Vec3, is_shaded: bool) -> Option<f32> {
     match view {
         View::Orbit => (camera.length() < border)
             .then(|| (REACH_METERS * nearness_to_house(camera)).max(SMALLEST_REACH_METERS)),
-        View::Plan => None,
+        View::Plan | View::Wall { .. } => None,
     }
 }
 

@@ -187,10 +187,22 @@ impl Hole {
             .collect()
     }
 
-    fn upright_bars(&self, columns: u8) -> impl Iterator<Item = Outline> {
+    pub(crate) fn outline(&self) -> Outline {
+        Outline::new(self.corners().to_vec())
+    }
+
+    pub(crate) fn column_borders(&self, columns: u8) -> impl Iterator<Item = f32> {
         let step = (self.right - self.left) / f32::from(columns.max(1));
-        (1..columns).map(move |number| {
-            let middle = self.left + step * f32::from(number);
+        (1..columns).map(move |number| self.left + step * f32::from(number))
+    }
+
+    pub(crate) fn column_lines(&self, columns: u8) -> impl Iterator<Item = [Vec2; 2]> {
+        self.column_borders(columns)
+            .map(|x| [self.bottom, self.top_at(x)].map(|height| Vec2::new(x, height)))
+    }
+
+    fn upright_bars(&self, columns: u8) -> impl Iterator<Item = Outline> {
+        self.column_borders(columns).map(|middle| {
             let (left, right) = (
                 middle - FRAME_WIDTH_METERS / 2.0,
                 middle + FRAME_WIDTH_METERS / 2.0,

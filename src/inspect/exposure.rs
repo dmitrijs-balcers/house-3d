@@ -27,8 +27,8 @@ impl Exposure {
         house: &House,
         view: View,
     ) -> Self {
-        // why: a plan shows no roofs, and draws the lines of the installations over everything else
-        if view == View::Plan {
+        // why: the flat views show no roofs, and draw the lines of the installations over everything else
+        if view != View::Orbit {
             return Self::default();
         }
         let shows_heating = house.floor_heating.is_some() && is_drawn(Installation::HeatPump);
@@ -89,8 +89,12 @@ fn selected_slab_with_layers(selection: &Selection, house: &House) -> Option<usi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::house;
+    use crate::house::{self, opening::Side};
 
+    const WALL: View = View::Wall {
+        wall: 0,
+        side: Side::Left,
+    };
     const HEATING_DEPTH_METERS: f32 = 0.06;
     const PLUMBING_DEPTH_METERS: f32 = 0.19;
 
@@ -170,11 +174,13 @@ mod tests {
     }
 
     #[test]
-    fn plan_keeps_the_house_whole_whatever_is_drawn_or_selected() {
+    fn flat_views_keep_the_house_whole_whatever_is_drawn_or_selected() {
         for house in house::all() {
             for selected in [None, Some(Paintable::Slab(0)), Some(Paintable::Fixture(0))] {
-                let in_plan = exposure(selected, &Installation::ALL, &house, View::Plan);
-                assert_eq!(in_plan, Exposure::default(), "{selected:?}");
+                for view in [View::Plan, WALL] {
+                    let flat = exposure(selected, &Installation::ALL, &house, view);
+                    assert_eq!(flat, Exposure::default(), "{selected:?} {view:?}");
+                }
             }
         }
     }

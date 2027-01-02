@@ -10,7 +10,7 @@ use crate::{
     view::{
         camera::View,
         emphasis::{self, Emphasis},
-        layers::DRAWING_LAYER,
+        layers::{DRAWING_LAYER, ELEVATION_LAYER},
     },
 };
 use bevy::{
@@ -55,8 +55,11 @@ impl Dress {
             (Emphasis::Services, View::Orbit) if !is_selected && !is_outdoors(part, house) => {
                 Self::Clear
             }
-            // why: the plan draws the runs as lines over paper, which needs no clear house
-            (Emphasis::House | Emphasis::Services, View::Orbit | View::Plan) => Self::Own,
+            // why: the flat views draw the runs as lines over paper, which needs no clear house
+            (
+                Emphasis::House | Emphasis::Services,
+                View::Orbit | View::Plan | View::Wall { .. },
+            ) => Self::Own,
         }
     }
 }
@@ -233,8 +236,9 @@ fn remember(
 ) {
     for (entity, material, layers) in &new_meshes {
         let is_in_house = (parents.iter_ancestors(entity)).any(|ancestor| roots.contains(ancestor));
-        // why: the fills of the plan are paper and ink, not parts of the house
-        let is_drawing = layers.is_some_and(|layers| layers.intersects(&DRAWING_LAYER));
+        // why: the fills of a drawing are paper and ink, not parts of the house
+        let is_drawing =
+            layers.is_some_and(|layers| layers.intersects(&(DRAWING_LAYER | ELEVATION_LAYER)));
         if !is_in_house || is_drawing {
             continue;
         }
@@ -633,6 +637,9 @@ mod tests {
             world.spawn((look.clone(), Revealed, ChildOf(root))).id(),
             world
                 .spawn((look.clone(), DRAWING_LAYER, ChildOf(root)))
+                .id(),
+            world
+                .spawn((look.clone(), ELEVATION_LAYER, ChildOf(root)))
                 .id(),
             world.spawn(look).id(),
         ];

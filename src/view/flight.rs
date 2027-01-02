@@ -85,7 +85,11 @@ fn fly(
 mod tests {
     use super::*;
     use crate::{inspect::selection::ClickMode, view::camera};
-    use bevy::{input::InputPlugin, picking::hover::HoverMap, time::TimeUpdateStrategy};
+    use bevy::{
+        input::InputPlugin,
+        picking::{backend::PointerHits, hover::HoverMap},
+        time::TimeUpdateStrategy,
+    };
 
     const FRAME: Duration = Duration::from_millis(16);
     const MOST_FRAMES: usize = 17;
@@ -95,6 +99,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, InputPlugin, camera::plugin, plugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
             .add_message::<Gesture>()
+            .add_message::<PointerHits>()
             .add_message::<RequestRedraw>()
             .init_resource::<Press>()
             .init_resource::<ClickMode>()

@@ -303,6 +303,10 @@ impl House {
 #[require(Scenery)]
 pub(crate) struct HouseRoot;
 
+// why: a view of one wall must end before the camera moves if the new house has no such wall
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct LoadHouse;
+
 #[derive(Resource, PartialEq)]
 pub(crate) struct HouseFile(pub(crate) PathBuf);
 
@@ -349,7 +353,8 @@ pub fn plugin(app: &mut App) {
             load.run_if(resource_changed::<HouseFile>.or_eager(file_changed)),
             show.run_if(resource_exists_and_changed::<House>),
         )
-            .chain(),
+            .chain()
+            .in_set(LoadHouse),
     );
     // why: in the browser nothing but the app itself can change the file
     #[cfg(not(target_arch = "wasm32"))]

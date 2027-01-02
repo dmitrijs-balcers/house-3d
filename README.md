@@ -22,13 +22,14 @@ The first build compiles all of Bevy and takes a few minutes.
 | --- | --- |
 | Drag, middle-drag, or Shift + right-drag | Pan |
 | Right-drag | Turn the 3D view around the point under the cursor, or pan the plan view |
-| Scroll, or pinch | Zoom to the point under the cursor |
+| Scroll, or pinch | Zoom to the point under the cursor, and on through walls, windows and roofs into the rooms |
 | Double-click | Fly to the point under the cursor, up to 6 m from it |
 | A | Show the whole house, beside the open panel. The button beside the compass does the same |
-| Rest the mouse on a part | Show its name and a hand if a click selects the part |
+| Rest the mouse on a part | Show a hand if a click selects the part |
 | Click | Select a wall, floor, slab, roof, door or window frame, choose its texture in the panel at the top right, and see its layers, area and price. Click the heat pump, its pipes or the manifold, or the ventilation unit, its ducts or roof hood, to see its details. Click the water meter, the manifolds of the water or the vent of the sewage pipes to see the water and sewage pipes. Click the distribution board, a socket, a switch or a light to see the electrics. Click a fixture with water or an appliance, such as a sink or the washing machine, to see only its own pipes and cables, with the sewage collectors and the water main. What you click of an installation also turns on its pipes, ducts or cables, which then stay on. While any of them is on, the house in the orbit view turns see-through, so that every pipe, duct and cable shows at its true depth. The part you selected keeps its look, and so do the terrace, the driveway and the carport |
-| Rest the mouse on a row of a circuit or of the pipes of a fixture | Show that run strongly and all others faintly. In the plan view the others disappear, except the sewage collectors and the water main. The rows are in the tab Circuits of the electrics, in the tab Fixtures of the water, and on the page of an appliance or a fixture |
+| Rest the mouse on a row of a circuit or of the pipes of a fixture | Show that run strongly and all others faintly. In the plan view and the front view of a wall the others disappear, except the sewage collectors and the water main. The rows are in the tab Circuits of the electrics, in the tab Fixtures of the water, and on the page of an appliance or a fixture |
 | Click such a row | Keep that run shown after the mouse leaves. Click it again to show all runs as before. It also ends when you switch an installation on or off, click another fixture with pipes or cables, or open another house or land |
+| Front view, on the page of a wall | Show that side of the wall straight from the front, as a drawing with its openings, sockets, switches, wall lights, the distribution board and the cabinet of the water manifolds. Each has its height above the finished floor beside it and its distance from the nearest corner below the wall, in millimeters. E adds the cables and the devices of later, and U the pipes and the places of the taps, as far as they run in the wall or up to 0.15 m in front of this side. Drag, scroll, double-click and A work as in the plan view. P, the tab 3D or Escape returns to the house as you saw it before |
 | Escape | Deselect the part, or close an open menu. A click elsewhere does the same. Pipes, ducts and cables that are on stay on, and so does a run that you keep shown. A second Escape shows all runs again |
 | Tab, then Space or Enter | Move between the controls and use them |
 | P | Switch between the orbit view and the plan view, a drawing with room names, areas and dimensions in millimeters. Of the installations, the plan shows the electrics and the water. Heating and ventilation show again in the orbit view |
@@ -37,8 +38,8 @@ The first build compiles all of Bevy and takes a few minutes.
 | H | Show or hide the roofs. The plan view always hides them. H, O, P and T deselect a wall or another part of the house, but keep the page of an installation open |
 | M | Show or hide debug info: a chart of how long frames take, how many meshes are drawn and which shadow maps are in use. The chart ends at 33 ms, and longer frames have a white tip. An idle app draws no frames, so few frames in the last second are normal |
 | O | Open or close all doors, the front door included |
-| E | Show or hide the electrics in either view: cables, circuits, load, use and price. Only E, or its switch in the menu Show, hides them again |
-| U | Show or hide the water and sewage pipes in either view: routes, checks and price. On the plan, cold water is blue, hot water red, sewage brown and its vent violet. A dot marks where a pipe rises, and a number beside a sewage pipe is its size in millimeters. Only U, or its switch in the menu Show, hides them again |
+| E | Show or hide the electrics in every view: cables, circuits, load, use and price. Only E, or its switch in the menu Show, hides them again |
+| U | Show or hide the water and sewage pipes in every view: routes, checks and price. On the plan and the front view of a wall, cold water is blue, hot water red, sewage brown and its vent violet. A dot marks where a pipe rises, and a number beside a sewage pipe is its size in millimeters. Only U, or its switch in the menu Show, hides them again |
 | Show, then Heating or Ventilation | Show or hide the heating pipes or the air ducts of the 3D view. All installations can be shown at the same time |
 | W | Color the walls of the orbit view by type and list the types, or show their textures again. Coloring them also hides the roofs |
 

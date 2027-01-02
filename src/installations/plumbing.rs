@@ -263,6 +263,8 @@ pub(crate) struct ShownPipe {
     pub(crate) size: ShownSize,
     pub(crate) serves: Serves,
     pub(crate) path: Vec<Vec3>,
+    // why: a fixture and the tank need it at an exact place, while the other ends stand in the cabinet or meet a pipe
+    pub(crate) measured_end: Option<Vec3>,
 }
 
 impl ShownPipe {
@@ -557,6 +559,14 @@ impl Plumbing {
         self.entry.footprint()
     }
 
+    pub(crate) fn cabinet_back(&self) -> Transform {
+        self.entry.back()
+    }
+
+    pub(crate) fn cabinet_face(&self) -> Vec2 {
+        self.entry.size().xy()
+    }
+
     pub(crate) fn clear_depth(&self, slab: &Slab) -> Option<f32> {
         let has_pipes = slab.outline.contains(self.entry.place.translation.xz());
         has_pipes.then_some(CLEAR_TOP_METERS.min(slab.thickness))
@@ -829,7 +839,7 @@ impl Plumbing {
 
     pub(crate) fn shown_pipes(&self) -> Vec<ShownPipe> {
         let hot_water_users = self.hot_water_users();
-        let water = self.all_water_pipes().map(|pipe| ShownPipe {
+        let shown = |pipe: &WaterPipe, measured_end: Option<&Vec3>| ShownPipe {
             kind: PipeKind::of_water(pipe.water),
             size: ShownSize::Water,
             serves: match pipe.end {
@@ -837,24 +847,34 @@ impl Plumbing {
                 PipeEnd::HotWaterTank => hot_water_users.clone(),
             },
             path: pipe.path.clone(),
+            measured_end: measured_end.copied(),
+        };
+        let from_manifold = self.water.iter().map(|pipe| match pipe.end {
+            PipeEnd::Fixture(_) => shown(pipe, pipe.path.last()),
+            PipeEnd::HotWaterTank => shown(pipe, None),
         });
+        let at_tank = (self.tank_pipes.iter()).map(|pipe| shown(pipe, pipe.path.first()));
+        let water = from_manifold.chain(at_tank);
         let mains = ShownPipe {
             kind: PipeKind::ColdWater,
             size: ShownSize::Mains,
             serves: Serves::Every,
             path: self.mains.clone(),
+            measured_end: None,
         };
         let sewage = self.drains.iter().map(|of| ShownPipe {
             kind: PipeKind::Sewage,
             size: ShownSize::Drain(of.size),
             serves: self.users_of(of),
             path: split_at_floor(of).0,
+            measured_end: None,
         });
         let vent = self.vent().map(|vent| ShownPipe {
             kind: PipeKind::Vent,
             size: ShownSize::Drain(vent.size),
             serves: self.users_of(vent),
             path: split_at_floor(vent).1,
+            measured_end: None,
         });
         water.chain([mains]).chain(sewage).chain(vent).collect()
     }
@@ -957,7 +977,7 @@ fn show_pipes(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
 ) -> Result {
-    if *view == View::Plan {
+    if *view != View::Orbit {
         return Ok(());
     }
     let Some(plumbing) = &house.plumbing else {

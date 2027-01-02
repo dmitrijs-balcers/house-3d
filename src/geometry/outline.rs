@@ -211,7 +211,6 @@ pub(crate) fn distance_to_any(outlines: &[Outline], point: Vec2) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-#[cfg(test)]
 pub(crate) fn rectangle(from: Vec2, to: Vec2) -> Outline {
     let corners = [from, Vec2::new(to.x, from.y), to, Vec2::new(from.x, to.y)];
     Outline::new(corners.to_vec())

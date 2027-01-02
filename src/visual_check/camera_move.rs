@@ -222,6 +222,7 @@ fn check_move(case: &Move) -> Result {
     let mut stage = Stage::open(case.opening)?;
     stage.move_to(Vec2::new(640.0, 400.0))?;
     (case.prepare)(&mut stage)?;
+    let start = stage.picture()?;
     case.motion.start(&mut stage)?;
     let frames = stage.film(FRAME_COUNT, |stage| case.motion.apply(stage))?;
     stage.app.insert_resource(Playback::Paused);
@@ -229,12 +230,8 @@ fn check_move(case: &Move) -> Result {
     stage.settle()?;
     fail_on_problems(&mut stage)?;
 
-    // why: from the first frame of the film on, because the name of a part goes away when a drag starts
-    let (first, last) = frames
-        .first()
-        .zip(frames.last())
-        .ok_or("no frame arrived")?;
-    if last.difference(first)?.changed_pixels == 0 {
+    let last = frames.last().ok_or("no frame arrived")?;
+    if last.difference(&start)?.changed_pixels == 0 {
         return Err("nothing moved".into());
     }
     let steps = frames.iter().zip(frames.iter().skip(1));

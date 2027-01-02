@@ -147,7 +147,7 @@ fn toggle(activated: On<Activate>, rows: Query<&RunRow>, mut pinned: ResMut<Pinn
 }
 
 // why: a pin stays when its page closes, so a second Escape must bring all runs back
-fn release_with_key(selection: Res<Selection>, mut pinned: ResMut<PinnedRun>) {
+pub(crate) fn release_with_key(selection: Res<Selection>, mut pinned: ResMut<PinnedRun>) {
     if selection.0.is_none() {
         pinned.set_if_neq(PinnedRun(None));
     }

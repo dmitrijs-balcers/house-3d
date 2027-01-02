@@ -1,5 +1,7 @@
 use crate::{
+    house::opening::Side,
     inspect::selection::ClickMode,
+    land::LandRoot,
     view::{
         flight::Flight,
         gesture::Gesture,
@@ -13,6 +15,7 @@ use bevy::{
     ecs::system::SystemParam,
     input::common_conditions::input_just_pressed,
     picking::{
+        backend::PointerHits,
         hover::HoverMap,
         mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings},
     },
@@ -27,13 +30,18 @@ pub(crate) enum View {
     #[default]
     Orbit,
     Plan,
+    // why: the number of a wall of the house, which may be gone after the house file is saved
+    Wall {
+        wall: usize,
+        side: Side,
+    },
 }
 
 impl View {
     pub(super) fn toggled(self) -> Self {
         match self {
             Self::Orbit => Self::Plan,
-            Self::Plan => Self::Orbit,
+            Self::Plan | Self::Wall { .. } => Self::Orbit,
         }
     }
 }
@@ -72,7 +80,8 @@ impl Surroundings {
     fn farthest(self, view: View) -> f32 {
         match (self, view) {
             (Self::Land, View::Orbit) => MAX_LAND_DISTANCE,
-            _ => MAX_DISTANCE,
+            (Self::Lawn, View::Orbit)
+            | (Self::Lawn | Self::Land, View::Plan | View::Wall { .. }) => MAX_DISTANCE,
         }
     }
 }
@@ -150,34 +159,47 @@ pub(crate) fn control(
     mut gestures: MessageReader<Gesture>,
     view: Res<View>,
     surroundings: Res<Surroundings>,
-    mut far_from_house: Local<Option<Orbit>>,
+    mut kept: Local<Option<Orbit>>,
+    mut previous_view: Local<View>,
     mut grabbed: Local<Option<Vec3>>,
     mut middle: Middle,
     press: Res<Press>,
     hovered: Res<HoverMap>,
+    mut hits: MessageReader<PointerHits>,
+    lands: Query<(), With<LandRoot>>,
     camera: Single<(&Camera, &mut Orbit)>,
 ) {
     let (camera, mut orbit) = camera.into_inner();
+    let picks = hits.read().flat_map(|hits| &hits.picks);
+    // why: a tree or a building may hide the ground from the hover map, and a step past it would end below the grass
+    let ground = picks
+        .filter(|(entity, _)| lands.contains(*entity))
+        .last()
+        .and_then(|(_, hit)| hit.position);
     // why: a place on one land means nothing on the next
     if surroundings.is_changed() {
-        *far_from_house = None;
+        *kept = None;
     }
-    if view.is_changed() {
+    if *previous_view != *view {
+        // why: the plan must show what the middle of the picture showed, and not what was grabbed last
+        if *previous_view == View::Orbit {
+            middle.aim(&mut orbit);
+        }
+        if let Some(before) = kept.take() {
+            *orbit = before;
+        }
         match *view {
+            View::Orbit => {}
             View::Plan => {
-                // why: the plan must show what the middle of the picture showed, and not what was grabbed last
-                middle.aim(&mut orbit);
                 // why: the plan shows only the house, which may be out of sight
                 if orbit.has_lost_house() {
-                    *far_from_house = Some(mem::replace(&mut *orbit, Orbit::START));
+                    *kept = Some(mem::replace(&mut *orbit, Orbit::START));
                 }
             }
-            View::Orbit => {
-                if let Some(before) = far_from_house.take() {
-                    *orbit = before;
-                }
-            }
+            // why: a place on the drawing of a wall means nothing in the house
+            View::Wall { .. } => *kept = Some(*orbit),
         }
+        *previous_view = *view;
     }
     let is_same_drag = press.moved_from().is_some() && press.just_started_at().is_none();
     if !is_same_drag || view.is_changed() || surroundings.is_changed() {
@@ -213,7 +235,10 @@ pub(crate) fn control(
                 let cursor = press.cursor().unwrap_or(screen / 2.0);
                 if let Some(at) = Sight::at(cursor, screen) {
                     let hit = press::nearest_hit(&hovered);
-                    let anchor = orbit.anchor(at, hit, view, farthest);
+                    let mut anchor = orbit.anchor(at, hit, view, farthest);
+                    if let Some(ground) = ground {
+                        anchor = anchor.above_ground(orbit.depth_of(ground));
+                    }
                     orbit.zoom(lines, anchor, view, farthest);
                 }
             }
@@ -274,6 +299,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, InputPlugin, plugin))
             .add_message::<Gesture>()
+            .add_message::<PointerHits>()
             .init_resource::<Press>()
             .init_resource::<Flight>()
             .init_resource::<ClickMode>()
@@ -318,6 +344,22 @@ mod tests {
         (*transform, has_perspective)
     }
 
+    const WALL: View = View::Wall {
+        wall: 0,
+        side: Side::Left,
+    };
+
+    #[test]
+    fn the_key_leads_to_the_plan_and_from_every_flat_view_back_to_the_house() {
+        for (view, expected) in [
+            (View::Orbit, View::Plan),
+            (View::Plan, View::Orbit),
+            (WALL, View::Orbit),
+        ] {
+            assert_eq!(view.toggled(), expected);
+        }
+    }
+
     #[test]
     fn camera_is_placed_only_when_its_orbit_or_the_view_changes() {
         let mut app = app();
@@ -349,19 +391,16 @@ mod tests {
         const MOST_PIXELS_APART: f32 = 0.5;
         let point = Vec3::new(3.0, 2.0, -1.0);
         let way = Vec2::new(90.0, -40.0);
-        for view in [View::Orbit, View::Plan] {
+        for view in [View::Orbit, View::Plan, WALL] {
             for gesture in [Gesture::Turn(way), Gesture::Pan(way), Gesture::Zoom(3.0)] {
-                if view == View::Plan && gesture == Gesture::Turn(way) {
+                if view != View::Orbit && gesture == Gesture::Turn(way) {
                     continue;
                 }
                 let mut app = app();
                 change_view(&mut app, view);
                 let from = place_shown(&mut app, point);
                 let to = from + way;
-                let hit = HitData::new(Entity::PLACEHOLDER, 1.0, Some(point), None);
-                let hits = [(Entity::PLACEHOLDER, hit)].into_iter().collect();
-                let hovered = [(PointerId::Mouse, hits)].into_iter().collect();
-                app.insert_resource(HoverMap(hovered));
+                hover(&mut app, Entity::PLACEHOLDER, point);
                 let (press, expected) = if let Gesture::Zoom(_) = gesture {
                     (Press::dragged(to, from, None), from)
                 } else {
@@ -379,6 +418,53 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn hover(app: &mut App, entity: Entity, point: Vec3) {
+        let hit = HitData::new(entity, 1.0, Some(point), None);
+        let hits = [(entity, hit)].into_iter().collect();
+        app.insert_resource(HoverMap([(PointerId::Mouse, hits)].into_iter().collect()));
+    }
+
+    #[test]
+    fn scrolling_passes_a_wall_but_not_the_ground_of_a_land() {
+        let way = Orbit::START.middle_ray();
+        let ahead = way.get_point(3.0);
+        for (ground, is_passed) in [(None, true), (Some(3.0), false), (Some(3.1), false)] {
+            let mut app = app();
+            let place = place_shown(&mut app, ahead);
+            let wall = app.world_mut().spawn_empty().id();
+            let land = app.world_mut().spawn(LandRoot).id();
+            hover(&mut app, wall, ahead);
+            app.insert_resource(Press::held_at(place));
+            for _ in 0..20 {
+                if let Some(depth) = ground {
+                    let hit = HitData::new(land, depth, Some(way.get_point(depth)), None);
+                    let hits = PointerHits::new(PointerId::Mouse, vec![(land, hit)], 0.0);
+                    app.world_mut().write_message(hits);
+                }
+                app.world_mut().write_message(Gesture::Zoom(1.0));
+                app.update();
+            }
+            let (camera, _) = placed(&mut app);
+            let has_passed = (ahead - camera.translation).dot(*camera.forward()) < 0.0;
+            assert_eq!(has_passed, is_passed, "{ground:?}");
+        }
+    }
+
+    #[test]
+    fn the_plan_and_back_keep_a_camera_inside_a_room() {
+        let mut app = app();
+        orbit(&mut app).lower_to_horizon();
+        orbit(&mut app).carry(Isometry3d::from_xyz(0.0, -4.0, -25.0));
+        app.update();
+        let (inside, _) = placed(&mut app);
+        assert!(inside.translation.y < 2.0);
+        change_view(&mut app, View::Plan);
+        change_view(&mut app, View::Orbit);
+        let (after, _) = placed(&mut app);
+        assert!(after.translation.abs_diff_eq(inside.translation, 1e-3));
+        assert_eq!(after.rotation, inside.rotation);
     }
 
     #[test]
@@ -417,6 +503,7 @@ mod tests {
             (View::Orbit, ClickMode::Look, None, false),
             (View::Orbit, ClickMode::EditTrees, Some(point), false),
             (View::Plan, ClickMode::Look, None, true),
+            (WALL, ClickMode::Look, None, true),
         ] {
             let mut app = app();
             app.add_plugins(flight::plugin)

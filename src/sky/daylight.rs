@@ -93,9 +93,12 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, spawn)
         .add_systems(
             PostUpdate,
-            light_land
-                .run_if(resource_exists::<Land>)
-                .run_if(resource_changed::<View>.or_eager(resource_exists_and_changed::<Land>))
+            choose_lit_layers
+                .run_if(
+                    resource_changed::<View>
+                        .or_eager(resource_exists_and_changed::<Land>)
+                        .or_eager(resource_removed::<Land>),
+                )
                 .after(LandSystems::Drape)
                 .before(VisibilitySystems::CheckVisibility),
         )
@@ -119,17 +122,23 @@ fn spawn(mut commands: Commands) {
 }
 
 // why: trees and slopes cast shadows only on their own layer, and none may fall on the plan
-fn light_land(
+fn lit_layers(view: View, has_land: bool) -> RenderLayers {
+    let house = RenderLayers::default();
+    match view {
+        View::Orbit if has_land => house | LAWN_LAYER | SHADOW_LAYER,
+        View::Orbit | View::Plan | View::Wall { .. } => house,
+    }
+}
+
+fn choose_lit_layers(
     view: Res<View>,
+    land: Option<Res<Land>>,
     sun: Single<Entity, With<DirectionalLight>>,
     mut commands: Commands,
 ) {
-    let house = RenderLayers::default();
-    let lit = match *view {
-        View::Orbit => house | LAWN_LAYER | SHADOW_LAYER,
-        View::Plan => house,
-    };
-    commands.entity(*sun).insert(lit);
+    commands
+        .entity(*sun)
+        .insert(lit_layers(*view, land.is_some()));
 }
 
 pub(crate) fn shine(
@@ -141,7 +150,7 @@ pub(crate) fn shine(
 ) {
     let daylight = match *view {
         View::Orbit => Daylight::under(&sky),
-        View::Plan => Daylight::ON_PLAN,
+        View::Plan | View::Wall { .. } => Daylight::ON_PLAN,
     };
     let (mut light, mut transform) = light.into_inner();
     light.color = daylight.color;

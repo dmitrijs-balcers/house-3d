@@ -694,6 +694,33 @@ mod tests {
     }
 
     #[test]
+    fn the_sun_lights_the_same_layers_however_a_land_was_left() {
+        let (mut app, folder) = app_on_land("sun");
+        let mut suns = app
+            .world_mut()
+            .query_filtered::<Option<&RenderLayers>, With<DirectionalLight>>();
+        let mut lit_after = |folder: Option<PathBuf>, view: View| {
+            app.insert_resource(LandFolder(folder))
+                .insert_resource(view);
+            app.update();
+            suns.single(app.world())
+                .unwrap()
+                .cloned()
+                .unwrap_or_default()
+        };
+        let on_land = lit_after(Some(folder.clone()), View::Orbit);
+        let without_land = lit_after(None, View::Orbit);
+        assert_ne!(on_land, without_land);
+
+        lit_after(Some(folder.clone()), View::Orbit);
+        lit_after(Some(folder.clone()), View::Plan);
+        lit_after(None, View::Plan);
+        assert_eq!(lit_after(None, View::Orbit), without_land);
+        assert_eq!(lit_after(Some(folder.clone()), View::Orbit), on_land);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn house_without_a_land_stands_on_the_flat_lawn() {
         let mut app = app_without_land();
         app.add_plugins((

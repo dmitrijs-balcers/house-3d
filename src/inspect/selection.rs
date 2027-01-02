@@ -5,6 +5,7 @@ use crate::{
         paintable::{self, Installation, Paintable, WithoutEdges},
         roof::{self, Roofs},
     },
+    ui::popover,
     view::{
         camera::{PlanStyle, View},
         press::Press,
@@ -86,7 +87,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Selection>()
         .init_resource::<ClickMode>()
         .add_observer(select)
-        .add_systems(Update, deselect.run_if(input_just_pressed(DESELECT_KEY)))
         .add_systems(
             PostUpdate,
             (
@@ -111,6 +111,18 @@ pub fn plugin(app: &mut App) {
             )
                 .chain(),
         );
+    deselect_with_key(app);
+}
+
+pub(crate) fn deselect_with_key(app: &mut App) {
+    app.add_systems(
+        Update,
+        deselect
+            .run_if(input_just_pressed(DESELECT_KEY))
+            // why: the key then only closes the menu
+            .run_if(not(popover::is_any_open))
+            .before(popover::close_on_outside_click),
+    );
 }
 
 pub(crate) fn clicked_in_view(

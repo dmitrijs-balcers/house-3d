@@ -540,7 +540,7 @@ impl Stage {
         self.settle()
     }
 
-    // why: a part under the mouse shows its name, which would count as a change of the picture
+    // why: a control under the mouse lights up, which would count as a change of the picture
     pub(super) fn leave_window(&mut self) -> Result {
         self.move_to(OUTSIDE_WINDOW)
     }
@@ -857,8 +857,7 @@ fn find_places<C: Component>(
     mut ray_cast: MeshRayCast,
     wanted: Query<(), With<C>>,
     parents: Query<&ChildOf>,
-    // why: the name beside the mouse covers a place without catching the mouse there
-    nodes: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), Without<Pickable>>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility)>,
 ) -> Vec<(Entity, Vec2)> {
     let (camera, transform) = *camera;
     let mut entity_at = |place: Vec2| {

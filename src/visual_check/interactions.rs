@@ -4,6 +4,7 @@ use crate::{
     house::{
         House, HouseFile,
         door::Doors,
+        opening,
         paintable::{Finish, Installation, Paintable},
         roof::Roofs,
     },
@@ -31,13 +32,16 @@ use crate::{
     ui::link::Link,
     view::{
         camera::{PlanStyle, View},
+        orbit::Orbit,
         press,
     },
     visual_check::{
-        ASKERSUND, BALTEZERS, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems, output_folder,
+        ASKERSUND, BALTEZERS, MAJA_80, PROJECT_FOLDER, Report, TURAIDA, fail_on_problems,
+        output_folder,
         picture::Picture,
         picture_path, scenes,
         stage::{Control, GRIPS, Grip, Opening, SIZE, Stage},
+        wander,
     },
 };
 use bevy::{input::ButtonState, picking::hover::HoverMap, prelude::*, window::SystemCursorIcon};
@@ -53,10 +57,16 @@ const LEAST_CHANGED_PIXELS: usize = 100;
 const MOST_PIXELS_APART: f32 = 0.5;
 // why: where two cables touch at a crossing, the one drawn later shows, and drawing them anew changes the order
 const MOST_TIED_PIXELS: usize = 10;
+const BELOW_CEILINGS_METERS: f32 = 2.6;
 const AWAY_FROM_CONTROLS: Vec2 = Vec2::new(640.0, 500.0);
 const VIEW: URect = URect {
     min: UVec2::new(0, 300),
     max: UVec2::new(780, 720),
+};
+// why: a wall fills the window up to the panel, and its cables may all be at one end
+const WALL_VIEW: URect = URect {
+    min: VIEW.min,
+    max: UVec2::new(960, 720),
 };
 const TABS: [&str; 11] = [
     "3D", "Plan", "Costs", "Land", "Listing", "Summary", "Circuits", "Unit", "Rooms", "Fixtures",
@@ -126,6 +136,11 @@ const TESTS: &[Test] = &[
         run: double_clicks_fly_to_their_point,
     },
     Test {
+        name: "zoom-into-house",
+        opening: ASKERSUND,
+        run: zooms_lead_into_the_house_and_out,
+    },
+    Test {
         name: "click-help",
         opening: ASKERSUND,
         run: help,
@@ -159,6 +174,11 @@ const TESTS: &[Test] = &[
         name: "drag-plan",
         opening: ASKERSUND,
         run: drags_pan_the_plan,
+    },
+    Test {
+        name: "click-wall-view",
+        opening: ASKERSUND,
+        run: wall_from_the_front,
     },
     Test {
         name: "click-finishes",
@@ -587,7 +607,7 @@ fn expect_whole_house(stage: &mut Stage, right_edge: f32, step: &str) -> Result 
 }
 
 fn whole_house(stage: &mut Stage) -> Result {
-    let button = "Show the whole house";
+    let button = "Show everything";
     let right_edge = SIZE.as_vec2().x;
     let panel_left = stage.control("Walls")?.area.min.x;
     for tab in ["3D", "Plan"] {
@@ -664,6 +684,140 @@ fn double_clicks_fly_to_their_point(stage: &mut Stage) -> Result {
     let point = plan_point_at(stage, place)?;
     stage.double_click_at(place)?;
     expect_shown_at(stage, point, SIZE.as_vec2() / 2.0, "a double-click")
+}
+
+fn orbit(stage: &mut Stage) -> Result<Mut<'_, Orbit>> {
+    let world = stage.app.world_mut();
+    Ok(world.query::<&mut Orbit>().single_mut(world)?)
+}
+
+fn window_in_view(stage: &mut Stage) -> Result<Vec2> {
+    const MOST_METERS_FROM_GLASS: f32 = 0.3;
+    let house = stage.get::<House>()?;
+    let center = Vec3::new(house.center().x, 0.0, house.center().y);
+    let mut windows = Vec::new();
+    for wall in &house.walls {
+        for opening in wall.check_openings(&house.roofs).fitting {
+            if let opening::Opening::Window { .. } = opening {
+                let middle = opening.hole().bounds().center().extend(0.0);
+                windows.push(wall.transform() * middle - center);
+            }
+        }
+    }
+    for window in windows {
+        let Ok(place) = shown_at(stage, window) else {
+            continue;
+        };
+        if point_under(stage, place).is_ok_and(|hit| hit.distance(window) < MOST_METERS_FROM_GLASS)
+        {
+            return Ok(place);
+        }
+    }
+    Err("no window is in view".into())
+}
+
+fn is_camera_in_house(stage: &mut Stage) -> Result<bool> {
+    let eye = camera(stage)?.translation;
+    let house = stage.get::<House>()?;
+    let bounds = house.bounds().ok_or("the house has no walls")?;
+    Ok(eye.y < BELOW_CEILINGS_METERS && bounds.contains(eye.xz() + house.center()))
+}
+
+// why: one line per frame, as a wheel sends them
+fn scroll_until(
+    stage: &mut Stage,
+    lines: f32,
+    is_reached: fn(&mut Stage) -> Result<bool>,
+) -> Result {
+    const MOST_STEPS: usize = 90;
+    for _ in 0..MOST_STEPS {
+        if is_reached(stage)? {
+            return stage.settle();
+        }
+        stage.scroll(lines)?;
+        stage.update()?;
+    }
+    let eye = camera(stage)?.translation;
+    Err(format!("the camera got stuck at {eye} while scrolling by {lines} lines").into())
+}
+
+fn camera_works_inside(stage: &mut Stage) -> Result {
+    const MOST_METERS_APART: f32 = 0.001;
+    const MOST_METERS_TO_LAYERS: f32 = 0.5;
+    let before_drags = *orbit(stage)?;
+    let middle = SIZE.as_vec2() / 2.0;
+    let beside = middle + Vec2::new(-150.0, 80.0);
+    for (grip, is_expected) in [
+        (Grip::Right, has_turned as fn(_, _) -> _),
+        (Grip::Left, has_panned),
+    ] {
+        let before = camera(stage)?;
+        // why: close to a wall a short pan is only a few centimeters
+        let way = Vec2::X * 300.0;
+        let point = point_under(stage, middle)?;
+        stage.drag(grip, middle, middle + way)?;
+        expect_shown_at(stage, point, middle + way, &format!("a drag with {grip:?}"))?;
+        let after = camera(stage)?;
+        expect(
+            is_expected(before, after),
+            format!("{grip:?} moved the camera from {before:?} to {after:?}"),
+        )?;
+    }
+
+    let before = camera(stage)?;
+    for _ in 0..2 {
+        stage.press_key(KeyCode::KeyP)?;
+    }
+    let after = camera(stage)?;
+    expect(
+        after.translation.distance(before.translation) < MOST_METERS_APART
+            && !has_turned(before, after),
+        format!("the plan and back moved the camera from {before:?} to {after:?}"),
+    )?;
+
+    let point = point_under(stage, beside)?;
+    let farthest = before.translation.distance(point).max(1.0) + MOST_METERS_TO_LAYERS;
+    stage.double_click_at(beside)?;
+    let focused = camera(stage)?;
+    expect(
+        focused.translation != before.translation
+            && !has_turned(before, focused)
+            && focused.translation.distance(point) < farthest,
+        format!("a double-click moved the camera from {before:?} to {focused:?}"),
+    )?;
+    deselect(stage)?;
+    *orbit(stage)? = before_drags;
+    stage.settle()
+}
+
+fn zooms_lead_into_the_house_and_out(stage: &mut Stage) -> Result {
+    let (_, wall) = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
+    // why: a line through the ridge would leave the house again on the other side, without a room in between
+    let roof = shown_at(stage, Vec3::ZERO)?;
+    let on_roof = point_under(stage, roof)?;
+    expect(
+        on_roof.y > BELOW_CEILINGS_METERS,
+        format!("no roof covers the middle of the house, but {on_roof}"),
+    )?;
+    let window = window_in_view(stage)?;
+    let start = *orbit(stage)?;
+    for (name, place) in [("wall", wall), ("window", window), ("roof", roof)] {
+        *orbit(stage)? = start;
+        stage.settle()?;
+        stage.move_to(place)?;
+        scroll_until(stage, 1.0, is_camera_in_house)
+            .map_err(|error| format!("through the {name}: {error}"))?;
+        let picture = picture_path("seen", &format!("zoomed-through-{name}"));
+        stage.picture()?.save(&picture)?;
+
+        camera_works_inside(stage).map_err(|error| format!("behind the {name}: {error}"))?;
+
+        stage.move_to(place)?;
+        scroll_until(stage, -1.0, |stage| Ok(!is_camera_in_house(stage)?))
+            .map_err(|error| format!("out from behind the {name}: {error}"))?;
+        expect_unchanged(stage, &Selection(None), "zooming")?;
+    }
+    Ok(())
 }
 
 fn help(stage: &mut Stage) -> Result {
@@ -820,7 +974,7 @@ fn expect_same_camera(stage: &mut Stage, before: Transform, step: &str) -> Resul
 fn point_under(stage: &mut Stage, place: Vec2) -> Result<Vec3> {
     stage.move_to(place)?;
     let hit = press::nearest_hit(stage.get::<HoverMap>()?);
-    Ok(hit.ok_or_else(|| format!("nothing is under the mouse at {place}"))?)
+    hit.ok_or_else(|| format!("nothing is under the mouse at {place}").into())
 }
 
 fn shown_at(stage: &mut Stage, point: Vec3) -> Result<Vec2> {
@@ -961,6 +1115,10 @@ fn drags_move_the_view(stage: &mut Stage) -> Result {
 
 fn drags_pan_the_plan(stage: &mut Stage) -> Result {
     stage.click("Plan")?;
+    flat_view_zooms_and_pans(stage)
+}
+
+fn flat_view_zooms_and_pans(stage: &mut Stage) -> Result {
     let middle = AWAY_FROM_CONTROLS;
     let beside = middle - Vec2::new(150.0, 120.0);
     let point = plan_point_at(stage, beside)?;
@@ -979,6 +1137,155 @@ fn drags_pan_the_plan(stage: &mut Stage) -> Result {
         expect_unchanged(stage, &Selection(None), &format!("a drag with {grip:?}"))?;
     }
     drag_from_card(stage)
+}
+
+fn open_front_view(stage: &mut Stage, part: Paintable) -> Result<View> {
+    set_selection(stage, Selection(Some(part)))?;
+    stage.click("Front view")?;
+    stage.move_to(AWAY_FROM_CONTROLS)?;
+    expect_state(stage, &Selection(None), "Front view")?;
+    let view = *stage.get::<View>()?;
+    expect(
+        matches!(view, View::Wall { .. }),
+        format!("\"Front view\" of {part:?} opened {view:?}"),
+    )?;
+    Ok(view)
+}
+
+fn expect_camera_back(stage: &mut Stage, before: Transform, step: &str) -> Result {
+    const MOST_METERS_APART: f32 = 0.001;
+    expect_state(stage, &View::Orbit, step)?;
+    let after = camera(stage)?;
+    expect(
+        after.translation.distance(before.translation) < MOST_METERS_APART
+            && !has_turned(before, after),
+        format!("{step} brought the camera from {before:?} to {after:?}"),
+    )
+}
+
+fn runs_on_a_wall_follow_their_keys_and_rows(stage: &mut Stage) -> Result {
+    let view = *stage.get::<View>()?;
+    // why: the board and the manifolds are on this side, so every run starts here
+    let wall = View::Wall {
+        wall: 28,
+        side: opening::Side::Left,
+    };
+    stage.app.insert_resource(wall);
+    stage.move_to(AWAY_FROM_CONTROLS)?;
+    let bare = stage.picture()?.cropped(WALL_VIEW);
+    for (key, tab) in [(KeyCode::KeyE, "Circuits"), (KeyCode::KeyU, "Fixtures")] {
+        stage.press_key(key)?;
+        stage.click(tab)?;
+        stage.move_to(AWAY_FROM_CONTROLS)?;
+        expect_other_picture(stage, WALL_VIEW, &bare, &format!("{key:?} on a wall"))?;
+        let all = stage.picture()?.cropped(WALL_VIEW);
+        click_run(stage, 0)?;
+        stage.move_to(AWAY_FROM_CONTROLS)?;
+        expect_pinned(stage, true, &format!("a row of {tab} on a wall"))?;
+        expect_other_picture(
+            stage,
+            WALL_VIEW,
+            &all,
+            &format!("a pinned row of {tab} on a wall"),
+        )?;
+        stage.press_key(key)?;
+        expect_state(stage, &wall, &format!("{key:?} on a wall"))?;
+        expect_same_picture(stage, WALL_VIEW, &bare, &format!("{key:?} again on a wall"))?;
+    }
+    stage.app.insert_resource(view);
+    stage.settle()
+}
+
+fn wall_from_the_front(stage: &mut Stage) -> Result {
+    const WITH_WINDOWS: usize = 0;
+    const WITH_GABLE: usize = 8;
+    const NORTH_BUTTON: &str = "Turn the view to the north";
+    for part in [
+        Paintable::Wall(WITH_WINDOWS),
+        Paintable::Wall(WITH_GABLE),
+        Paintable::Lining(WITH_GABLE),
+    ] {
+        open_front_view(stage, part)?;
+        let picture = picture_path("seen", &format!("front-of-{part:?}"));
+        stage.picture()?.save(&picture)?;
+        stage.click("3D")?;
+    }
+
+    stage.move_to(AWAY_FROM_CONTROLS)?;
+    stage.zoom_in(4.0)?;
+    let before = camera(stage)?;
+    let house = view_in(&stage.picture()?);
+    let wall = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
+    select(stage, wall)?;
+    let (part, _) = wall;
+    let view = open_front_view(stage, part)?;
+    expect(
+        stage.control(NORTH_BUTTON).is_err(),
+        "the compass shows beside a drawing of a wall",
+    )?;
+    let fitted = camera(stage)?;
+    flat_view_zooms_and_pans(stage)?;
+    stage.click("Show everything")?;
+    expect_same_camera(stage, fitted, "fitting the wall again")?;
+    let place = AWAY_FROM_CONTROLS - Vec2::new(150.0, 120.0);
+    let point = plan_point_at(stage, place)?;
+    stage.double_click_at(place)?;
+    expect_shown_at(stage, point, SIZE.as_vec2() / 2.0, "a double-click")?;
+    expect_state(stage, &view, "moving the drawing of a wall")?;
+
+    runs_on_a_wall_follow_their_keys_and_rows(stage)?;
+
+    stage.press_key(KeyCode::KeyE)?;
+    stage.press_key(KeyCode::Escape)?;
+    expect_state(stage, &Selection(None), "Escape")?;
+    expect_state(stage, &view, "the Escape that closes a page")?;
+    stage.press_key(KeyCode::Escape)?;
+    expect_camera_back(stage, before, "Escape")?;
+    stage.control(NORTH_BUTTON)?;
+    // why: the cables stayed on, and would differ from the house before
+    stage.press_key(KeyCode::KeyE)?;
+    expect(
+        stage.count::<Revealed>() == 0,
+        "the drawing of a wall is left in the house",
+    )?;
+    stage.move_to(AWAY_FROM_CONTROLS)?;
+    expect_same_view(stage, &house, "a drawing of a wall")?;
+
+    open_front_view(stage, part)?;
+    stage.press_key(KeyCode::KeyP)?;
+    expect_camera_back(stage, before, "P")?;
+    open_front_view(stage, part)?;
+    stage.click("3D")?;
+    expect_camera_back(stage, before, "3D")?;
+    open_front_view(stage, part)?;
+    stage.click("Plan")?;
+    expect_state(stage, &View::Plan, "Plan")?;
+    stage.click("3D")?;
+    expect_camera_back(stage, before, "the plan and 3D")?;
+
+    stage.click("Close the panel")?;
+    open_front_view(stage, part)?;
+    let fitted = camera(stage)?;
+    stage.click("Show everything")?;
+    expect_same_camera(stage, fitted, "fitting a wall beside no panel again")?;
+    stage.click("3D")?;
+    stage.click("Open the panel")?;
+
+    let last = stage.get::<House>()?.walls.len() - 1;
+    open_front_view(stage, Paintable::Wall(last))?;
+    let path = stage.get::<HouseFile>()?.0.clone();
+    wander::save_as(MAJA_80.house, &path)?;
+    wander::reload_house(stage)?;
+    expect(
+        stage.get::<House>()?.walls.len() <= last,
+        "the other house has as many walls",
+    )?;
+    expect_camera_back(stage, before, "a reload without the wall")?;
+
+    open_front_view(stage, Paintable::Wall(0))?;
+    stage.click("House and land")?;
+    stage.click("Maja 80")?;
+    expect_state(stage, &View::Orbit, "another house")
 }
 
 fn finishes(stage: &mut Stage) -> Result {
@@ -1045,39 +1352,27 @@ fn hovered_layer(stage: &mut Stage) -> Result {
     )
 }
 
-fn expect_name_beside_mouse(stage: &mut Stage, name: &str, step: &str) -> Result {
+fn expect_hand(stage: &mut Stage, step: &str) -> Result {
+    let icon = stage.cursor_icon()?;
     expect(
-        stage.is_shown(name) && stage.cursor_icon()? == SystemCursorIcon::Pointer,
-        format!("{step} shows neither {name:?} nor a hand"),
+        icon == SystemCursorIcon::Pointer,
+        format!("{step} shows {icon:?} instead of a hand"),
     )
 }
 
-fn expect_no_name_beside_mouse(stage: &mut Stage, name: &str, step: &str) -> Result {
+fn expect_no_hand(stage: &mut Stage, step: &str) -> Result {
+    let icon = stage.cursor_icon()?;
     expect(
-        !stage.is_shown(name) && stage.cursor_icon()? == SystemCursorIcon::Default,
-        format!("{step} still shows {name:?} or a hand"),
+        icon == SystemCursorIcon::Default,
+        format!("{step} shows {icon:?} instead of an arrow"),
     )
 }
 
 fn hovered_part(stage: &mut Stage) -> Result {
     let wall = find_part(stage, |part| matches!(part, Paintable::Wall(_)))?;
-    let (part, place) = wall;
-    let name = part
-        .name(stage.get::<House>()?)
-        .ok_or("a wall has no name")?;
-    let name = &name.to_owned();
-    expect(!stage.is_shown(name), "a name shows without the mouse")?;
+    let (_, place) = wall;
     stage.move_to(place)?;
-    expect_name_beside_mouse(stage, name, "the mouse over a wall")?;
-
-    stage.drag_by(Vec2::new(-1.0, 1.0))?;
-    let at_once = stage.picture()?;
-    stage.settle()?;
-    let late = stage.picture()?.difference(&at_once)?.changed_pixels;
-    expect(
-        late == 0,
-        format!("{late} pixels of the name followed the mouse only in a later frame"),
-    )?;
+    expect_hand(stage, "the mouse over a wall")?;
 
     for (step, out) in [
         (
@@ -1088,19 +1383,19 @@ fn hovered_part(stage: &mut Stage) -> Result {
         ("the mouse outside the window", Vec2::new(-20.0, 400.0)),
     ] {
         stage.move_to(out)?;
-        expect_no_name_beside_mouse(stage, name, step)?;
+        expect_no_hand(stage, step)?;
         stage.move_to(place)?;
-        expect_name_beside_mouse(stage, name, "the mouse back over the wall")?;
+        expect_hand(stage, "the mouse back over the wall")?;
     }
 
     stage.press(MouseButton::Left, ButtonState::Pressed)?;
     for pixels in [Vec2::X, Vec2::NEG_X] {
         stage.drag_by(pixels * 30.0)?;
         stage.settle()?;
-        expect_no_name_beside_mouse(stage, name, "a drag")?;
+        expect_no_hand(stage, "a drag")?;
     }
     stage.press(MouseButton::Left, ButtonState::Released)?;
-    expect_name_beside_mouse(stage, name, "the end of a drag")?;
+    expect_hand(stage, "the end of a drag")?;
 
     select(stage, wall)?;
     deselect(stage)
@@ -1164,26 +1459,33 @@ fn expect_pinned(stage: &mut Stage, is_expected: bool, step: &str) -> Result {
     )
 }
 
-fn changed_pixels(stage: &mut Stage, before: &Picture) -> Result<usize> {
-    Ok(view_in(&stage.picture()?)
-        .difference(before)?
-        .changed_pixels)
+fn changed_pixels(stage: &mut Stage, area: URect, before: &Picture) -> Result<usize> {
+    let now = stage.picture()?.cropped(area);
+    Ok(now.difference(before)?.changed_pixels)
 }
 
-fn expect_same_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
-    let pixels = changed_pixels(stage, before)?;
+fn expect_same_picture(stage: &mut Stage, area: URect, before: &Picture, step: &str) -> Result {
+    let pixels = changed_pixels(stage, area, before)?;
     expect(
         pixels <= MOST_TIED_PIXELS,
         format!("{step} left {pixels} pixels different"),
     )
 }
 
-fn expect_other_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
-    let pixels = changed_pixels(stage, before)?;
+fn expect_other_picture(stage: &mut Stage, area: URect, before: &Picture, step: &str) -> Result {
+    let pixels = changed_pixels(stage, area, before)?;
     expect(
         pixels >= LEAST_CHANGED_PIXELS,
         format!("{step} changed only {pixels} pixels"),
     )
+}
+
+fn expect_same_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
+    expect_same_picture(stage, VIEW, before, step)
+}
+
+fn expect_other_view(stage: &mut Stage, before: &Picture, step: &str) -> Result {
+    expect_other_picture(stage, VIEW, before, step)
 }
 
 fn set_selection(stage: &mut Stage, selection: Selection) -> Result {
@@ -1334,10 +1636,8 @@ fn fixtures_with_water(stage: &mut Stage) -> Result {
         .map(Paintable::Fixture)
         .collect();
     let (part, place) = find_part(stage, |part| wet.contains(&part))?;
-    let name = part.name(stage.get::<House>()?).ok_or("no name")?;
-    let name = name.to_owned();
     stage.move_to(place)?;
-    expect_name_beside_mouse(stage, &name, "the mouse over a fixture with water")?;
+    expect_hand(stage, "the mouse over a fixture with water")?;
     stage.leave_window()?;
     let before = view_in(&stage.picture()?);
     select(stage, (part, place))?;
@@ -1433,17 +1733,13 @@ fn land_tabs(stage: &mut Stage) -> Result {
 
 fn land_tools(stage: &mut Stage) -> Result {
     let middle = SIZE.as_vec2() / 2.0;
-    let (part, place) = find_part(stage, |_| true)?;
-    let name = part
-        .name(stage.get::<House>()?)
-        .ok_or("no name")?
-        .to_owned();
+    let (_, place) = find_part(stage, |_| true)?;
     stage.move_to(place)?;
-    expect_name_beside_mouse(stage, &name, "the mouse over the house")?;
+    expect_hand(stage, "the mouse over the house")?;
     stage.click("Move house")?;
     expect_state(stage, &ClickMode::MoveHouse, "Move house")?;
     stage.move_to(place)?;
-    expect_no_name_beside_mouse(stage, &name, "the tool Move house")?;
+    expect_no_hand(stage, "the tool Move house")?;
     let start = stage.get::<Site>()?.clone();
     let before = view_in(&stage.picture()?);
     let way = Vec2::new(-60.0, 30.0);

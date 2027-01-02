@@ -133,7 +133,7 @@ fn open(
     };
     let (root, root_place) = root.into_inner();
     let viewer = camera.translation - root_place.translation;
-    if *view == View::Plan {
+    if *view != View::Orbit {
         return Ok(());
     }
     let is_drawn = |installation| overlays.draw(installation, *view);

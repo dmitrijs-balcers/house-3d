@@ -228,10 +228,14 @@ fn choose(
     pinned.set_if_neq(PinnedRun::default());
     match choice {
         Choice::House(path) => {
-            file.set_if_neq(HouseFile(path.clone()));
+            let is_other = file.set_if_neq(HouseFile(path.clone()));
+            // why: the same number is another wall in another house
+            if is_other && let View::Wall { .. } = *view {
+                *view = View::Orbit;
+            }
         }
         Choice::Land(path) => {
-            // why: the plan view does not show the land
+            // why: the flat views do not show the land
             view.set_if_neq(View::Orbit);
             folder.set_if_neq(LandFolder(path.clone()));
         }

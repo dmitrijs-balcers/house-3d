@@ -4,6 +4,8 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 const ORBIT_RADIANS_PER_PIXEL: f32 = 0.005;
 const ZOOM_PER_LINE: f32 = 0.1;
+const LEAST_ZOOM_METERS_PER_LINE: f32 = 0.2;
+const MOST_METERS_PAST_SURFACE: f32 = 0.5;
 const MIN_DISTANCE: f32 = 1.0;
 pub(super) const MAX_DISTANCE: f32 = 100.0;
 pub(super) const MAX_LAND_DISTANCE: f32 = 400.0;
@@ -43,15 +45,30 @@ impl Sight {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+enum Beyond {
+    Open,
+    Ground { depth: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Anchor {
     point: Vec3,
     depth: f32,
     sight: Sight,
+    beyond: Beyond,
 }
 
 impl Anchor {
     pub(super) fn point(self) -> Vec3 {
         self.point
+    }
+
+    // why: a zoom goes on through the house, but below the ground there is nothing to see
+    pub(super) fn above_ground(self, depth: f32) -> Self {
+        Self {
+            beyond: Beyond::Ground { depth },
+            ..self
+        }
     }
 }
 
@@ -124,6 +141,10 @@ impl Orbit {
         self.change_to(aimed, farthest);
     }
 
+    pub(super) fn depth_of(&self, point: Vec3) -> f32 {
+        (point - self.eye()).dot(self.rotation(View::Orbit) * Vec3::NEG_Z)
+    }
+
     // why: only the depth of the hit counts, so that an old one cannot make the picture jump
     pub(super) fn anchor(
         &self,
@@ -145,19 +166,20 @@ impl Orbit {
                     .min(farthest)
             }
             // why: without perspective every depth looks the same, and the distance only sets the scale
-            View::Plan => self.distance,
+            View::Plan | View::Wall { .. } => self.distance,
         };
         Anchor {
             point: eye + rotation * sight.at_depth(depth),
             depth,
             sight,
+            beyond: Beyond::Open,
         }
     }
 
     fn aimed_at(self, anchor: Anchor, view: View) -> Self {
         match view {
             View::Orbit => self.aimed_at_depth(anchor.depth),
-            View::Plan => self,
+            View::Plan | View::Wall { .. } => self,
         }
     }
 
@@ -167,7 +189,7 @@ impl Orbit {
         Self {
             target: match view {
                 View::Orbit => target,
-                View::Plan => target.with_y(self.target.y),
+                View::Plan | View::Wall { .. } => target.with_y(self.target.y),
             },
             ..self
         }
@@ -199,29 +221,54 @@ impl Orbit {
         self.change_to(panned, farthest);
     }
 
-    // why: a zoom that reaches a limit stops there, because going on without the anchor would only slide sideways
     pub(super) fn zoom(&mut self, lines: f32, anchor: Anchor, view: View, farthest: f32) {
         if lines.is_finite() {
-            let aimed = self.aimed_at(anchor, view);
-            let wanted = (aimed.distance * (-lines * ZOOM_PER_LINE).exp())
-                .max(MIN_DISTANCE)
-                .min(farthest);
-            let share = match view {
-                View::Orbit => {
-                    share_within_heights(wanted / aimed.distance, aimed.eye().y, anchor, farthest)
-                }
-                View::Plan => wanted / aimed.distance,
+            let zoomed = match view {
+                View::Orbit => self.moved_along(lines, anchor, farthest),
+                View::Plan | View::Wall { .. } => self.rescaled(lines, anchor, farthest),
             };
-            let nearer = Anchor {
-                depth: anchor.depth * share,
-                ..anchor
-            };
-            let zoomed = Self {
-                distance: aimed.distance * share,
-                ..aimed
-            };
-            self.change_to(zoomed.holding(nearer, view), farthest);
+            self.change_to(zoomed, farthest);
         }
+    }
+
+    fn rescaled(self, lines: f32, anchor: Anchor, farthest: f32) -> Self {
+        let distance = (self.distance * (-lines * ZOOM_PER_LINE).exp())
+            .max(MIN_DISTANCE)
+            .min(farthest);
+        let nearer = Anchor {
+            depth: distance,
+            ..anchor
+        };
+        Self { distance, ..self }.holding(nearer, View::Plan)
+    }
+
+    // why: a share of the depth alone would only ever come closer to a wall, and never get into the room behind it
+    fn moved_along(self, lines: f32, anchor: Anchor, farthest: f32) -> Self {
+        let share_of_depth = -anchor.depth * (-lines * ZOOM_PER_LINE).exp_m1();
+        let least = (lines * LEAST_ZOOM_METERS_PER_LINE)
+            .clamp(-MOST_METERS_PAST_SURFACE, MOST_METERS_PAST_SURFACE);
+        let wanted = if lines > 0.0 {
+            share_of_depth.max(least)
+        } else {
+            share_of_depth.min(least)
+        };
+        let most = match anchor.beyond {
+            Beyond::Open => f32::INFINITY,
+            Beyond::Ground { depth } => (depth - MIN_DISTANCE).max(0.0),
+        };
+        let eye = self.eye();
+        let way_per_meter = self.rotation(View::Orbit) * anchor.sight.at_depth(1.0);
+        let travel = travel_within_heights(
+            wanted.max(anchor.depth - farthest).min(most),
+            eye.y,
+            way_per_meter.y,
+            farthest,
+        );
+        Self {
+            target: self.target + way_per_meter * travel,
+            ..self
+        }
+        .aimed_at_depth(anchor.depth - travel)
     }
 
     pub(super) fn middle_ray(&self) -> Ray3d {
@@ -257,7 +304,7 @@ impl Orbit {
                 match view {
                     View::Orbit => seen,
                     // why: without perspective the height of a point does not change where it is shown
-                    View::Plan => seen.with_z(0.0),
+                    View::Plan | View::Wall { .. } => seen.with_z(0.0),
                 }
             })
         };
@@ -330,7 +377,7 @@ impl Orbit {
     fn rotation(&self, view: View) -> Quat {
         match view {
             View::Orbit => Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0),
-            View::Plan => Quat::from_rotation_x(-FRAC_PI_2),
+            View::Plan | View::Wall { .. } => Quat::from_rotation_x(-FRAC_PI_2),
         }
     }
 
@@ -339,7 +386,7 @@ impl Orbit {
         let (target, distance) = match view {
             View::Orbit => (self.target, self.distance),
             // why: without perspective the height changes nothing, but a low camera would cut off walls
-            View::Plan => (self.target.with_y(0.0), MAX_DISTANCE),
+            View::Plan | View::Wall { .. } => (self.target.with_y(0.0), MAX_DISTANCE),
         };
         Transform::from_translation(target + rotation * Vec3::Z * distance).with_rotation(rotation)
     }
@@ -347,7 +394,7 @@ impl Orbit {
     pub(super) fn projection(&self, view: View) -> Projection {
         match view {
             View::Orbit => PerspectiveProjection::default().into(),
-            View::Plan => OrthographicProjection {
+            View::Plan | View::Wall { .. } => OrthographicProjection {
                 scaling_mode: ScalingMode::FixedVertical {
                     viewport_height: self.visible_height_at_target(),
                 },
@@ -362,14 +409,17 @@ impl Orbit {
     }
 }
 
-// why: the camera zooms on the line to the anchor, which crosses the lowest and the greatest height at these shares
-fn share_within_heights(wanted: f32, height: f32, anchor: Anchor, highest: f32) -> f32 {
-    let rise = height - anchor.point.y;
-    let at_lowest = (MIN_HEIGHT_METERS - anchor.point.y) / rise;
-    let at_highest = (highest - anchor.point.y) / rise;
-    wanted
-        .max(at_lowest.min(at_highest).min(1.0))
-        .min(at_lowest.max(at_highest).max(1.0))
+// why: on the way out the lowest height only lifts the camera, or nobody could leave a room from its floor
+fn travel_within_heights(wanted: f32, height: f32, rise_per_meter: f32, highest: f32) -> f32 {
+    let rise = wanted * rise_per_meter;
+    let share = if rise > 0.0 {
+        (highest - height) / rise
+    } else if rise < 0.0 && wanted > 0.0 {
+        (MIN_HEIGHT_METERS - height) / rise
+    } else {
+        1.0
+    };
+    wanted * share.clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -382,9 +432,14 @@ impl Orbit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::house::opening::Side;
 
     const SCREEN: Vec2 = Vec2::new(1280.0, 500.0);
-    const VIEWS: [View; 2] = [View::Orbit, View::Plan];
+    const WALL: View = View::Wall {
+        wall: 0,
+        side: Side::Left,
+    };
+    const VIEWS: [View; 3] = [View::Orbit, View::Plan, WALL];
     const MOST_PIXELS_APART: f32 = 0.5;
     const ORBIT: Orbit = Orbit {
         target: Vec3::ZERO,
@@ -485,17 +540,21 @@ mod tests {
     fn the_anchor_stays_under_the_cursor_at_the_limits_of_distance_and_pitch() {
         let start = turned();
         let point = Vec3::new(3.0, 2.4, -1.0);
-        for view in VIEWS {
+        for (view, lines) in [
+            (View::Orbit, -1000.0),
+            (View::Plan, -1000.0),
+            (View::Plan, 1000.0),
+            (WALL, -1000.0),
+            (WALL, 1000.0),
+        ] {
             let place = shown_at(&start, view, point);
-            for lines in [-1000.0, 1000.0] {
-                let mut orbit = start;
-                for _ in 0..3 {
-                    let anchor = orbit.anchor(sight(place), Some(point), view, MAX_DISTANCE);
-                    orbit.zoom(lines, anchor, view, MAX_DISTANCE);
-                }
-                assert!((MIN_DISTANCE..=MAX_DISTANCE).contains(&orbit.distance));
-                expect_shown_at(&orbit, view, point, place, "limit of distance");
+            let mut orbit = start;
+            for _ in 0..3 {
+                let anchor = orbit.anchor(sight(place), Some(point), view, MAX_DISTANCE);
+                orbit.zoom(lines, anchor, view, MAX_DISTANCE);
             }
+            assert!((MIN_DISTANCE..=MAX_DISTANCE).contains(&orbit.distance));
+            expect_shown_at(&orbit, view, point, place, "limit of distance");
         }
         let place = shown_at(&start, View::Orbit, point);
         let anchor = start.anchor(sight(place), Some(point), View::Orbit, MAX_DISTANCE);
@@ -584,6 +643,125 @@ mod tests {
         assert_eq!(start, Orbit::START);
     }
 
+    fn scrolled(orbit: Orbit, lines: f32, place: Vec2, hit: Option<Vec3>) -> Orbit {
+        let mut zoomed = orbit;
+        let anchor = orbit.anchor(sight(place), hit, View::Orbit, MAX_DISTANCE);
+        zoomed.zoom(lines, anchor, View::Orbit, MAX_DISTANCE);
+        zoomed
+    }
+
+    fn standing(height: f32, pitch: f32) -> Orbit {
+        let level = Orbit { pitch, ..ORBIT };
+        Orbit {
+            target: level.target.with_y(height - level.eye().y),
+            ..level
+        }
+    }
+
+    #[test]
+    fn scrolling_in_passes_the_surface_under_the_cursor() {
+        const MOST_LINES: usize = 35;
+        for place in [SCREEN / 2.0, Vec2::new(300.0, 200.0)] {
+            let start = turned();
+            let on_wall = start.anchor(sight(place), None, View::Orbit, MAX_DISTANCE);
+            let point = start.eye().lerp(on_wall.point, 0.8);
+            let mut orbit = start;
+            let mut lines = 0;
+            while orbit.depth_of(point) > 0.0 {
+                assert!(lines < MOST_LINES, "still {orbit:?} at {point}");
+                expect_shown_at(&orbit, View::Orbit, point, place, "before the surface");
+                orbit = scrolled(orbit, 1.0, place, Some(point));
+                lines += 1;
+            }
+            assert!(orbit.depth_of(point) > -MOST_METERS_PAST_SURFACE);
+        }
+    }
+
+    #[test]
+    fn one_step_ends_at_most_half_a_meter_past_the_surface() {
+        let start = standing(50.0, 0.1);
+        for depth in [0.1, 0.5, 1.0, 3.0, 20.0, 90.0] {
+            let point = start.middle_ray().get_point(depth);
+            for lines in [0.5, 1.0, 10.0, 1000.0] {
+                let after = scrolled(start, lines, SCREEN / 2.0, Some(point));
+                let left = after.depth_of(point);
+                assert!(left > -MOST_METERS_PAST_SURFACE - 1e-3, "{depth} {lines}");
+                assert!(left < depth, "{depth} {lines}: {left}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_line_under_the_cursor_stays_after_the_surface() {
+        let place = Vec2::new(900.0, 150.0);
+        let start = standing(5.0, 0.3);
+        let along =
+            |depth| start.eye() + start.rotation(View::Orbit) * sight(place).at_depth(depth);
+        let (wall, next_wall) = (along(1.5), along(9.0));
+        let mut orbit = start;
+        for _ in 0..10 {
+            let hit = if orbit.depth_of(wall) > 0.0 {
+                wall
+            } else {
+                next_wall
+            };
+            orbit = scrolled(orbit, 1.0, place, Some(hit));
+            expect_shown_at(&orbit, View::Orbit, next_wall, place, "behind the wall");
+        }
+        assert!(orbit.depth_of(wall) < 0.0);
+    }
+
+    #[test]
+    fn a_far_zoom_scales_the_depth_by_the_same_share_everywhere() {
+        let start = standing(20.0, 0.3);
+        for depth in [2.5, 14.0, 60.0] {
+            let point = start.middle_ray().get_point(depth);
+            for lines in [-4.0_f32, -1.0, 1.0, 3.0] {
+                let after = scrolled(start, lines, SCREEN / 2.0, Some(point));
+                let expected = depth * (-lines * ZOOM_PER_LINE).exp();
+                assert!(
+                    (after.distance - expected).abs() < 1e-3 * depth,
+                    "{depth} {lines}: {} instead of {expected}",
+                    after.distance
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_zoom_to_the_ground_of_a_land_stops_in_front_of_it() {
+        let start = standing(20.0, 0.3);
+        let point = start.middle_ray().get_point(9.0);
+        let mut orbit = start;
+        for lines in [1.0, 1000.0, 1.0, 5.0] {
+            let middle = sight(SCREEN / 2.0);
+            let anchor = orbit.anchor(middle, Some(point), View::Orbit, MAX_DISTANCE);
+            let anchor = anchor.above_ground(orbit.depth_of(point));
+            orbit.zoom(lines, anchor, View::Orbit, MAX_DISTANCE);
+        }
+        assert!((orbit.depth_of(point) - MIN_DISTANCE).abs() < 1e-3);
+    }
+
+    #[test]
+    fn scrolling_out_leaves_a_room_from_the_lowest_height() {
+        const METERS_TO_LEAVE: f32 = 5.0;
+        let start = standing(MIN_HEIGHT_METERS, MIN_PITCH_ABOVE_FLOOR);
+        for place in [
+            SCREEN / 2.0,
+            SCREEN * Vec2::new(0.5, 0.1),
+            SCREEN * Vec2::new(0.5, 0.9),
+        ] {
+            let in_room = start.eye() + start.rotation(View::Orbit) * sight(place).at_depth(2.0);
+            let mut orbit = start;
+            for _ in 0..30 {
+                orbit = scrolled(orbit, -1.0, place, Some(in_room));
+            }
+            let way = (orbit.eye() - start.eye()).xz().length();
+            assert!(way > METERS_TO_LEAVE, "{place}: {way}");
+            assert!(orbit.eye().y > MIN_HEIGHT_METERS - 1e-3);
+        }
+    }
+
     #[test]
     fn a_zoom_to_the_ground_stops_above_the_floor_and_keeps_the_anchor() {
         let start = Orbit {
@@ -647,17 +825,24 @@ mod tests {
             for step in 0..20_000 {
                 let mut place = || Vec2::new(between(-400.0, 1700.0), between(-300.0, 900.0));
                 let (from, to) = (place(), place());
-                let view = if between(0.0, 1.0) < 0.2 {
-                    View::Plan
-                } else {
-                    View::Orbit
+                let view = match between(0.0, 1.0) {
+                    ..0.1 => View::Plan,
+                    0.1..0.2 => WALL,
+                    _ => View::Orbit,
                 };
                 let near_eye = Vec3::new(
                     between(-60.0, 60.0),
                     between(-60.0, 60.0),
                     between(-60.0, 60.0),
                 );
-                let hit = (between(0.0, 1.0) < 0.6).then(|| orbit.eye() + near_eye);
+                let hit = match between(0.0, 1.0) {
+                    share if share < 0.3 => {
+                        let close = Ray3d::new(orbit.eye(), orbit.middle_ray().direction);
+                        Some(close.get_point(between(0.1, 1.0)))
+                    }
+                    share if share < 0.7 => Some(orbit.eye() + near_eye),
+                    _ => None,
+                };
                 let anchor = orbit.anchor(sight(from), hit, view, farthest);
                 match step % 3 {
                     0 => orbit.turn(to - from, anchor, sight(to), farthest),

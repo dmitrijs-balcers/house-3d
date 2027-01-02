@@ -702,7 +702,8 @@ impl Roofs {
     pub(crate) fn visibility_in(self, view: View) -> Visibility {
         match (self, view) {
             (Self::Shown, View::Orbit) => Visibility::Inherited,
-            _ => Visibility::Hidden,
+            (Self::Hidden, View::Orbit)
+            | (Self::Shown | Self::Hidden, View::Plan | View::Wall { .. }) => Visibility::Hidden,
         }
     }
 }

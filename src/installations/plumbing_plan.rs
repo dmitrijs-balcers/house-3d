@@ -1,4 +1,5 @@
 use crate::{
+    drawing::{Lettering, Sheet, touch},
     geometry::{
         placement::at_level,
         polygon::{area_around, pairs},
@@ -8,7 +9,7 @@ use crate::{
     installations::{
         electrics_plan,
         overlays::Overlays,
-        plan_lines::{self, PlanText, on_plan},
+        plan_lines::{self, on_plan},
         plumbing::{self, PipeKind, ShownPipe, ShownSize},
         water_grid::PITCH_METERS,
     },
@@ -16,7 +17,6 @@ use crate::{
     view::camera::View,
 };
 use bevy::prelude::*;
-use std::f32::consts::FRAC_PI_2;
 
 const SIZE_HEIGHT_METERS: f32 = 0.13;
 // why: small letters drawn as wide as a pipe would run together
@@ -32,7 +32,7 @@ pub fn plugin(app: &mut App) {
 }
 
 impl ShownSize {
-    fn line_width_pixels(self) -> f32 {
+    pub(crate) fn line_width_pixels(self) -> f32 {
         match self {
             // why: neighboring water pipes are 0.05 m apart, which is 2 pixels in a view of the whole house
             Self::Water => 1.5,
@@ -41,7 +41,7 @@ impl ShownSize {
         }
     }
 
-    fn dot_radius_meters(self) -> f32 {
+    pub(crate) fn dot_radius_meters(self) -> f32 {
         match self {
             Self::Water => 0.02,
             Self::Mains => 0.03,
@@ -83,6 +83,7 @@ fn show_pipes(
                 &mut commands,
                 &mut gizmos,
                 *root,
+                Sheet::Plan,
                 drawing,
                 width_pixels,
                 serves,
@@ -131,23 +132,13 @@ fn shared_way_meters(a: (Vec2, Vec2), b: (Vec2, Vec2)) -> f32 {
 }
 
 fn draw_pipe(pipe: &ShownPipe) -> GizmoAsset {
-    // why: gizmos have no filled circle, and these rings lie closer than the width of a line
-    const RINGS: u8 = 6;
     let color = pipe.kind.color();
     let mut drawing = GizmoAsset::new();
     for (from, to) in on_plan(&pipe.path) {
         drawing.line(at_level(from, 0.0), at_level(to, 0.0), color);
     }
     for place in risers(&pipe.path) {
-        let lying_flat = Quat::from_rotation_x(-FRAC_PI_2);
-        for ring in 1..=RINGS {
-            let radius = pipe.size.dot_radius_meters() * f32::from(ring) / f32::from(RINGS);
-            drawing.circle(
-                Isometry3d::new(at_level(place, 0.0), lying_flat),
-                radius,
-                color,
-            );
-        }
+        plan_lines::dot(&mut drawing, place, pipe.size.dot_radius_meters(), color);
     }
     drawing
 }
@@ -173,7 +164,7 @@ fn kept_free(house: &House) -> Vec<Rect> {
 
 #[derive(Debug)]
 struct SizeNote {
-    text: PlanText,
+    text: Lettering,
     area: Rect,
     from_pipe_meters: f32,
     pointer: Option<(Vec2, Vec2)>,
@@ -233,7 +224,7 @@ fn length_on_plan(pipe: &ShownPipe) -> f32 {
 fn places_beside(path: &[Vec3], text: &str) -> Vec<SizeNote> {
     const STEPS: u8 = 20;
     const FARTHER_METERS: [f32; 9] = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
-    let at = |middle: Vec2| PlanText::level(text, SIZE_HEIGHT_METERS, middle);
+    let at = |middle: Vec2| Lettering::level(text, SIZE_HEIGHT_METERS, middle);
     let Some(area) = at(Vec2::ZERO).area() else {
         return Vec::new();
     };
@@ -268,10 +259,6 @@ fn places_beside(path: &[Vec3], text: &str) -> Vec<SizeNote> {
         }
     }
     notes
-}
-
-fn touch(a: Rect, b: Rect) -> bool {
-    a.min.cmple(b.max).all() && b.min.cmple(a.max).all()
 }
 
 #[cfg(test)]
@@ -378,6 +365,7 @@ mod tests {
             size: ShownSize::Drain(DrainSize::Mm110),
             serves: Serves::Every,
             path: vec![Vec3::ZERO, Vec3::X],
+            measured_end: None,
         };
         let pipes = [pipe];
         assert!(drain_sizes(&pipes, &[])[0].is_some());

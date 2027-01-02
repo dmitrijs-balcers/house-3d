@@ -50,8 +50,10 @@ impl Body {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(face_north)
-        .add_systems(PostUpdate, turn.in_set(SkySystems));
+    app.add_observer(face_north).add_systems(
+        PostUpdate,
+        (turn, show_in_view.run_if(resource_changed::<View>)).in_set(SkySystems),
+    );
 }
 
 pub(super) fn spawn(bar: &mut ChildSpawnerCommands) {
@@ -161,6 +163,14 @@ fn turn(
             ..body_node(on_dial(clockwise, BODIES_FROM_MIDDLE_PIXELS))
         });
     }
+}
+
+// why: a drawing of a wall has no north
+fn show_in_view(view: Res<View>, mut compass: Single<&mut Node, With<Compass>>) {
+    compass.display = match *view {
+        View::Orbit | View::Plan => Display::Flex,
+        View::Wall { .. } => Display::None,
+    };
 }
 
 fn face_north(

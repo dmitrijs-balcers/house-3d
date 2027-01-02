@@ -6,6 +6,7 @@ pub(crate) const NOTES_LAYER: RenderLayers = RenderLayers::layer(2);
 pub(crate) const LAWN_LAYER: RenderLayers = RenderLayers::layer(3);
 // why: the sun sees this layer and no camera does, so it holds simple shapes that only cast shadows
 pub(crate) const SHADOW_LAYER: RenderLayers = RenderLayers::layer(4);
+pub(crate) const ELEVATION_LAYER: RenderLayers = RenderLayers::layer(5);
 
 pub(crate) const IN_FRONT_OF_EVERYTHING: f32 = -1.0;
 

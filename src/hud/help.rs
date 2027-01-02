@@ -67,6 +67,16 @@ fn inputs(view: View) -> &'static [(&'static str, &'static str)] {
             ("Undo", SHORTCUT),
             ("Deselect", "Esc"),
         ],
+        View::Wall { .. } => &[
+            ("Pan", "Drag"),
+            ("Zoom", "Scroll or pinch"),
+            ("Look closer", "Double-click"),
+            ("Whole wall", "A"),
+            ("One pipe or cable", "Click its row"),
+            ("Back to 3D", "P"),
+            ("Undo", SHORTCUT),
+            ("Deselect, back to 3D", "Esc"),
+        ],
     }
 }
 

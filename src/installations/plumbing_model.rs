@@ -75,6 +75,13 @@ impl WaterEntry {
         )
     }
 
+    // why: the middle of the side that stands against the wall
+    pub(crate) fn back(&self) -> Transform {
+        let size = self.size();
+        let middle = BOTTOM_METERS + size.y / 2.0;
+        self.place * Transform::from_xyz(0.0, middle, -size.z / 2.0)
+    }
+
     pub(crate) fn hull(&self) -> Mesh {
         let size = self.size();
         let hull = Mesh::from(Cuboid::from_size(size));

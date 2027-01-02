@@ -1,6 +1,7 @@
 use crate::{
     house::{
         door::Doors,
+        opening::Side,
         paintable::{Finish, Installation, Paintable},
         roof::Roofs,
     },
@@ -27,6 +28,11 @@ const VIEW_CENTER: Vec2 = Vec2::new(640.0, 400.0);
 // why: their numbers in houses/askersund.ron
 const LIVING_ROOM: usize = 11;
 const WASHING_MACHINE: usize = 32;
+const TIMBER_WALL: usize = 2;
+const GABLE_WALL: usize = 8;
+const MANIFOLD_WALL: usize = 28;
+// why: its number in houses/maja_80.ron
+const KITCHEN_WALL: usize = 1;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Subject {
@@ -91,6 +97,16 @@ fn pin_run(stage: &mut Stage, number: usize) -> Result {
 fn show_in_plan(stage: &mut Stage, installations: &[Installation]) -> Result {
     set(stage, View::Plan);
     set(stage, Overlays(installations.iter().copied().collect()));
+    stage.settle()
+}
+
+// why: with water and electrics, because their places on the wall are what the drawing is for
+fn show_front(stage: &mut Stage, wall: usize, side: Side) -> Result {
+    set(
+        stage,
+        Overlays([Installation::Plumbing, Installation::Electrics].into()),
+    );
+    set(stage, View::Wall { wall, side });
     stage.settle()
 }
 
@@ -251,6 +267,36 @@ const SCENES: &[Scene] = &[
         subject: Subject::House,
         opening: MAJA_80,
         prepare: |stage| show_in_plan(stage, &[Installation::Plumbing]),
+    },
+    Scene {
+        name: "askersund-wall-outside",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_front(stage, TIMBER_WALL, Side::Left),
+    },
+    Scene {
+        name: "askersund-wall-inside",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_front(stage, TIMBER_WALL, Side::Right),
+    },
+    Scene {
+        name: "askersund-wall-gable",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_front(stage, GABLE_WALL, Side::Left),
+    },
+    Scene {
+        name: "askersund-wall-manifold",
+        subject: Subject::House,
+        opening: ASKERSUND,
+        prepare: |stage| show_front(stage, MANIFOLD_WALL, Side::Left),
+    },
+    Scene {
+        name: "maja-80-wall",
+        subject: Subject::House,
+        opening: MAJA_80,
+        prepare: |stage| show_front(stage, KITCHEN_WALL, Side::Right),
     },
     Scene {
         name: "turaida-trees-day",
@@ -549,18 +595,6 @@ const SCENES: &[Scene] = &[
         prepare: |stage| {
             set(stage, Roofs::Hidden);
             select(stage, Paintable::Fixture(WASHING_MACHINE))
-        },
-    },
-    Scene {
-        name: "widget-hovered-part",
-        subject: Subject::Interface,
-        opening: ASKERSUND,
-        prepare: |stage| {
-            let parts = stage.parts_in_view()?;
-            let roof =
-                (parts.into_iter()).find(|(part, _)| *part == Paintable::Finish(Finish::Roof));
-            let (_, place) = roof.ok_or("no roof is in view")?;
-            stage.move_to(place)
         },
     },
     Scene {

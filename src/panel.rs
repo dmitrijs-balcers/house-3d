@@ -84,6 +84,7 @@ fn house_tabs(has_land: bool, has_offer: bool) -> Vec<(HouseTab, &'static str)> 
 // why: features add their sections to the page in this order, from top to bottom
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum PanelSystems {
+    Turn,
     Rebuild,
     Header,
     Tabs,
@@ -165,6 +166,7 @@ pub fn plugin(app: &mut App) {
         .configure_sets(
             PostUpdate,
             (
+                PanelSystems::Turn,
                 PanelSystems::Rebuild,
                 PanelSystems::Header,
                 PanelSystems::Tabs,
@@ -182,6 +184,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
+                turn_page.in_set(PanelSystems::Turn),
                 rebuild.in_set(PanelSystems::Rebuild),
                 show_house_tabs.in_set(PanelSystems::Tabs),
             ),
@@ -203,7 +206,7 @@ pub(crate) fn rebuild_on_change<R: Resource>(app: &mut App) {
         request_rebuild
             .run_if(resource_changed_or_removed::<R>)
             .after(Deselect)
-            .before(PanelSystems::Rebuild),
+            .before(PanelSystems::Turn),
     );
 }
 
@@ -244,40 +247,44 @@ pub(crate) fn spawn_header_of_size(
         });
 }
 
-fn rebuild(
+fn turn_page(
     selection: Res<Selection>,
     wall_types: Res<WallTypes>,
     view: Res<View>,
     state: Res<PanelState>,
     tab: Res<HouseTab>,
-    house: Option<Res<House>>,
     land: Option<Res<Land>>,
     offer: Option<Res<Offer>>,
     mut page: ResMut<Page>,
-    previous: Query<Entity, With<Panel>>,
-    scrolled: Query<&ScrollPosition, With<Body>>,
-    mut commands: Commands,
-    mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    let next = Page::of(
+    page.set_if_neq(Page::of(
         &selection,
         wall_types.are_visible_in(*view),
         *state,
         *tab,
         &house_tabs(land.is_some(), offer.is_some()),
-    );
+    ));
+}
+
+fn rebuild(
+    page: Res<Page>,
+    house: Option<Res<House>>,
+    previous: Query<Entity, With<Panel>>,
+    scrolled: Query<&ScrollPosition, With<Body>>,
+    mut commands: Commands,
+    mut redraw: MessageWriter<RequestRedraw>,
+) {
     // why: a new finish changes the house and rebuilds the same page, which must not lose its place
-    let is_same_page = *page == next && house.is_some_and(|house| house.is_changed());
+    let is_same_page = !page.is_changed() && house.is_some_and(|house| house.is_changed());
     let position = scrolled
         .iter()
         .next()
         .filter(|_| is_same_page)
         .cloned()
         .unwrap_or_default();
-    page.set_if_neq(next);
 
     widget::clear(&previous, &mut commands, &mut redraw);
-    if next == Page::Closed {
+    if *page == Page::Closed {
         widget::spawn_bar(&mut commands, (Panel, Body), widget::top_right(), |_| {});
         return;
     }

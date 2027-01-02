@@ -1,6 +1,8 @@
 #[cfg(feature = "hotpatching")]
 mod code_reload;
 mod debug_info;
+mod drawing;
+mod elevation;
 mod files;
 mod geometry;
 mod history;
@@ -65,6 +67,7 @@ fn add_features(app: &mut App) {
         view::plugin,
         house::plugin,
         plan::plugin,
+        elevation::plugin,
         installations::plugin,
         ui::plugin,
         hud::plugin,

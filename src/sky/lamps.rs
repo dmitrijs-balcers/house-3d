@@ -127,7 +127,7 @@ fn bulb_place(point: &Point) -> Option<Vec3> {
 pub(super) fn switch(sky: Res<Sky>, view: Res<View>, mut lamps: ResMut<Lamps>) {
     let needed = match *view {
         View::Orbit if sky.is_dark() => Lamps::On,
-        View::Orbit | View::Plan => Lamps::Off,
+        View::Orbit | View::Plan | View::Wall { .. } => Lamps::Off,
     };
     lamps.set_if_neq(needed);
 }

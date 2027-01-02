@@ -160,6 +160,18 @@ impl Electrics {
         placement::footprint(middle, size.xz())
     }
 
+    pub(crate) fn board_place(&self) -> Transform {
+        self.board
+    }
+
+    pub(crate) fn board_face(&self) -> Vec2 {
+        model::board_size(self.board_modules).xy()
+    }
+
+    pub(crate) fn points_in(&self, stage: Stage) -> impl Iterator<Item = &Point> {
+        self.circuits_in(stage).flat_map(|circuit| &circuit.points)
+    }
+
     pub(crate) fn circuits_in(&self, stage: Stage) -> impl Iterator<Item = &Circuit> {
         self.circuits
             .iter()
@@ -252,8 +264,7 @@ impl Electrics {
 
     pub(crate) fn device_price(&self, stage: Stage) -> Estimate {
         let small_parts = Estimate::from(self.prices.small_parts_point);
-        self.circuits_in(stage)
-            .flat_map(|circuit| &circuit.points)
+        self.points_in(stage)
             .map(|point| Estimate::from(point.device.price) + small_parts)
             .sum()
     }
@@ -269,10 +280,9 @@ impl Electrics {
     }
 
     pub(crate) fn work_price(&self) -> Estimate {
-        let points = self
-            .circuits_in(Stage::Now)
-            .flat_map(|circuit| &circuit.points);
-        points.map(|_| Estimate::from(self.prices.work_point)).sum()
+        self.points_in(Stage::Now)
+            .map(|_| Estimate::from(self.prices.work_point))
+            .sum()
     }
 
     pub(crate) fn problems(&self, fixtures: &[Fixture]) -> Vec<Problem<'_>> {
@@ -376,7 +386,7 @@ impl Electrics {
         stage: Stage,
     ) -> Result<Vec<(Equipment, Vec<Transform>)>, MeshMergeError> {
         let mut places = HashMap::<Shape, Vec<Transform>>::new();
-        for point in self.circuits_in(stage).flat_map(|circuit| &circuit.points) {
+        for point in self.points_in(stage) {
             let of_shape = places.entry(point.device.shape).or_default();
             of_shape.push(point.transform());
         }
@@ -534,7 +544,7 @@ fn show_cables(
         bend: CABLE_BEND_METERS,
         sides: 6,
     };
-    if *view == View::Plan {
+    if *view != View::Orbit {
         return Ok(());
     }
     let is_drawn = |installation| overlays.draw(installation, *view);
